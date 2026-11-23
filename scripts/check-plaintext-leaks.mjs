@@ -1,68 +1,61 @@
 #!/usr/bin/env node
 /*
- * check-plaintext-leaks.mjs — canary guardrail (PLAN.md phase P5, defects A1 / A7 / B1)
+ * check-plaintext-leaks.mjs — the leak gate's canary scan.
  *
  * WHAT
- *   Scans built client output directories for a small list of "canary" plaintext
- *   strings that the client-side protection is supposed to hide. A verbatim match
- *   in a shipped bundle means the obfuscation leaked that string.
+ *   Scans every file of a built output directory for the canary strings in
+ *   scripts/canary-list.json: brand and domain names, proxy and transport
+ *   names, their globals, config keys and URL paths, and the cloak system's
+ *   names. A match in a served file means the protection leaked that string.
+ *   The list lives in scripts/ so it is never itself emitted into the bundle.
  *
- *   The canary list lives in scripts/canary-list.json (NOT in the bundle — PLAN A9).
+ *   Every file is scanned, whatever its extension: HTML, JS and MJS (the app,
+ *   the vendored engines, the service workers and the other workers), CSS,
+ *   SVG, JSON, wasm and the rest. Each canary is looked for in four forms:
+ *
+ *     plain     the text as is (binary files are read as latin1, so the ASCII
+ *               names in a wasm's import, export, data or name sections match);
+ *     url       with %XX escapes decoded;
+ *     escaped   with JS (\xHH, \uHHHH, \u{H}) and HTML (&#N;, &#xH;) escapes
+ *               decoded;
+ *     base64    every run of base64 or base64url characters decoded at each of
+ *               its four alignments, so a canary at any byte offset of an
+ *               encoded blob is found.
+ *
+ *   The base64 form skips canaries shorter than BASE64_MIN_LENGTH. The build
+ *   ships tens of megabytes of random ciphertext; decoded, it holds roughly one
+ *   chance occurrence of any given 4-byte string per build, while a 5-byte one
+ *   turns up about once in ten thousand builds. Short canaries are still
+ *   checked in the other three forms.
  *
  * USAGE
- *   node scripts/check-plaintext-leaks.mjs [dir ...]
+ *   node scripts/check-plaintext-leaks.mjs [dir ...]   (default: dist)
  *   node scripts/check-plaintext-leaks.mjs --self-test
  *
- *   With no dirs, it scans the default outputs that exist (ALL hard-fail):
- *     main/dist          (hard-fail)
- *     aws/dist/site      (hard-fail)
- *     singlefile/app     (hard-fail)
- *     svg/jsdelivr       (hard-fail)
- *   Missing dirs are skipped silently.
- *
- *   It walks .html / .js / .mjs / .css / .svg files under each dir. (.svg cloak
- *   shells embed the same inline string map as the HTML shells and are hard-fail
- *   like everything else; scripts/obfuscate-build.mjs obfuscates them in place.)
- *
- * EXIT-CODE POLICY (explicit)
- *   0  no leaks in any scanned dir.
- *   2  one or more canaries found in any scanned dir. Enforcement is ON by
- *      default — every build variant must ship clean, with no exceptions and no
- *      flag to disable it. The post-build obfuscator (scripts/obfuscate-build.mjs)
- *      is what makes the output clean.
- *   1  usage / IO error, or --self-test found the scanner itself is broken.
- *
- *   Every dir — default or explicitly passed, including singlefile/ and svg/ —
- *   is HARD-FAIL. (The earlier "informational" class for A7 deploy artifacts has
- *   been removed by user decision: no variant is exempt.)
- *
- * SELF-TEST (--self-test)
- *   Proves the scanner works, without touching any real build:
- *     1. writes a clean file (no canary) to a temp HARD dir -> expects 0 matches;
- *     2. writes a file containing a planted canary -> expects the scanner to flag
- *        it (a real scan of such a dir would exit 2).
- *   Exits 0 when the scanner behaves correctly on both, 1 if it is broken.
- *   Temp files are created under TMPDIR and removed afterwards.
+ * EXIT CODES
+ *   0  no canary in any form in any scanned file.
+ *   2  a canary was found. Hard fail, no flag to disable it, no exempt file.
+ *   1  usage or I/O error, or --self-test found the scanner broken.
  */
 
-import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
-import { join, resolve, dirname, relative } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
-
-const SCAN_EXTENSIONS = new Set([".html", ".js", ".mjs", ".css", ".svg", ".wasm"]);
-
-// Default output dirs, relative to repo root. All are hard-fail; no variant
-// is exempt. Fracital has one build output: dist/.
 const DEFAULT_DIRS = ["dist"];
+const BASE64_MIN_LENGTH = 5;
+const FORMS = ["plain", "url", "escaped", "base64"];
 
-function loadCanaries() {
+// Files read as bytes rather than text: the plain form only.
+const BINARY_EXTENSIONS = new Set([".wasm", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp", ".ttf", ".otf", ".woff", ".woff2", ".eot", ".swf", ".mp3", ".mp4", ".ogg", ".wav", ".webm", ".zip", ".gz", ".br", ".pdf", ".bin", ".data"]);
+
+export function loadCanaries() {
 	const listPath = join(__dirname, "canary-list.json");
 	const parsed = JSON.parse(readFileSync(listPath, "utf8"));
-	const canaries = (parsed.canaries || []).map(c => c.value).filter(v => typeof v === "string" && v.length > 0);
+	const canaries = [...new Set((parsed.canaries || []).map(c => c.value).filter(v => typeof v === "string" && v.length > 0))];
 	if (canaries.length === 0) throw new Error(`no canaries loaded from ${listPath}`);
 	return canaries;
 }
@@ -82,121 +75,166 @@ function* walkFiles(dir) {
 		} catch {
 			continue;
 		}
-		if (st.isDirectory()) {
-			yield* walkFiles(full);
-		} else if (st.isFile()) {
-			const dot = name.lastIndexOf(".");
-			const ext = dot >= 0 ? name.slice(dot) : "";
-			if (SCAN_EXTENSIONS.has(ext)) yield full;
-		}
+		if (st.isDirectory()) yield* walkFiles(full);
+		else if (st.isFile()) yield full;
 	}
 }
 
-// Scan one dir. Returns array of { file, canary } matches.
-function scanDir(absDir, canaries) {
-	const hits = [];
-	for (const file of walkFiles(absDir)) {
-		let content;
-		try {
-			// Binary wasm is compared as latin1 so ASCII names in its data/export strings match.
-			content = file.endsWith(".wasm") ? readFileSync(file).toString("latin1") : readFileSync(file, "utf8");
-		} catch {
-			continue;
-		}
-		for (const canary of canaries) {
-			if (content.includes(canary)) hits.push({ file, canary });
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// One pass per text: an alternation of every canary, longest first.
+const matcher = list =>
+	new RegExp(
+		[...list]
+			.sort((a, b) => b.length - a.length)
+			.map(escapeRe)
+			.join("|"),
+		"g",
+	);
+function found(text, re) {
+	return new Set(Array.from(text.matchAll(re), m => m[0]));
+}
+
+const fromCode = n => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+function urlDecoded(text) {
+	if (!text.includes("%")) return null;
+	return text.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(Number.parseInt(h, 16)));
+}
+function escapesDecoded(text) {
+	if (!/\\[xu]|&#/.test(text)) return null;
+	return text
+		.replace(/\\x([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(Number.parseInt(h, 16)))
+		.replace(/\\u\{([0-9A-Fa-f]{1,6})\}/g, (_, h) => fromCode(Number.parseInt(h, 16)))
+		.replace(/\\u([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(Number.parseInt(h, 16)))
+		.replace(/&#x([0-9A-Fa-f]{1,6});?/g, (_, h) => fromCode(Number.parseInt(h, 16)))
+		.replace(/&#([0-9]{1,7});?/g, (_, d) => fromCode(Number.parseInt(d, 10)));
+}
+// Every base64/base64url run, decoded at each alignment and joined with a
+// separator no canary contains.
+function base64Decoded(text) {
+	const parts = [];
+	for (const m of text.matchAll(/[A-Za-z0-9+/_-]{8,}/g)) {
+		const run = m[0].replace(/-/g, "+").replace(/_/g, "/");
+		for (let k = 0; k < 4; k++) {
+			// Unpadded input decodes its trailing partial group too.
+			const s = run.slice(k);
+			if (s.length >= 8) parts.push(Buffer.from(s, "base64").toString("latin1"));
 		}
 	}
+	return parts.length ? parts.join("\n\0\n") : null;
+}
+
+export function scanContent(buf, ext, canaries) {
+	const all = matcher(canaries);
+	const long = canaries.filter(c => c.length >= BASE64_MIN_LENGTH);
+	const longRe = long.length ? matcher(long) : null;
+	const binary = BINARY_EXTENSIONS.has(ext) || buf.subarray(0, 8000).includes(0);
+	const text = buf.toString(binary ? "latin1" : "utf8");
+	const hits = [];
+	const plain = found(text, all);
+	for (const canary of plain) hits.push({ canary, form: "plain" });
+	if (binary) return hits;
+	const extra = (decoded, re, form) => {
+		if (decoded === null || !re) return;
+		for (const canary of found(decoded, re)) if (!plain.has(canary)) hits.push({ canary, form });
+	};
+	extra(urlDecoded(text), all, "url");
+	extra(escapesDecoded(text), all, "escaped");
+	extra(base64Decoded(text), longRe, "base64");
 	return hits;
+}
+
+function scanDir(absDir, canaries) {
+	const hits = [];
+	let files = 0;
+	let bytes = 0;
+	for (const file of walkFiles(absDir)) {
+		const buf = readFileSync(file);
+		files++;
+		bytes += buf.length;
+		for (const hit of scanContent(buf, extname(file).toLowerCase(), canaries)) hits.push({ file, ...hit });
+	}
+	return { hits, files, bytes };
 }
 
 function runScan(dirArgs) {
 	const canaries = loadCanaries();
-
 	const dirs = (dirArgs.length > 0 ? dirArgs : DEFAULT_DIRS).map(d => resolve(REPO_ROOT, d));
-
-	let hardFailures = 0;
+	let leaks = 0;
 	let scanned = 0;
-
 	for (const absDir of dirs) {
 		if (!existsSync(absDir)) {
-			if (dirArgs.length > 0) console.log(`skip (missing): ${relative(REPO_ROOT, absDir) || absDir}`);
-			continue;
+			console.error(`missing output dir: ${absDir}`);
+			return 1;
 		}
 		scanned++;
-		const hits = scanDir(absDir, canaries);
+		const { hits, files, bytes } = scanDir(absDir, canaries);
 		const rel = relative(REPO_ROOT, absDir) || absDir;
-		if (hits.length === 0) {
-			console.log(`ok   [HARD-FAIL] ${rel} — no canaries`);
-			continue;
-		}
-		for (const { file, canary } of hits) {
-			console.log(`LEAK [HARD-FAIL] ${relative(REPO_ROOT, file)} :: ${JSON.stringify(canary)}`);
-		}
-		hardFailures += hits.length;
+		for (const { file, canary, form } of hits) console.log(`LEAK ${relative(REPO_ROOT, file)} :: ${JSON.stringify(canary)} (${form})`);
+		console.log(`${hits.length ? "FAIL" : "ok  "} ${rel}: ${files} files (${(bytes / 1048576).toFixed(1)} MiB), ${canaries.length} canaries in ${FORMS.length} forms (${FORMS.join(", ")}), ${hits.length} leak(s)`);
+		leaks += hits.length;
 	}
-
 	if (scanned === 0) {
-		console.log("no output dirs present to scan — nothing to check");
-		return 0;
+		console.error("no output dir to scan");
+		return 1;
 	}
-
-	console.log("");
-	console.log(`summary: ${hardFailures} leak(s) across ${scanned} dir(s)`);
-
-	if (hardFailures > 0) {
-		console.error("FAIL: plaintext canaries leaked into a shipped bundle.");
+	if (leaks > 0) {
+		console.error("FAIL: canaries leaked into served files.");
 		return 2;
 	}
-	console.log("PASS: no canaries in any scanned bundle.");
+	console.log("PASS: no canary in any served file.");
 	return 0;
 }
 
+// Plants every form in files of the kinds that ship and checks each is
+// caught, and that clean content and short canaries in random base64 are not.
 function selfTest() {
 	const canaries = loadCanaries();
-	const canary = canaries[0];
+	const long = canaries.find(c => c.length >= 8 && /^[A-Za-z]+$/.test(c)) ?? canaries.find(c => c.length >= BASE64_MIN_LENGTH);
+	const pathy = canaries.find(c => /[^A-Za-z0-9]/.test(c)) ?? long;
 	const tmp = mkdtempSync(join(tmpdir(), "canary-selftest-"));
-	let ok = true;
+	const expect = [];
+	const plant = (name, content, canary, form) => {
+		writeFileSync(join(tmp, name), content);
+		if (canary) expect.push({ name, canary, form });
+	};
 	try {
-		// 1. Clean file: expect no matches.
-		writeFileSync(join(tmp, "clean.js"), `export const x = ${JSON.stringify("nothing sensitive here")}\n`);
-		const cleanHits = scanDir(tmp, canaries);
-		if (cleanHits.length !== 0) {
-			console.error(`self-test FAIL: scanner reported ${cleanHits.length} false match(es) on clean content`);
-			ok = false;
-		} else {
-			console.log("self-test: clean content -> 0 matches (correct)");
+		plant("clean.js", `export const x = ${JSON.stringify("nothing sensitive here")};\n`);
+		plant("plain.html", `<!doctype html><title>${long}</title>`, long, "plain");
+		plant("sw.js", `self.addEventListener("fetch",()=>{${JSON.stringify(long)}})`, long, "plain");
+		plant("data.json", JSON.stringify({ k: `x${pathy}y` }), pathy, "plain");
+		plant("mod.wasm", Buffer.concat([Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), Buffer.from(long, "latin1")]), long, "plain");
+		plant("url.js", `fetch("${encodeURIComponent(pathy).replace(/[A-Za-z]/g, ch => `%${ch.charCodeAt(0).toString(16)}`)}")`, pathy, "url");
+		plant("esc.js", `const s="${[...long].map(ch => `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`).join("")}";`, long, "escaped");
+		plant("ent.svg", `<svg><text>${[...long].map(ch => `&#${ch.charCodeAt(0)};`).join("")}</text></svg>`, long, "escaped");
+		for (let off = 0; off < 3; off++) {
+			const b64 = Buffer.from(`${"x".repeat(off)}padding ${long} padding`).toString("base64");
+			plant(`b64-${off}.js`, `const d="${b64}";`, long, "base64");
 		}
-
-		// 2. Planted canary: expect the scanner to catch it.
-		writeFileSync(join(tmp, "leaky.html"), `<!doctype html><title>oops ${canary} embedded</title>`);
-		const hits = scanDir(tmp, canaries);
-		const caught = hits.some(h => h.canary === canary);
-		if (caught) {
-			console.log(`self-test: planted canary ${JSON.stringify(canary)} -> caught (a real scan of this dir would exit 2)`);
-		} else {
-			console.error("self-test FAIL: scanner did NOT catch the planted canary");
+		plant("b64url.mjs", `const d="${Buffer.from(`\xff\xfe${long}\xfb`, "latin1").toString("base64url")}";`, long, "base64");
+		let ok = true;
+		const caught = new Map();
+		for (const file of walkFiles(tmp)) {
+			const name = relative(tmp, file);
+			caught.set(name, scanContent(readFileSync(file), extname(file).toLowerCase(), canaries));
+		}
+		if (caught.get("clean.js").length) {
+			console.error(`self-test FAIL: false match on clean content: ${JSON.stringify(caught.get("clean.js"))}`);
 			ok = false;
 		}
+		for (const { name, canary, form } of expect) {
+			const hit = (caught.get(name) || []).some(h => h.canary === canary && h.form === form);
+			console.log(`self-test: ${name}: ${JSON.stringify(canary)} (${form}) ${hit ? "caught" : "MISSED"}`);
+			if (!hit) ok = false;
+		}
+		console.log(ok ? "self-test PASS" : "self-test FAIL: the scanner is broken.");
+		return ok ? 0 : 1;
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}
-
-	if (ok) {
-		console.log("self-test PASS: scanner detects planted canaries and ignores clean content.");
-		return 0;
-	}
-	console.error("self-test FAIL: scanner is broken.");
-	return 1;
 }
 
-function main() {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const args = process.argv.slice(2);
-	if (args.includes("--self-test")) {
-		process.exit(selfTest());
-	}
-	const dirArgs = args.filter(a => !a.startsWith("--"));
-	process.exit(runScan(dirArgs));
+	if (args.includes("--self-test")) process.exit(selfTest());
+	process.exit(runScan(args.filter(a => !a.startsWith("--"))));
 }
-
-main();

@@ -13,14 +13,18 @@ import { ensureSeedCookie } from "./api-crypto.ts";
 // own "analytics" script). This file only owns finding the source on disk.
 const LEGACY_LOADER_SRC = "/8f3c1a.js";
 
+// The build's copy of uncloak-client.js, compiled to estrogen's VM by `npm run
+// protect` (scripts/protect-loader.mjs). Served whenever it exists; the raw
+// source is only for `vite dev`, which has no protected build.
+export const PROTECTED_LOADER = "libs/ld.js";
+
 export function getUncloakScriptContent(hostname: string): string {
-	const candidatePaths = [new URL("./uncloak-client.js", import.meta.url), resolve(process.cwd(), "src/server/uncloak-client.js"), resolve(process.cwd(), "public", "8f3c1a.js")];
+	const candidatePaths = [resolve(process.cwd(), "dist", PROTECTED_LOADER), new URL("./uncloak-client.js", import.meta.url), resolve(process.cwd(), "src/server/uncloak-client.js")];
 	for (const candidate of candidatePaths) {
 		if (existsSync(candidate)) {
-			let source = readFileSync(candidate, "utf8");
-			// The client pulls the app shell from the decoy's own per-domain asset URL.
-			source = source.replace(/__FRX_APP_PATH__/g, appPath(hostname));
-			return source;
+			// The client pulls the app shell from the decoy's own per-domain asset
+			// URL, which it reads from this global.
+			return `var __a0=${JSON.stringify(appPath(hostname))};` + readFileSync(candidate, "utf8");
 		}
 	}
 	return "";

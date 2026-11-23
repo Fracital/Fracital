@@ -1,0 +1,29 @@
+# estrogen config for the production build (`npm run protect`).
+#
+# Order in `protect`: prune-dist, then obfuscate-build.mjs --leave-app-chunks
+# (the proxy transform of vendor/, sw.js and their wasm, with one name map for
+# the scripts, the wasm and the persistent stores, plus the HTML/SVG shells and
+# libs/), then estrogen with this file, then the leak gate.
+#
+# estrogen compiles every JS file in dist to its bytecode VM: the Vite chunks
+# under assets/, the renamed engines under vendor/, sw.js and libs/. It also
+# encrypts their strings, minifies the HTML/CSS and optimizes the SVGs.
+#
+# [proxy] is switched off on purpose. obfuscate-build.mjs already renamed the
+# proxy names in the vendored engines, their wasm and their stores; a second
+# rename here would not agree with the first. `names` holds one token that
+# occurs nowhere (an empty list would be the defaults) and `vendor` selects no
+# file.
+[proxy]
+names = ['__no_second_proxy_rename_in_this_pass__']
+vendor = []
+
+[options]
+# Vite emits the app chunks as ES modules. Every other file is a classic
+# script (index.html script tags, importScripts, AMD) and is compiled as one.
+module_globs = ['assets/*.js']
+# One copy of the VM runtime that every module chunk imports.
+shared_runtime = true
+# No no_vm_globs: Scramjet's controller turns getInjectScripts and its codec
+# into strings, and function_source keeps their text, so both ctl files run in
+# the VM. The five functions that keep their text are listed in the build log.

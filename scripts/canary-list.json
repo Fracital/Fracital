@@ -1,5 +1,5 @@
 {
-	"_README": "Canary plaintext strings that must NOT appear verbatim in shipped client bundles (dist/). These are sensitive brand / domain / proxy-software strings the client-side protection is supposed to hide. This list lives in scripts/ so it is NEVER itself emitted into the bundle. Keep it SMALL and documented: add a string only when it is a real literal currently rendered to users that we commit to hiding. Scanned by scripts/check-plaintext-leaks.mjs (exit 2 on any hit — hard fail, no opt-out).",
+	"_README": "Canary strings that must NOT appear in any served file of dist/: brand and domain names, proxy and transport names and their globals, config keys and URL paths, the relay's name and path, and the cloak system's names. This list lives in scripts/ so it is NEVER itself emitted into the bundle. scripts/check-plaintext-leaks.mjs scans every file of dist/ for each value in plain, URL-encoded, escaped and base64 form (exit 2 on any hit, no opt-out); estrogen gets the list too (scripts/run-estrogen.mjs) and keeps its random output free of these values. Add a value only when it is a real literal of the source or the vendored engines that would identify the site or the proxy; derive it from the source. Not listed, on purpose: 'fracit.al' (index.html's static ad tag fallback for requests with no hostname, rewritten per hostname by src/server/ad-tag.ts), '__FRX_' (the app shell's global names, set by index.html and the server), bare lower-case 'cloak' (the vendored adblock resources use the word themselves).",
 	"canaries": [
 		{
 			"value": "Fracital",
@@ -39,7 +39,7 @@
 		},
 		{
 			"value": "wispurr",
-			"reason": "P1: wisp client library name. NOTE: bare 'wisp'/'Wisp' is deliberately NOT a canary (same as abulxt): the bundled wisp client declares identifiers (class names, this.wisp_url) in positions that cannot be veiled. The relay is protected by the gate-keyed opaque path instead."
+			"reason": "P1: wisp client library name."
 		},
 		{
 			"value": "/wisp/",
@@ -96,6 +96,194 @@
 		{
 			"value": "titaniumnetwork",
 			"reason": "P1: UV's publisher (package scope, error page link). Renamed by the proxy transform."
+		},
+		{
+			"value": "FRACITAL",
+			"reason": "B1: brand, upper case (src: build banners, constants)."
+		},
+		{
+			"value": "fracital.dev",
+			"reason": "B1: direct-host domain (www.fracital.dev in src)."
+		},
+		{
+			"value": "abulxt",
+			"reason": "B1: sibling brand whose shell format this build shares (__ABULXT_STRINGS__)."
+		},
+		{
+			"value": "Abulxt",
+			"reason": "B1: sibling brand, PascalCase."
+		},
+		{
+			"value": "ABULXT",
+			"reason": "B1: sibling brand, upper case (its string-map global)."
+		},
+		{
+			"value": "SCRAMJET",
+			"reason": "P1: proxy engine name, upper case."
+		},
+		{
+			"value": "STOMP",
+			"reason": "P1: second proxy engine name, upper case (__STOMP_ERROR_NAME__ and similar globals)."
+		},
+		{
+			"value": "ULTRAVIOLET",
+			"reason": "P1: UV engine name, upper case."
+		},
+		{
+			"value": "UVServiceWorker",
+			"reason": "P1: UV's service-worker class/global."
+		},
+		{
+			"value": "UVClient",
+			"reason": "P1: UV's client class/global."
+		},
+		{
+			"value": "__uv",
+			"reason": "P1: prefix of every UV global and property hung on a page (__uv$config, __uv$location, ...)."
+		},
+		{
+			"value": "/~/sj/",
+			"reason": "P1: Scramjet's URL prefix (sw.js, src/libs). Short for the engine name."
+		},
+		{
+			"value": "/~/v/",
+			"reason": "P1: UV's URL prefix (UV_PREFIX in src/libs/uvEngine.ts)."
+		},
+		{
+			"value": "EPOXY",
+			"reason": "P1: transport engine name, upper case."
+		},
+		{
+			"value": "epoxy-transport",
+			"reason": "P1: transport package name (@mercuryworkshop/epoxy-transport)."
+		},
+		{
+			"value": "libcurl-transport",
+			"reason": "P1: transport package name (@mercuryworkshop/libcurl-transport)."
+		},
+		{
+			"value": "LIBCURL",
+			"reason": "P1: transport engine name, upper case."
+		},
+		{
+			"value": "wsproxy",
+			"reason": "P1: libcurl.js's websocket-proxy mode name (src/libs)."
+		},
+		{
+			"value": "proxy-transports",
+			"reason": "P1: transport package name (@mercuryworkshop/proxy-transports)."
+		},
+		{
+			"value": "BAREMUX",
+			"reason": "P1: transport mux, upper case."
+		},
+		{
+			"value": "BareClient",
+			"reason": "P1: bare-mux's client class."
+		},
+		{
+			"value": "mercuryworkshop",
+			"reason": "P1: publisher of Scramjet, bare-mux and the transports (package scope)."
+		},
+		{
+			"value": "MercuryWorkshop",
+			"reason": "P1: publisher, PascalCase."
+		},
+		{
+			"value": "Titanium",
+			"reason": "P1: publisher of UV (Titanium Network)."
+		},
+		{
+			"value": "sysce",
+			"reason": "P1: package scope of the STomp engine (@sysce/stomp)."
+		},
+		{
+			"value": "powerMouse",
+			"reason": "P1: STomp's upstream repository."
+		},
+		{
+			"value": "powermouse",
+			"reason": "P1: STomp's upstream repository, lower case."
+		},
+		{
+			"value": "holywisp",
+			"reason": "P1: relay server library (holywisp package)."
+		},
+		{
+			"value": "holyWisp",
+			"reason": "P1: relay server library, camelCase."
+		},
+		{
+			"value": "HolyWisp",
+			"reason": "P1: relay server library, PascalCase."
+		},
+		{
+			"value": "wisp",
+			"reason": "P1: relay protocol name. The whole client is compiled to the VM now, so its identifiers and strings are encrypted like everything else; estrogen also keeps its random output free of it."
+		},
+		{
+			"value": "Wisp",
+			"reason": "P1: relay protocol name, PascalCase (WispConnection and similar classes)."
+		},
+		{
+			"value": "WISP",
+			"reason": "P1: relay protocol name, upper case (WISP_GATE_KEY and protocol constants)."
+		},
+		{
+			"value": "/pipe/",
+			"reason": "P1: gated relay path segment (src/server/relay-gate.ts). The served app shell carries the keyed path at request time by design; no static file may."
+		},
+		{
+			"value": "relay-gate",
+			"reason": "P1: relay gate module name."
+		},
+		{
+			"value": "proxy-change",
+			"reason": "P1: the app's proxy-engine change event name."
+		},
+		{
+			"value": "uncloak",
+			"reason": "C1: the decoy unlock mechanism (loader storage keys, function names). The decoy loader is VM-compiled into dist/libs/ld.js."
+		},
+		{
+			"value": "Uncloak",
+			"reason": "C1: unlock mechanism, PascalCase."
+		},
+		{
+			"value": "UNCLOAK",
+			"reason": "C1: unlock mechanism, upper case (loader constants)."
+		},
+		{
+			"value": "Cloak",
+			"reason": "C1: cloak system, PascalCase (CloakGate, getCloakShadowRoot). Bare lower-case 'cloak' is not a canary: the vendored adblock resources (STomp's blocker, uBlock scriptlets) carry it as their own word (cloakFunc); the cloak system's own lower-case names are listed instead."
+		},
+		{
+			"value": "CLOAK",
+			"reason": "C1: cloak system, upper case (CLOAK_DIRECT_HOSTS, CLOAKS_DIR)."
+		},
+		{
+			"value": "cloaks",
+			"reason": "C1: the decoy fleet (cloaksDir, cloaks-fracital, the cloak list)."
+		},
+		{
+			"value": "cloakRouting",
+			"reason": "C1: decoy routing (src/server/cloak-routing.ts)."
+		},
+		{
+			"value": "cloakMiddleware",
+			"reason": "C1: decoy routing middleware."
+		},
+		{
+			"value": "cloak-routing",
+			"reason": "C1: decoy routing module name."
+		},
+		{
+			"value": "cloak-endpoints",
+			"reason": "C1: per-domain loader/app URL module name."
+		},
+		{
+			"value": "cloaked",
+			"reason": "C1: cloak state name."
 		}
 	]
 }

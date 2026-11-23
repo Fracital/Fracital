@@ -70,6 +70,17 @@
  *
  * IDEMPOTENT: files already carrying the marker (__ABX_OBF__) are skipped, so
  * re-running is safe.
+ *
+ * --leave-app-chunks (what `npm run protect` passes)
+ *   estrogen runs after this pass and owns the Vite output under assets/: it
+ *   compiles those chunks to its bytecode VM and encrypts their strings itself
+ *   (encrypting them in both passes broke the app's hydration). So this pass
+ *   leaves every file under <dir>/assets/ as Vite wrote it. It still does what
+ *   only it can: the proxy transform of vendor/, sw.js and their wasm (one name
+ *   map for the scripts, the wasm and the stores), the literal pool of libs/,
+ *   and the HTML/SVG shells. It also writes no idempotency marker (it would
+ *   ship in the HTML, and estrogen compiles the JS next); a re-run starts from
+ *   a fresh build.
  */
 
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -529,8 +540,17 @@ function proxyReplacement(match) {
 		if (!spellsCanary(out, LETTER_CANARIES)) return out;
 	}
 }
+// The relay protocol's name ("wisp") is not a proxy name: the app hands the
+// engines its relay URL under keys named after it (`{ wisp: url }`), which the
+// app chunks keep, so the vendor's own uses must keep it too (estrogen's VM
+// encrypts those). Two places rename it anyway, since nothing outside them
+// reads them: wasm-bindgen glue names (`__wbg_get_epoxyclientoptions_wisp_v2`,
+// shared only by a transport wasm's exports and its JS glue) and, in mapWasmBytes,
+// a wasm's data and custom sections (its error texts and debug names).
+const RELAY_NAME_RE_G = /wisp/gi;
+const BINDGEN_NAME_RE_G = /__wbg_[A-Za-z0-9_$]*/g;
 export function mapProxyText(s) {
-	return s.replace(PROXY_RE_G, proxyReplacement);
+	return s.replace(PROXY_RE_G, proxyReplacement).replace(BINDGEN_NAME_RE_G, name => name.replace(RELAY_NAME_RE_G, proxyReplacement));
 }
 
 // The engines' persistent stores: the IndexedDB databases and caches in which
@@ -654,10 +674,13 @@ export function wasmNameRanges(buf) {
 		}
 		fail("overlong u32");
 	};
+	// Import and export names are the module's interface: tagged so callers
+	// can tell them from data and custom section contents.
+	let iface = false;
 	const str = () => {
 		const len = n();
 		if (p + len > buf.length) fail("string past the end");
-		if (len) ranges.push([p, p + len]);
+		if (len) ranges.push(iface ? [p, p + len, "interface"] : [p, p + len]);
 		p += len;
 	};
 	const bytes = () => {
@@ -695,6 +718,7 @@ export function wasmNameRanges(buf) {
 		const size = n();
 		const end = p + size;
 		if (end > buf.length) fail("section past the end");
+		iface = id === 2 || id === 7;
 		if (id === 0) {
 			const len = n();
 			const secName = buf.toString("latin1", p, p + len);
@@ -768,9 +792,10 @@ export function wasmNameRanges(buf) {
 // Returns the mapped bytes, or the input unchanged when nothing matched.
 export function mapWasmBytes(buf) {
 	let out = null;
-	for (const [a, b] of wasmNameRanges(buf)) {
+	for (const [a, b, kind] of wasmNameRanges(buf)) {
 		const s = buf.toString("latin1", a, b);
-		const m = mapProxyText(s);
+		// Data and custom sections: the relay protocol's name too (see mapProxyText).
+		const m = kind === "interface" ? mapProxyText(s) : mapProxyText(s).replace(RELAY_NAME_RE_G, proxyReplacement);
 		if (m === s) continue;
 		out ??= Buffer.from(buf);
 		out.write(m, a, "latin1");
@@ -1099,6 +1124,13 @@ function obfuscateInlineScript(source, isModule, hint) {
 	return tryBoth(t => obfuscateJs(source, t, hint + " <script>"));
 }
 
+// Set by --leave-app-chunks (see the header).
+let leaveAppChunks = false;
+const MARKER_COMMENT = `/*${MARKER}*/`;
+const MARKER_HTML_COMMENT = `<!--${MARKER}-->`;
+// The idempotency markers left out of what ships under --leave-app-chunks.
+const unmarked = text => (leaveAppChunks ? text.replaceAll(MARKER_HTML_COMMENT, "").replaceAll(MARKER_COMMENT, "") : text);
+
 function processJsFile(full) {
 	const content = readFileSync(full, "utf8");
 	if (content.includes(MARKER)) return { skipped: "already-obfuscated" };
@@ -1114,7 +1146,7 @@ function processJsFile(full) {
 		// in the clear because it failed to parse.
 		throw new Error(`cannot obfuscate ${relative(REPO_ROOT, full)}: ${err.message}`);
 	}
-	if (res.changed) writeFileSync(full, res.code);
+	if (res.changed) writeFileSync(full, unmarked(res.code));
 	return { changed: res.changed, count: res.count };
 }
 
@@ -1196,7 +1228,7 @@ function processHtmlFile(full) {
 	const changed = nt.changed || scriptCount > 0 || markupMapped;
 	if (changed) {
 		html = `<!--${MARKER}-->` + html;
-		writeFileSync(full, html);
+		writeFileSync(full, unmarked(html));
 	}
 	return { changed, scriptCount, titleMeta: nt.changed };
 }
@@ -1313,7 +1345,7 @@ function processSvgFile(full) {
 	const svg = readFileSync(full, "utf8");
 	if (svg.includes(MARKER)) return { skipped: "already-obfuscated" };
 	const res = obfuscateSvg(svg, relative(REPO_ROOT, full));
-	if (res.changed) writeFileSync(full, res.svg);
+	if (res.changed) writeFileSync(full, unmarked(res.svg));
 	return res;
 }
 
@@ -1329,7 +1361,9 @@ function run(dirs) {
 			continue;
 		}
 		console.log(`obfuscating: ${relative(REPO_ROOT, abs) || abs}`);
+		const appChunks = join(abs, "assets") + sep;
 		for (const { full, size } of walkFiles(abs)) {
+			if (leaveAppChunks && full.startsWith(appChunks)) continue;
 			const ext = extname(full);
 			if (JS_EXT.has(ext)) {
 				totalFiles++;
@@ -1376,9 +1410,17 @@ function run(dirs) {
 
 // Only run when invoked directly (not when imported by the test).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	const flags = process.argv.slice(2).filter(a => a.startsWith("--"));
 	const args = process.argv.slice(2).filter(a => !a.startsWith("--"));
+	for (const f of flags) {
+		if (f === "--leave-app-chunks") leaveAppChunks = true;
+		else {
+			console.error(`unknown option ${f}`);
+			process.exit(1);
+		}
+	}
 	if (args.length === 0) {
-		console.error("usage: node scripts/obfuscate-build.mjs <dir> [dir ...]");
+		console.error("usage: node scripts/obfuscate-build.mjs [--leave-app-chunks] <dir> [dir ...]");
 		process.exit(1);
 	}
 	try {

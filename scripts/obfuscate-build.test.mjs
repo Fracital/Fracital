@@ -260,7 +260,7 @@ test("SVG: idempotent — running twice equals running once", () => {
 });
 
 test("SVG: no-canary document is left untouched", () => {
-	const clean = `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject>` + `<html xmlns="http://www.w3.org/1999/xhtml"><head>` + `<title>Workspace</title>` + `<script>window.__FRACITAL_EC_KEY__="EC-KEY-abc123";</script>` + `</head><body/></html></foreignObject></svg>`;
+	const clean = `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject>` + `<html xmlns="http://www.w3.org/1999/xhtml"><head>` + `<title>Workspace</title>` + `<script>window.__APP_EC_KEY__="EC-KEY-abc123";</script>` + `</head><body/></html></foreignObject></svg>`;
 	const res = obfuscateSvg(clean, "clean.svg");
 	assert.equal(res.changed, false);
 	assert.equal(res.svg, clean);
@@ -533,6 +533,35 @@ test("proxy: wasm mapping renames names and data only, never code bytes that hap
 	const mappedUnvalidatable = mapWasmBytes(unvalidatable);
 	assert.equal(mappedUnvalidatable.includes(Buffer.from(mapped, "latin1")), true);
 	assert.equal(mappedUnvalidatable.toString("latin1").toLowerCase().includes("stomp"), false);
+});
+
+test("proxy: the relay protocol's name is renamed only in bindgen glue names and in wasm data", () => {
+	// The app hands the engines `{ wisp: url }`, so a plain `wisp` key stays.
+	assert.equal(mapProxyText("wisp"), "wisp");
+	assert.equal(mapProxyText("opts.wisp_v2"), "opts.wisp_v2");
+	// wasm-bindgen's names are shared only by a module's exports and its glue.
+	const glue = mapProxyText("__wbg_get_epoxyclientoptions_wisp_v2");
+	assert.equal(/wisp|epoxy/i.test(glue), false);
+	assert.equal(glue.length, "__wbg_get_epoxyclientoptions_wisp_v2".length);
+
+	const sec = (id, body) => Buffer.concat([Buffer.from([id, body.length]), body]);
+	const str = s => Buffer.concat([Buffer.from([s.length]), Buffer.from(s, "latin1")]);
+	const body = Buffer.from([0x00, 0x41, 0x07, 0x0b]);
+	const wasm = Buffer.concat([
+		Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+		sec(0x01, Buffer.from([0x01, 0x60, 0x00, 0x01, 0x7f])),
+		sec(0x03, Buffer.from([0x02, 0x00, 0x00])),
+		sec(0x05, Buffer.from([0x01, 0x00, 0x01])),
+		sec(0x07, Buffer.concat([Buffer.from([0x02]), str("__wbg_get_epoxyclientoptions_wisp_v2"), Buffer.from([0x00, 0x00]), str("wisp_plain"), Buffer.from([0x00, 0x01])])),
+		sec(0x0a, Buffer.concat([Buffer.from([0x02, body.length]), body, Buffer.from([body.length]), body])),
+		sec(0x0b, Buffer.concat([Buffer.from([0x01, 0x00, 0x41, 0x00, 0x0b]), str("Wisp server closed: ")])),
+	]);
+	assert.equal(WebAssembly.validate(wasm), true);
+	const out = mapWasmBytes(wasm);
+	const names = Object.keys(new WebAssembly.Instance(new WebAssembly.Module(out)).exports);
+	assert.deepEqual(names, [glue, "wisp_plain"], "a bindgen export follows its glue; another export keeps its name");
+	assert.equal(out.includes(Buffer.from("Wisp server")), false, "the data text is renamed");
+	assert.equal(out.toString("latin1").toLowerCase().split("wisp").length - 1, 1, "only the plain export still spells it");
 });
 
 test("proxy: a vendored page's markup is renamed like its scripts, and its script bodies are left to the script transform", () => {

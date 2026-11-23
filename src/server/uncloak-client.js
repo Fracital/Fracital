@@ -377,8 +377,10 @@
 		applyDecoyChrome(decoyTitle, decoyFavicon);
 
 		try {
-			// __FRX_APP_PATH__ is substituted per-domain server-side.
-			const response = await fetch("__FRX_APP_PATH__", { cache: "no-store" });
+			// The per-domain app URL: the server puts `var __a0="<url>";` in front
+			// of this file (cloak-routing.ts), so the file itself is the same for
+			// every domain and is VM-compiled at build time.
+			const response = await fetch(self.__a0, { cache: "no-store" });
 			if (!response.ok) throw new Error(`Unable to load page (${response.status})`);
 
 			const appHtml = await response.text();

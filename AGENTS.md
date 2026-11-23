@@ -96,7 +96,11 @@ regression, even if the site still works.
   what the decoy page requests.
 - The client (`src/server/uncloak-client.js`) mounts the app into a closed
   shadow root and keeps the decoy's title/favicon while open. Keep it
-  dependency-free and framework-free; it is served raw to decoy pages.
+  dependency-free and framework-free. The build compiles it with estrogen into
+  `dist/libs/ld.js` (`scripts/run-estrogen.mjs`), which is what decoy pages
+  get; the raw source is served only under `vite dev`. The server puts
+  `var __a0="<per-domain app path>";` in front of it, so the file never
+  carries a per-domain value.
 - After adding a new decoy domain to `CLOAKS_DIR`, Fracital must be restarted
   (the host list is read once at startup). Content-only updates need no
   restart.
@@ -113,8 +117,9 @@ regression, even if the site still works.
 ## Verification before you hand work off
 
 - `npm run build` must succeed — this includes the full protection pipeline
-  (prune → obfuscate → canary check → dist-refs check), which hard-fails on any
-  leak. A build that skips `npm run protect` is not shippable.
+  (prune → obfuscate-build → estrogen → canary scan → dist-refs check → VM
+  check), which hard-fails on any leak. A build that skips `npm run protect`
+  is not shippable.
 - `npx tsc -p tsconfig.json --noEmit` should not add errors beyond the current
   baseline.
 - If you touched the cloak system: run the backend on a spare port with
@@ -123,7 +128,7 @@ regression, even if the site still works.
   that a direct host still returns the real app.
 - If you touched the client bundle shape: run `node scripts/boot-check.mjs
   http://localhost:<port>/` against a production build served by the backend.
-  It must render (rootBytes > 2000) with zero shield errors.
+  It must render (rootBytes > 2000) with zero VM or page errors.
 - If you touched how the vendored engine files are named, served or cached,
   or an engine's version: run
   `node scripts/deploy-check.mjs` (it builds twice and replaces `dist/`). It
@@ -169,8 +174,8 @@ passed. `stomp-update.yml` moves Fracital to each new nightly by itself:
   `src/libs/stompEngine.ts`, `webTransport` among them, stay as `main`
   has them. Then it runs the checks an engine bump
   needs: `npm test`, no tsc errors beyond the pinned version's, two full
-  builds with the protection pipeline (prune, obfuscate, canary check,
-  dist-refs check),
+  builds with the protection pipeline (prune, obfuscate, estrogen, canary
+  scan, dist-refs check, VM check),
   `scripts/deploy-check.mjs` on those two builds, `scripts/boot-check.mjs`
   and `scripts/stomp-check.mjs`. Installs get four tries (a tarball can 404
   for a while after publish) and deploy-check two (it loads example.com
@@ -232,15 +237,25 @@ in any user-facing copy.
 
 **Builds stay in compile mode, and the guardrail is always on.**
 
-- The shield VM (`src/server/shield/`) compiles every compilable chunk to
-  encrypted bytecode by default. Never set `SHIELD_MODE=manifest` in a
-  committed file, CI workflow, or deploy script; it is a local debug opt-out
-  only.
-- Every build must pass `scripts/check-plaintext-leaks.mjs` (canary scan, exit
-  2 on any hit) and `scripts/check-dist-refs.mjs`. There is no flag to disable
-  either. The canary list is `scripts/canary-list.json`; add any newly
-  user-visible sensitive literal to it. It lives in `scripts/` so it is never
-  itself emitted into the bundle.
+- estrogen (`@sysce/estrogen`, pinned exactly; config `scripts/estrogen.toml`)
+  compiles every served script to its bytecode VM after the build: the Vite
+  chunks, the vendored engines, `sw.js`, `libs/` and the decoy loader. Before
+  it, `scripts/obfuscate-build.mjs --leave-app-chunks` does the proxy
+  transform of `vendor/`, `sw.js` and their wasm (one name map for scripts,
+  wasm and stores) and the HTML/SVG shells; it leaves `assets/` to estrogen,
+  since encrypting the app's strings in both passes breaks hydration. The old
+  shield VM (`src/server/shield/`) is no longer in the build.
+- The leak gate is always on, with no flag to disable any part:
+  `scripts/run-estrogen.mjs` fails when more than the known 5 functions keep
+  their source text; `scripts/check-plaintext-leaks.mjs` scans every file in
+  `dist/` (any type, wasm and JSON included) for every canary in plain,
+  URL-encoded, escaped and base64 form (exit 2 on any hit; `--self-test`
+  plants each form); `scripts/check-dist-refs.mjs` checks references;
+  `scripts/check-vm.mjs` runs `estrogen --check` and fails on any script that
+  is not in the VM (a literal-pool fallback fails too). The canary list is
+  `scripts/canary-list.json`; add any newly sensitive literal to it (estrogen
+  also gets it, to keep its random output free of canaries). It lives in
+  `scripts/` so it is never itself emitted into the bundle.
 - Chunk and asset names are content hashes only (`assets/[hash]`). Never add a
   fixed or module-derived bundle name; `check-dist-refs.mjs` hard-fails on one.
 - The vendored proxy runtimes ship only as renamed files under `dist/vendor/`:
@@ -307,7 +322,8 @@ in any user-facing copy.
   specific reason in the pipeline itself.
 
 **Anti-tamper policy.** Wipe-on-detect is only for high-confidence checks: the
-bytecode integrity hash and the `toString` guard. Timing and environment checks
+bytecode integrity hash and the `toString` guard (both were the shield VM's
+and are not in the estrogen build). Timing and environment checks
 (`isLikelyBot`, timing, mutation) only flag. Never make them wipe or block a
 user.
 
@@ -333,7 +349,7 @@ to add or rotate links; see "Discord brands" in `~/src/abulxt/AGENTS.md`.
 | `src/`                             | React app (client) + `src/server/` server-side TypeScript.                                                                                                                                                                                                                                             |
 | `src/server/cloak-routing.ts`      | Decoy host discovery + serving (vite plugin and production middleware).                                                                                                                                                                                                                                |
 | `src/server/cloak-endpoints.ts`    | Per-domain loader/app URL derivation and HTML injection.                                                                                                                                                                                                                                               |
-| `src/server/uncloak-client.js`     | Raw client that opens the app on decoy domains.                                                                                                                                                                                                                                                        |
+| `src/server/uncloak-client.js`     | Client that opens the app on decoy domains (built into `dist/libs/ld.js`).                                                                                                                                                                                                                             |
 | `deploy/terp-deploy-gate.sh`       | Source of `/usr/local/sbin/fracital-deploy-gate` on terp (installs by hand; CI never updates it). Runs as the unprivileged `deploy` user.                                                                                                                                                              |
 | `deploy/terp-deploy-root.sh`       | Source of `/usr/local/sbin/fracital-deploy-root`: the root steps `deploy` may sudo (re-own, pm2 restart, logs).                                                                                                                                                                                        |
 | `.github/workflows/deploy.yml`     | Build + deploy to terp on push to `main`.                                                                                                                                                                                                                                                              |

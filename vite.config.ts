@@ -11,7 +11,6 @@ import { isWebOS } from "./src/types.ts";
 import { cloakRouting } from "./src/server/cloak-routing.ts";
 import { acceptedRelayPath, RELAY_OPTIONS } from "./src/server/relay-gate.ts";
 import { musicApi } from "./src/server/music-api.ts";
-import { shieldPlugin } from "./src/server/shield/vite-plugin.ts";
 import { buildObfuscatorPlugin } from "./src/server/build-obfuscator-plugin.ts";
 import { emojiData } from "./src/server/emoji-data.ts";
 
@@ -121,26 +120,20 @@ export default defineConfig({
 				chunkFileNames: "assets/[hash].js",
 				assetFileNames: "assets/[hash][extname]",
 				manualChunks(id: string) {
+					// This chunk layout was made for the old shield VM, which kept vendor
+					// chunks native. estrogen compiles every chunk now; the layout stays
+					// because the full-VM build was validated with it.
 					// Bundler helpers (commonjs interop, preload) are shared by vendor and
-					// app code: kept with the vendor chunks so no native chunk imports a VM
-					// one, which would demote the app out of the shield frontier.
+					// app code and are kept with the vendor chunks.
 					if (id.startsWith("\0")) return "rt";
 					if (!id.includes("node_modules")) return undefined;
-					// @fortawesome/react-fontawesome uses a tagged template
-					// (String.raw) the shield VM does not support. Splitting it into a
-					// vendor-only chunk keeps the app chunks compilable; this chunk is
-					// third-party-only, ships native, and still gets string-encrypted
-					// by the post-build obfuscator.
+					// @fortawesome/react-fontawesome (tagged String.raw templates) gets
+					// a third-party-only chunk.
 					if (id.includes("@fortawesome")) return "fortawesome";
-					// music-metadata's per-format parser chunks must live in ONE vendor
-					// chunk with the core: separate native parser chunks import the
-					// shared core chunk, which the app also uses — a native→VM edge
-					// that demotes the whole app out of the shield frontier.
+					// music-metadata's per-format parser chunks live in ONE vendor chunk
+					// with the core they share with the app.
 					if (/music-metadata|strtok3|token-types|file-type|uint8array-extras|@tokenizer|content-type|media-typer/.test(id)) return "mmeta";
-					// Every other package gets its own third-party-only chunk, which ships
-					// native (nativeVendorChunks). Left to the bundler, React, the router
-					// and the rest land in the app chunks and run inside the VM, which
-					// makes every render several times slower on low-end hardware.
+					// Every other package gets its own third-party-only chunk.
 					const pkg = id
 						.split("node_modules/")
 						.pop()
@@ -161,21 +154,12 @@ export default defineConfig({
 		cloakRouting(),
 		// The comment box's emoji, built from emojibase-data (see the plugin).
 		emojiData(),
-		// Compile every compilable chunk to encrypted VM bytecode. Compile mode is
-		// the default; SHIELD_MODE=manifest is a local debug opt-out, never
-		// shipped. Vendor-only chunks (React, parsers) stay native for main-thread
-		// perf — they carry no app strings, and the post-build obfuscator still
-		// encrypts their literals.
-		shieldPlugin({
-			mode: process.env.SHIELD_MODE === "manifest" ? "manifest" : "compile",
-			nativeVendorChunks: true,
-			// react-router's ESM build bundles a computed import(f.module) for lazy
-			// route modules (a path this app never executes) into the entry chunk.
-			computedImportFallback: "native-fallback",
-		}),
+		// No VM plugin here: estrogen compiles every JS file of the finished
+		// dist to its bytecode VM after the build (`npm run protect`,
+		// scripts/estrogen.toml).
 		// Injects the per-build AES string registry (__FRX_STRINGS__ + #eckey) that
 		// the HolyText family reveals into shadow DOM at runtime. Runs during
-		// generateBundle; the shield's writeBundle rewrite composes after it.
+		// generateBundle.
 		buildObfuscatorPlugin(),
 		!isWebOS && {
 			name: "stamp-shell-scripts",

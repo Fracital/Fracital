@@ -413,8 +413,8 @@ jobs:
       - name: Unit tests
         run: npm test 2>&1 | tee -a "$RUNNER_TEMP/gate.log"
 
-      # npm run build is vite build and the protection pipeline (prune, obfuscate, canary check,
-      # dist-refs check), which fails on any leak; two builds, for deploy-check's swap
+      # npm run build is vite build and the protection pipeline (prune, obfuscate, estrogen, canary
+      # scan, dist-refs check, VM check), which fails on any leak; two builds, for deploy-check's swap
       - name: Two builds with the protection pipeline
         run: |
           if [[ -n ${SHIELD_MODE:-} ]]; then
