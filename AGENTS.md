@@ -246,13 +246,21 @@ in any user-facing copy.
   since encrypting the app's strings in both passes breaks hydration. The old
   shield VM (`src/server/shield/`) is no longer in the build.
 - The leak gate is always on, with no flag to disable any part:
-  `scripts/run-estrogen.mjs` fails when more than the known 5 functions keep
-  their source text; `scripts/check-plaintext-leaks.mjs` scans every file in
+  `scripts/run-estrogen.mjs` runs estrogen with `--require-vm` (any script
+  not compiled to the VM, a literal-pool fallback included, fails) and
+  `--max-function-source 5` (the known 5 functions that keep their source
+  text, only in the files it lists), and reads its `--report`; this run is the
+  only one that knows how each file was protected.
+  `scripts/check-plaintext-leaks.mjs` scans every file in
   `dist/` (any type, wasm and JSON included) for every canary in plain,
   URL-encoded, escaped and base64 form (exit 2 on any hit; `--self-test`
   plants each form); `scripts/check-dist-refs.mjs` checks references;
-  `scripts/check-vm.mjs` runs `estrogen --check` and fails on any script that
-  is not in the VM (a literal-pool fallback fails too). The canary list is
+  `scripts/check-vm.mjs` runs `estrogen --check` over the finished `dist/`
+  (it must exit 0) and checks every served script for estrogen's header and
+  VM entry, so a script added or changed after the estrogen step fails too.
+  Inline `<script>` bodies in HTML get estrogen's literal pool, not the VM
+  (`--inline-vm` would cost about 7 KB gzip per page load; not adopted). The
+  canary list is
   `scripts/canary-list.json`; add any newly sensitive literal to it (estrogen
   also gets it, to keep its random output free of canaries). It lives in
   `scripts/` so it is never itself emitted into the bundle.

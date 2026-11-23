@@ -6,15 +6,14 @@
  *   node scripts/check-vm.mjs <dist>
  *
  * 1. Runs `estrogen --check` over the finished build: report only, writes
- *    nothing, and estrogen re-runs its canary check. Every .js/.mjs/.cjs file
- *    must come back "skipped (already obfuscated)".
- *    estrogen 0.5.4 also lists the HTML, SVG and CSS files it already minified
- *    as unprotected on a second pass, and exits nonzero for them (fixed in
- *    estrogen's main, 8c7f6f9, after 0.5.4). Their strings are not encrypted
- *    by estrogen in any case; check-plaintext-leaks.mjs scans them. So this
- *    check reads the per-file list and fails on a script, or on any canary
- *    estrogen reports. Once the pin is 0.5.5 or later, estrogen's own exit
- *    code can be trusted and the filter can go.
+ *    nothing, and estrogen re-runs its canary check. It must exit 0, and its
+ *    JSON report must list every .js/.mjs/.cjs file as "already obfuscated".
+ *    Over finished output that is all --check can say: how a file was
+ *    protected is known only on the run that applies it, whose --require-vm
+ *    gate is in run-estrogen.mjs. Hence step 2.
+ *    The per-file status is what catches a raw script: estrogen 0.5.5's
+ *    --check lists one as "obfuscated" (what a run would do) and still exits
+ *    0, though its --help says it exits nonzero for anything unprotected.
  * 2. Reads every served script: each must carry estrogen's header and its VM
  *    entry call (a literal-pool fallback has the header but no VM call), apart
  *    from the one shared VM runtime module the others import.
@@ -24,8 +23,9 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,23 +46,26 @@ const failures = [];
 
 // 1. estrogen --check
 const bin = join(dirname(createRequire(import.meta.url).resolve("@sysce/estrogen/package.json")), "bin/estrogen.js");
-const check = spawnSync(process.execPath, [bin, "-c", join(ROOT, "scripts/estrogen.toml"), "--canary", join(ROOT, "scripts/canary-list.json"), "--check", "-v", distAbs], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+const tmp = mkdtempSync(join(tmpdir(), "estrogen-check-"));
+const reportPath = join(tmp, "report.json");
+let check;
+let report = null;
+try {
+	check = spawnSync(process.execPath, [bin, "-c", join(ROOT, "scripts/estrogen.toml"), "--canary", join(ROOT, "scripts/canary-list.json"), "--check", "--report", reportPath, distAbs], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+	if (existsSync(reportPath)) report = JSON.parse(readFileSync(reportPath, "utf8"));
+} finally {
+	rmSync(tmp, { recursive: true, force: true });
+}
 if (check.error) {
 	console.error(`check-vm: cannot run estrogen: ${check.error.message}`);
 	process.exit(1);
 }
-const lines = `${check.stdout}\n${check.stderr}`.split("\n");
-let listed = 0;
-for (const line of lines) {
-	const m = line.match(/^\s+(\S+)\s+(\S+)(?:\s+\((.*)\))?\s*$/);
-	if (!m || !/^(obfuscated|unchanged|skipped|vendored|failed)$/.test(m[1])) continue;
-	listed++;
-	const [, status, file, reason] = m;
-	if (SCRIPT.test(file) && !(status === "skipped" && reason === "already obfuscated")) failures.push(`estrogen --check: ${file} is ${status}${reason ? ` (${reason})` : ""}`);
+if (check.status !== 0) failures.push(`estrogen --check exit ${check.status}:\n${`${check.stdout}\n${check.stderr}`.trim()}`);
+if (report?.version !== 1 || !Array.isArray(report.files)) failures.push(`estrogen --check wrote no usable report (version ${report?.version}); its format changed`);
+else {
+	if (report.error) failures.push(`estrogen --check: ${report.error.kind}: ${report.error.message}`);
+	for (const file of report.files) if (SCRIPT.test(file.path) && !(file.status === "skipped" && file.skip === "already obfuscated")) failures.push(`estrogen --check: ${file.path} is ${file.status}${file.skip ? ` (${file.skip})` : ""}`);
 }
-for (const line of lines) if (/canar/i.test(line)) failures.push(`estrogen --check: ${line.trim()}`);
-if (listed === 0) failures.push(`estrogen --check listed no files (exit ${check.status}); its output format changed:\n${lines.slice(0, 20).join("\n")}`);
-const tolerated = lines.find(l => /eligible file\(s\) are unprotected/.test(l));
 
 // 2. The inventory.
 const walk = dir =>
@@ -100,7 +103,6 @@ if (counts.runtime !== 1) failures.push(`expected one shared VM runtime module, 
 if (!existsSync(join(distAbs, "libs/ld.js"))) failures.push("missing the protected decoy loader libs/ld.js (scripts/run-estrogen.mjs)");
 
 console.log(`check-vm: ${counts.scripts} scripts, ${counts.vm} VM, ${counts.fallback} fallback, ${counts.unprotected} unprotected, plus ${counts.runtime} shared runtime (${runtimes.join(", ")})`);
-if (tolerated) console.log(`check-vm: estrogen --check exit ${check.status}: "${tolerated.trim()}" — only HTML/SVG/CSS, the estrogen 0.5.4 re-check issue (see the header)`);
 if (failures.length) {
 	for (const f of failures) console.error(`FAIL ${f}`);
 	process.exit(2);
