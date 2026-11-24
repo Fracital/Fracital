@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import { createEncryptionSession as sharedSession, encryptText as sharedEncryptText } from "@sysce/estrogen/cloak/server";
 
 export interface EncryptionSession {
 	clientKey: Buffer;
@@ -7,18 +7,10 @@ export interface EncryptionSession {
 }
 
 export function createEncryptionSession(): EncryptionSession {
-	const clientKey = crypto.randomBytes(32);
-	const iv = crypto.randomBytes(16);
-	const combinedKeyBase64 = Buffer.concat([iv, clientKey]).toString("base64");
-	return {
-		clientKey,
-		iv,
-		combinedKeyBase64,
-	};
+	const session = sharedSession();
+	return { clientKey: Buffer.from(session.key), iv: Buffer.from(session.iv), combinedKeyBase64: session.combinedKeyBase64 };
 }
 
 export function encryptText(text: string, session: EncryptionSession): string {
-	const cipher = crypto.createCipheriv("aes-256-cbc", session.clientKey, session.iv);
-	const encrypted = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
-	return encrypted.toString("base64");
+	return sharedEncryptText(text, { key: session.clientKey, iv: session.iv, combinedKeyBase64: session.combinedKeyBase64 });
 }

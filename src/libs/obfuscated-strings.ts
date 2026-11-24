@@ -1,22 +1,16 @@
+import "./holy-compat";
+import {
+	registerObfuscatedString as sharedRegister,
+	registerObfuscatedStrings as sharedRegisterAll,
+	getObfuscatedCiphertext as sharedLookup,
+} from "@sysce/estrogen/cloak";
+
 declare global {
-	interface Window {
-		__FRX_STRINGS__?: Record<string, string>;
-	}
+	interface Window { __FRX_STRINGS__?: Record<string, string>; }
 }
 
-const localRegistry: Record<string, string> = {};
-
-export function registerObfuscatedString(text: string, ciphertext: string): void {
-	localRegistry[text] = ciphertext;
-}
-
-export function registerObfuscatedStrings(map: Record<string, string>): void {
-	Object.assign(localRegistry, map);
-}
-
+export const registerObfuscatedString = sharedRegister;
+export const registerObfuscatedStrings = sharedRegisterAll;
 export function getObfuscatedCiphertext(text: string): string | undefined {
-	if (typeof window !== "undefined" && window.__FRX_STRINGS__?.[text]) {
-		return window.__FRX_STRINGS__[text];
-	}
-	return localRegistry[text];
+	return sharedLookup(text);
 }
