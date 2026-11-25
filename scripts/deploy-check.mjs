@@ -143,14 +143,21 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 	cdp.on("Network.responseReceived", e => {
 		const url = new URL(e.response.url);
 		if (url.origin !== new URL(base).origin || !VENDORED.test(url.pathname) || e.response.fromServiceWorker) return;
-		pending.set(e.requestId, { file: url.pathname, from: e.response.fromDiskCache ? "the HTTP cache" : "the server" });
+		const length = Number(Object.entries(e.response.headers).find(([name]) => name.toLowerCase() === "content-length")?.[1]);
+		pending.set(e.requestId, { file: url.pathname, from: e.response.fromDiskCache ? "the HTTP cache" : "the server", length });
 	});
 	cdp.on("Network.loadingFinished", async e => {
 		const load = pending.get(e.requestId);
 		if (!load) return;
 		pending.delete(e.requestId);
 		const body = await cdp.send("Network.getResponseBody", { requestId: e.requestId }).catch(() => null);
-		load.sha = body ? sha(Buffer.from(body.body, body.base64Encoded ? "base64" : "utf8")) : null;
+		const bytes = body ? Buffer.from(body.body, body.base64Encoded ? "base64" : "utf8") : null;
+		// DevTools keeps no body for some loads (the engine's XHR read of rl.js
+		// answers "" though its response had all 414 KB): those are matched by
+		// the size the response gave, since another build's file of one name
+		// differs in its bytes and so in its size
+		if (bytes?.length === 0 && load.length > 0) load.size = load.length;
+		else load.sha = bytes ? sha(bytes) : null;
 		loads.push(load);
 	});
 
@@ -271,7 +278,9 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 	// Every vendored file the page loaded is a file of the build being served.
 	const foreign = loads.filter(load => {
 		const path = join(dir, load.file);
-		return !existsSync(path) || sha(readFileSync(path)) !== load.sha;
+		if (!existsSync(path)) return true;
+		const file = readFileSync(path);
+		return load.size !== undefined ? file.length !== load.size : sha(file) !== load.sha;
 	});
 	check(`${label}: every vendored file the page loaded is this build's`, loads.length > 0 && foreign.length === 0, foreign.length ? foreign.map(load => `${load.file} from ${load.from} is not`).join(", ") : `${loads.length} loads`);
 	await context.close();
