@@ -69,6 +69,8 @@ const STOMP_FILES: [string, string][] = [
 	["controllerFrame.js", stamped("fr.js")],
 	["controllerFrame.html", stamped("fr.html")],
 	["controller.mjs", stamped("api.mjs")],
+	["extensionsRuntime.js", stamped("xr.js")],
+	["omnibox.js", stamped("ob.js")],
 ];
 // Source maps are pruned from dist; drop the pointer so nothing references a
 // file that is not there.

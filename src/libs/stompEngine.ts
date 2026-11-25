@@ -63,6 +63,15 @@ const STOMP_ASSETS: Required<Assets> = {
 	blocker: stamped("bk.wasm"),
 	adblockResources: stamped("bk.json"),
 	rewriterLib: stamped("rl.js"),
+	extensionsRuntime: stamped("xr.js"),
+	// not vendored: the engine snapshot's gzipped rules spell the proxy names
+	// the canary check refuses (wisp, stomp, epoxy), so it is a 404 and the
+	// service worker builds the blocker from the lists, as before this name
+	adblockSnapshot: stamped("bs.bin"),
+	// no file behind it: the service worker answers it, and only for a
+	// controller that dials (ControllerInit.dialing), which this one does not
+	callPage: stamped("cp.html"),
+	omnibox: stamped("ob.js"),
 };
 const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
 /** The epoxy transport module (Fracital build), imported by stomp's transport worker, never by a page. */
