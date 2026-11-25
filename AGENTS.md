@@ -266,6 +266,13 @@ in any user-facing copy.
   `scripts/` so it is never itself emitted into the bundle.
 - Chunk and asset names are content hashes only (`assets/[hash]`). Never add a
   fixed or module-derived bundle name; `check-dist-refs.mjs` hard-fails on one.
+  `protect` rewrites the chunks and stylesheets after Vite hashed them, and
+  estrogen's output differs on every run, so their hashes also take the
+  build's stamp (`src/server/asset-names.ts`): a new name in every build.
+  Images, fonts and swf keep a plain content hash. terp marks `/assets/`
+  immutable and the edges keep it for 30 days by name, so
+  `scripts/check-asset-names.mjs` (last in `protect`) fails when a file
+  without the stamp no longer has the bytes Vite wrote.
 - The vendored proxy runtimes ship only as renamed files under `dist/vendor/`:
   Scramjet's five files, and the stomp engine's files under `dist/vendor/rt/`
   (see vite.config.ts; `src/libs/stompEngine.ts` tells stomp those names

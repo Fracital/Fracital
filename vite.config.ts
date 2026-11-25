@@ -13,6 +13,7 @@ import { acceptedRelayPath, RELAY_OPTIONS } from "./src/server/relay-gate.ts";
 import { musicApi } from "./src/server/music-api.ts";
 import { buildObfuscatorPlugin } from "./src/server/build-obfuscator-plugin.ts";
 import { emojiData } from "./src/server/emoji-data.ts";
+import { assetNames } from "./src/server/asset-names.ts";
 
 // The second proxy engine (stomp) ships under this neutral directory, which is
 // also its service worker's scope. The file names are told to the engine at
@@ -38,6 +39,10 @@ const STOMP_DIR = "vendor/rt";
 // name with the rest.
 const buildStamp = randomBytes(4).toString("hex");
 const stamped = (name: string) => name.replace(/\.(?=[^.]+$)/, `.${buildStamp}.`);
+// The chunks and stylesheets under assets/ are named with the stamp too (see
+// src/server/asset-names.ts): `npm run protect` rewrites them after Vite has
+// hashed them, so a plain content hash kept a name whose bytes changed.
+const assetNaming = assetNames(buildStamp);
 // The two engine scripts the app shell (index.html) loads.
 const SHELL_SCRIPTS = ["/vendor/core.js", "/vendor/ctl.js"];
 // Every file the engine serves (its Assets, node_modules/@sysce/stomp/dist/
@@ -118,7 +123,8 @@ export default defineConfig({
 				// Hash-only bundle names: no module names in shipped file names.
 				entryFileNames: "assets/[hash].js",
 				chunkFileNames: "assets/[hash].js",
-				assetFileNames: "assets/[hash][extname]",
+				assetFileNames: assetNaming.assetFileNames,
+				postBanner: assetNaming.postBanner,
 				manualChunks(id: string) {
 					// This chunk layout was made for the old shield VM, which kept vendor
 					// chunks native. estrogen compiles every chunk now; the layout stays
@@ -161,6 +167,7 @@ export default defineConfig({
 		// the HolyText family reveals into shadow DOM at runtime. Runs during
 		// generateBundle.
 		buildObfuscatorPlugin(),
+		assetNaming.plugin,
 		!isWebOS && {
 			name: "stamp-shell-scripts",
 			transformIndexHtml(html: string) {

@@ -543,7 +543,8 @@ export function fsrv() {
 		return c.html(injectAdTag(appShell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
 	});
 
-	// Static caching policy: content-hashed bundles (/assets/[hash].js) are
+	// Static caching policy: the bundles under /assets/, whose names change
+	// with their bytes in every build (src/server/asset-names.ts), are
 	// immutable forever, and so are the engines' files whose names carry their
 	// build's stamp (/vendor/ctl.<stamp>.js, /vendor/rt/sw.<stamp>.js;
 	// vite.config.ts buildStamp): a deploy asks for new names, so no cache can
@@ -555,8 +556,11 @@ export function fsrv() {
 		await next();
 		if (c.res.headers.has("Cache-Control")) return; // routes that set their own win
 		const p = new URL(c.req.url).pathname;
-		if (p.startsWith("/assets/")) {
-			c.header("Cache-Control", "public, max-age=31536000, immutable");
+		if (/^\/assets\/[A-Za-z0-9_-]{6,12}\.[a-z0-9]+$/.test(p)) {
+			// A name of a build that is gone answers 404, which must not be kept.
+			c.header("Cache-Control", c.res.status === 200 ? "public, max-age=31536000, immutable" : "no-store");
+		} else if (p.startsWith("/assets/")) {
+			c.header("Cache-Control", "no-store");
 		} else if (/^\/vendor\/(?:rt\/)?[^/]+\.[0-9a-f]{8}\.[a-z0-9]+$/.test(p)) {
 			// Only a file that is there: a name of a build that is gone answers
 			// 404, which must not be kept.
