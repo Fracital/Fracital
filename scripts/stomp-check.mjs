@@ -319,9 +319,20 @@ check("selector shows the controller build", typeof build === "string" && build.
 
 // --- window.open from the page becomes a tab ---
 const tabsBefore = await page.evaluate(() => document.querySelectorAll("[data-url][id]").length);
-await (await engineFrame())?.evaluate(() => {
-	window.open("https://example.org/", "_blank");
+// Opened by a click in the page, as a user opens one: the engine keeps Chrome's
+// popup rule, under which an activation another frame's input gave (the
+// address bar's, seconds before) opens nothing, and a call from DevTools
+// comes with no input event of the frame's own
+const opener = await engineFrame();
+await opener?.evaluate(() => {
+	const button = document.createElement("button");
+	button.id = "stomp-check-open";
+	button.textContent = "open";
+	button.style.cssText = "position:fixed;top:0;left:0;z-index:2147483647";
+	button.onclick = () => window.open("https://example.org/", "_blank");
+	document.body.append(button);
 });
+await opener?.click("#stomp-check-open").catch(error => console.log(`  the opener click failed: ${error.message.split("\n")[0]}`));
 const tabsAfter = await waitFor(
 	async () => {
 		const n = await page.evaluate(() => document.querySelectorAll("[data-url][id]").length);
