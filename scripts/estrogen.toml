@@ -6,8 +6,9 @@
 # libs/), then estrogen with this file, then the leak gate.
 #
 # estrogen compiles every JS file in dist to its bytecode VM: the Vite chunks
-# under assets/, the renamed engines under vendor/, sw.js and libs/. It also
-# encrypts their strings, minifies the HTML/CSS and optimizes the SVGs.
+# under assets/, the renamed engines under vendor/, sw.js and libs/, except
+# STomp's classic scripts under vendor/rt/ (no_vm_globs below). It also encrypts their
+# strings, minifies the HTML/CSS and optimizes the SVGs.
 #
 # [proxy] is switched off on purpose. obfuscate-build.mjs already renamed the
 # proxy names in the vendored engines, their wasm and their stores; a second
@@ -24,6 +25,23 @@ vendor = []
 module_globs = ['assets/*.js']
 # One copy of the VM runtime that every module chunk imports.
 shared_runtime = true
-# No no_vm_globs: Scramjet's controller turns getInjectScripts and its codec
-# into strings, and function_source keeps their text, so both ctl files run in
-# the VM. The five functions that keep their text are listed in the build log.
+# STomp's runtime (its classic scripts under vendor/rt/: the inject bundles,
+# the service worker, the workers, the rewriter library, the site and
+# controller frames) takes the literal pool
+# and name passes instead of the VM. A proxied page's code runs through the
+# document inject's hooks on nearly every property access, and in the VM each
+# hook ran in the bytecode interpreter: a Google search (its /sorry/ reCAPTCHA
+# page) held the host tab's main thread for 30.7 s in Brave 158 on fracit.al
+# (2026-11-30). scripts/run-estrogen.mjs cuts the rewriter library into its
+# statements first (scripts/rewriter-library.mjs) and holds every other script
+# to the VM; scripts/check-vm.mjs checks both again on the finished build.
+# The ES modules beside them stay in the VM: the controller module the app
+# imports (api.<stamp>.mjs), which runs outside a proxied page's hooks, and the
+# transports (link and q3), whose wasm-bindgen glue spells the relay's name (a
+# canary) in identifiers the literal pool leaves as written; link.<stamp>.mjs
+# failed the canary check outside the VM.
+#
+# Scramjet's controller turns getInjectScripts and its codec into strings, and
+# function_source keeps their text, so both ctl files run in the VM. The four
+# functions that keep their text are listed in the build log.
+no_vm_globs = ['vendor/rt/*.js']
