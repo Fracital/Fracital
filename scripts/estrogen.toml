@@ -44,4 +44,9 @@ shared_runtime = true
 # Scramjet's controller turns getInjectScripts and its codec into strings, and
 # function_source keeps their text, so both ctl files run in the VM. The four
 # functions that keep their text are listed in the build log.
-no_vm_globs = ['vendor/rt/*.js']
+# Filer (libs/filer.min.js, the in-browser filesystem every settings, music
+# and file read goes through) takes the same passes. It is a public library
+# with none of the app's strings, and in the VM its work ran in the bytecode
+# interpreter: each load of fracit.al froze Firefox for about 4.4 s, against
+# 0.5 s with Filer outside it (2026-12-01).
+no_vm_globs = ['vendor/rt/*.js', 'libs/filer.min.js']

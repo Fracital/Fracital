@@ -247,7 +247,7 @@ in any user-facing copy.
 
 - estrogen (`@sysce/estrogen`, pinned exactly; config `scripts/estrogen.toml`)
   compiles every served script to its bytecode VM after the build: the Vite
-  chunks, the vendored engines, `sw.js`, `libs/` and the decoy loader. The one
+  chunks, the vendored engines, `sw.js`, `libs/` and the decoy loader. The main
   exception is STomp's runtime, the classic scripts in `dist/vendor/rt/`
   (`no_vm_globs` in the config), which takes estrogen's literal pool and name passes: a proxied
   page's code runs through its document inject's hooks on nearly every
@@ -255,7 +255,12 @@ in any user-facing copy.
   page) held the host tab for 30.7 s in Brave (2026-11-30). Its rewriter
   library (`rl.<stamp>.js`) is protected a statement at a time and joined one
   statement per line (`scripts/rewriter-library.mjs`), because the runtime
-  cuts the file's text by line and hands frames each function's text. Before
+  cuts the file's text by line and hands frames each function's text. Filer
+  (`libs/filer.min.js`, the in-browser filesystem) takes the same passes for
+  the same reason: a public library with none of the app's strings, whose work
+  in the VM froze Firefox for about 4.4 s on each load (0.5 s outside it,
+  2026-12-01). Both checks hold it, like STomp's runtime, to a literal-pool
+  file outside the VM. Before
   it, `scripts/obfuscate-build.mjs --leave-app-chunks` does the proxy
   transform of `vendor/`, `sw.js` and their wasm (one name map for scripts,
   wasm and stores) and the HTML/SVG shells; it leaves `assets/` to estrogen,
