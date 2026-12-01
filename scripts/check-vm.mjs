@@ -127,7 +127,9 @@ if (counts.runtime !== 1) failures.push(`expected one shared VM runtime module, 
 // 3. The decoy loader.
 if (!existsSync(join(distAbs, "libs/ld.js"))) failures.push("missing the protected decoy loader libs/ld.js (scripts/run-estrogen.mjs)");
 
-console.log(`check-vm: ${counts.scripts} scripts, ${counts.vm} VM, ${counts.fallback} fallback, ${counts.unprotected} unprotected, plus ${counts.runtime} shared runtime (${runtimes.join(", ")}); STomp's runtime: ${counts.stomp} literal-pool scripts outside the VM, the rewriter library among them; Filer outside the VM: ${counts.filer}`);
+console.log(
+	`check-vm: ${counts.scripts} scripts, ${counts.vm} VM, ${counts.fallback} fallback, ${counts.unprotected} unprotected, plus ${counts.runtime} shared runtime (${runtimes.join(", ")}); STomp's runtime: ${counts.stomp} literal-pool scripts outside the VM, the rewriter library among them; Filer outside the VM: ${counts.filer}`,
+);
 if (failures.length) {
 	for (const f of failures) console.error(`FAIL ${f}`);
 	process.exit(2);
