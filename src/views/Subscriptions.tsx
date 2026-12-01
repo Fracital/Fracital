@@ -61,7 +61,7 @@ const TIERS: Tier[] = [
 			price: "$30",
 			badge: "50%",
 			tagline: "Launch offer: a whole year of Premium for half price.",
-			features: ["Everything in Premium", "Pay once a year", "Best way to support Fracital and the Team", "50% off your first year, for accounts that haven't had Premium before"],
+			features: ["Everything in Premium", "Pay once a year", "Best way to support Fracital and the Team", "50% off your first year, for accounts that haven't bought Premium before"],
 		},
 	},
 ];
@@ -97,8 +97,10 @@ const Subscriptions = ({ className = "" }: { className?: string }) => {
 	const sub = me?.billing?.subscription ?? null;
 	// Premium that isn't paid for and doesn't end: nothing to buy.
 	const giftedPremium = premium && !sub && !me?.premiumUntil;
-	// New members only. Shown while the account loads and to visitors not signed in, who are new as far as we know.
-	const launchOffer = !me || (!premium && !me.hadPremium);
+	// For accounts that have never bought premium (premium given by an admin or won in a promo doesn't count), and
+	// while the account loads or to visitors not signed in, who are new as far as we know. Not for given premium that
+	// doesn't end, which has nothing to buy.
+	const launchOffer = !me || (!me.hadPremium && !giftedPremium);
 	const blue = dark ? "#398fff" : "#9fc8ff";
 	const openAccount = () => newTab({ id: createId(), title: "Fracital Account", url: "about:account", displayUrl: "about:account", icon: null, current: true });
 	const accent = "flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150";
@@ -195,7 +197,7 @@ const Subscriptions = ({ className = "" }: { className?: string }) => {
 									</div>
 								)}
 								<HolyText as="p" className="text-sm text-(--text-secondary)" text={tier.tagline} />
-								{missedLaunch && <HolyText as="p" className="text-xs text-(--text-tertiary)" text="The 50% launch offer is for accounts that haven't had Premium before." />}
+								{missedLaunch && <HolyText as="p" className="text-xs text-(--text-tertiary)" text="The 50% launch offer is for accounts that haven't bought Premium before." />}
 								<ul className="flex flex-col gap-2 flex-1">
 									{tier.features.map(feature => (
 										<li key={feature} className="flex items-start gap-2 text-sm">

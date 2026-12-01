@@ -104,20 +104,22 @@ export async function migrateArtistTables(pool: Pool) {
 		alter table fracital_user_meta add column if not exists premium boolean not null default false;
 		-- Premium for a while (the streak promo's reward), on top of the admin's on/off premium.
 		alter table fracital_user_meta add column if not exists premium_until timestamptz;
-		-- Ever had premium, by any grant: the launch offer is for accounts that haven't. A trigger keeps it, so
-		-- every way premium is given (the admin toggle, the streak promo, anything later) counts.
+		-- Ever bought premium (billing.ts sets it when a subscription is paid): the launch offer is for accounts that
+		-- haven't. Premium that was given (the admin toggle, the streak promo) doesn't count.
 		alter table fracital_user_meta add column if not exists had_premium boolean not null default false;
-		create or replace function fracital_mark_had_premium() returns trigger language plpgsql as $$
-		begin
-			if new.premium or new.premium_until is not null then new.had_premium := true; end if;
-			return new;
-		end $$;
+		-- Once: given premium used to count too, through a trigger. Without it, an account keeps the mark only if it
+		-- has a subscription that got past checkout (a canceled one included).
 		do $$ begin
-			if not exists (select 1 from pg_trigger where tgname = 'fracital_user_meta_had_premium') then
-				create trigger fracital_user_meta_had_premium before insert or update on fracital_user_meta for each row execute procedure fracital_mark_had_premium();
+			if exists (select 1 from pg_trigger where tgname = 'fracital_user_meta_had_premium') then
+				drop trigger fracital_user_meta_had_premium on fracital_user_meta;
+				drop function if exists fracital_mark_had_premium();
+				update fracital_user_meta m set had_premium = false
+				where m.had_premium and not exists (
+					select 1 from fracital_billing b
+					where b.user_id = m.user_id and b.subscription_id is not null and coalesce(b.status, '') not in ('incomplete', 'incomplete_expired')
+				);
 			end if;
 		end $$;
-		update fracital_user_meta set had_premium = true where not had_premium and (premium or premium_until is not null);
 		create unique index if not exists fracital_user_meta_username on fracital_user_meta (lower(username));
 	`);
 }
@@ -157,7 +159,8 @@ export async function userMeta(pool: Pool, user: { id: string; email: string }) 
 		// When premium runs out, if it's only time-limited (the streak promo's); null for none, admin-given or paid premium.
 		premiumUntil: meta && !meta.admin_premium && !meta.paid ? (meta.promo_until?.toISOString() ?? null) : null,
 		// Has had premium at some point (now included): no launch offer.
-		hadPremium: !!meta?.had_premium || premium,
+		// Bought premium, now or before: given premium (admin, streak promo) still gets the launch offer.
+		hadPremium: !!meta?.had_premium || !!meta?.paid,
 	};
 }
 
