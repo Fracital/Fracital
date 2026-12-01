@@ -15,9 +15,7 @@ export interface HolyLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElem
 }
 
 /** Keep Fracital's native anchor and React Router behavior on shared cloak links. */
-export const HolyLink: React.FC<HolyLinkProps> = ({
-	href, encryptedHref, text, encryptedText, target, onClick, onAuxClick, ...props
-}) => {
+export const HolyLink: React.FC<HolyLinkProps> = ({ href, encryptedHref, text, encryptedText, target, onClick, onAuxClick, ...props }) => {
 	const navigate = useNavigate();
 	const cipher = encryptedHref || getObfuscatedCiphertext(href);
 	const destination = () => (cipher ? holyDecrypt(cipher) : href);
@@ -47,18 +45,7 @@ export const HolyLink: React.FC<HolyLinkProps> = ({
 		const url = destination();
 		if (url) window.open(url, "_blank");
 	};
-	return (
-		<HolyNativeLink
-			{...props}
-			href={href}
-			encryptedHref={cipher}
-			text={text}
-			encryptedText={encryptedText}
-			target={target}
-			onClick={handleClick}
-			onAuxClick={handleAuxClick}
-		/>
-	);
+	return <HolyNativeLink {...props} href={href} encryptedHref={cipher} text={text} encryptedText={encryptedText} target={target} onClick={handleClick} onAuxClick={handleAuxClick} />;
 };
 
 export default HolyLink;

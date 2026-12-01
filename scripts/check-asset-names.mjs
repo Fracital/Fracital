@@ -47,7 +47,9 @@ let unchanged = 0;
 const assets = join(distAbs, "assets");
 for (const entry of readdirSync(assets, { recursive: true, withFileTypes: true })) {
 	if (!entry.isFile()) continue;
-	const rel = join(entry.parentPath, entry.name).slice(distAbs.length + 1).replace(/\\/g, "/");
+	const rel = join(entry.parentPath, entry.name)
+		.slice(distAbs.length + 1)
+		.replace(/\\/g, "/");
 	const vite = manifest.files[rel];
 	if (!vite) {
 		failures.push(`${rel}: not written by the vite build (stamp ${manifest.stamp}), so its name is not a hash of what it holds`);
@@ -57,7 +59,9 @@ for (const entry of readdirSync(assets, { recursive: true, withFileTypes: true }
 		stamped++;
 		continue;
 	}
-	const sha256 = createHash("sha256").update(readFileSync(join(distAbs, rel))).digest("hex");
+	const sha256 = createHash("sha256")
+		.update(readFileSync(join(distAbs, rel)))
+		.digest("hex");
 	if (sha256 === vite.sha256) unchanged++;
 	else failures.push(`${rel}: rewritten after Vite named it from its bytes; its name would stay the same in a build whose bytes differ`);
 }

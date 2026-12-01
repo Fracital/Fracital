@@ -1,12 +1,10 @@
 import "./holy-compat";
-import {
-	registerObfuscatedString as sharedRegister,
-	registerObfuscatedStrings as sharedRegisterAll,
-	getObfuscatedCiphertext as sharedLookup,
-} from "@sysce/estrogen/cloak";
+import { registerObfuscatedString as sharedRegister, registerObfuscatedStrings as sharedRegisterAll, getObfuscatedCiphertext as sharedLookup } from "@sysce/estrogen/cloak";
 
 declare global {
-	interface Window { __FRX_STRINGS__?: Record<string, string>; }
+	interface Window {
+		__FRX_STRINGS__?: Record<string, string>;
+	}
 }
 
 export const registerObfuscatedString = sharedRegister;

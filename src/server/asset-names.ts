@@ -65,8 +65,15 @@ export function assetNames(stamp: string) {
 			const dir = join(outDir, "assets");
 			for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
 				if (!entry.isFile()) continue;
-				const rel = join(entry.parentPath, entry.name).slice(outDir.length + 1).replace(/\\/g, "/");
-				files[rel] = { sha256: createHash("sha256").update(readFileSync(join(outDir, rel))).digest("hex"), stamped: stamped.has(rel) };
+				const rel = join(entry.parentPath, entry.name)
+					.slice(outDir.length + 1)
+					.replace(/\\/g, "/");
+				files[rel] = {
+					sha256: createHash("sha256")
+						.update(readFileSync(join(outDir, rel)))
+						.digest("hex"),
+					stamped: stamped.has(rel),
+				};
 			}
 			const manifest = resolve(root, ASSET_NAMES_MANIFEST);
 			mkdirSync(dirname(manifest), { recursive: true });

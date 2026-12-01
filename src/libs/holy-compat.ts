@@ -7,5 +7,5 @@ setCloakRoot(() => getCloakShadowRoot());
 
 // Read Fracital's original page globals lazily so a late-loaded decoy overlay
 // receives the same registry/key as a direct-host page without changing HTML.
-setCloakKeyProvider(() => typeof window === "undefined" ? undefined : (window as Window & { __FRX_EC_KEY__?: string }).__FRX_EC_KEY__);
-setCloakStringMapProvider(() => typeof window === "undefined" ? undefined : (window as Window & { __FRX_STRINGS__?: Record<string, string> }).__FRX_STRINGS__);
+setCloakKeyProvider(() => (typeof window === "undefined" ? undefined : (window as Window & { __FRX_EC_KEY__?: string }).__FRX_EC_KEY__));
+setCloakStringMapProvider(() => (typeof window === "undefined" ? undefined : (window as Window & { __FRX_STRINGS__?: Record<string, string> }).__FRX_STRINGS__));
