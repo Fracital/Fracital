@@ -109,7 +109,8 @@ const LASTFM_CALLBACK_PATH = "/api/auth/lastfm/callback";
 export const STOMP_RULES: RequestRule[] = [
 	{ match: { url: "https://www.last.fm/api/auth*" }, action: { requestHeaders: firstParty } },
 	{ match: { url: "https://ws.audioscrobbler.com/*" }, action: { requestHeaders: firstParty } },
-	{ match: { url: `${location.origin}${LASTFM_CALLBACK_PATH}` }, action: "block" },
+	// The callback carries the sign-in's nonce after the path (/callback/<nonce>?token=…).
+	{ match: { url: `${location.origin}${LASTFM_CALLBACK_PATH}*` }, action: "block" },
 ];
 
 const REQUEST_LOG_SIZE = 200;

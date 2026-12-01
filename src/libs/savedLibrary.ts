@@ -44,15 +44,21 @@ function toggle<T extends { id: string }>(key: "tracks" | "albums" | "artists", 
 	save(next).catch(() => apply(!next));
 }
 
+/** The latest refresh: an older one still loading (from before a sign-out or account switch) is dropped. */
+let refreshGen = 0;
+
 export const useSavedStore = create<SavedState>(() => ({
 	signedIn: undefined,
 	tracks: [],
 	albums: [],
 	artists: [],
 	refresh: async () => {
+		const gen = ++refreshGen;
 		const me = await getMe().catch(() => null);
+		if (gen !== refreshGen) return;
 		if (!me) return void useSavedStore.setState({ signedIn: false, tracks: [], albums: [], artists: [] });
 		const [saved, artists] = await Promise.all([library.saved().catch(() => ({ tracks: [], albums: [] })), library.savedArtists().catch(() => ({ artists: [] }))]);
+		if (gen !== refreshGen) return;
 		useSavedStore.setState({ signedIn: true, tracks: saved.tracks, albums: saved.albums, artists: artists.artists });
 	},
 	toggleTrack: track => {

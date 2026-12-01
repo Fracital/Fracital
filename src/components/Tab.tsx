@@ -20,7 +20,7 @@ import {
 import { createId } from "@paralleldrive/cuid2";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { fixLayout, groupKey, nextGroupName, tabKey, topLevel, useMusicStore, usePanelsStore, usePlaybackStore, useSettingsStore, useTabAudioStore, useTabsStore } from "../store";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { handleImg } from "../libs/imgHandler";
 import { appRoot } from "../libs/cloak";
 import { toggleMute } from "../libs/playback";
@@ -93,8 +93,9 @@ export const useTabFace = ({ title, url, id, icon }: Pick<TabProps, "title" | "u
  * ("list": its batch closes read above/below) and the tab view's cards ("grid": left/right).
  */
 export const useTabMenu = (id: string, layout: "grid" | "list" = "list") => {
-	const tabs = useTabsStore(state => state.tabs);
 	const closeTab = useTabsStore(state => state.closeTab);
+	// The app's music belongs to one tab: Now Playing if open, otherwise the first music tab.
+	const musicOwnerId = useTabsStore(state => (state.tabs.find(t => /^about:(player|music\?player)/.test(t.url)) ?? state.tabs.find(t => isMusicTabUrl(t.url)))?.id);
 	const currentTrack = useMusicStore(state => state.currentTrack);
 	const musicPlaying = usePlaybackStore(state => state.isPlaying);
 	const musicMuted = usePlaybackStore(state => state.muted);
@@ -102,8 +103,6 @@ export const useTabMenu = (id: string, layout: "grid" | "list" = "list") => {
 	const webMuted = useTabAudioStore(state => Boolean(state.muted[id]));
 	const songPlaying = musicPlaying && !!currentTrack;
 
-	// The app's music belongs to one tab: Now Playing if open, otherwise the first music tab.
-	const musicOwnerId = (tabs.find(t => /^about:(player|music\?player)/.test(t.url)) ?? tabs.find(t => isMusicTabUrl(t.url)))?.id;
 	const playsMusic = songPlaying && musicOwnerId === id;
 	const showSpeaker = playsMusic || webAudible || webMuted;
 	const speakerMuted = playsMusic ? musicMuted : webMuted;
@@ -182,9 +181,9 @@ export const useTabMenu = (id: string, layout: "grid" | "list" = "list") => {
 };
 
 /** `topKey`: the tab's top-level key, passed only to a loose tab in the side panel (marks it for drops and the group drag). */
-export const Tab = ({ title, url, id, icon, topKey }: TabProps & { topKey?: string }) => {
-	const tabs = useTabsStore(state => state.tabs);
-	const currentTab = tabs.find(tab => tab.current === true);
+const TabRow = ({ title, url, id, icon, topKey }: TabProps & { topKey?: string }) => {
+	// Whether this tab is the open one, not the list: any tab's change rendered every tab again.
+	const isCurrent = useTabsStore(state => state.tabs.some(tab => tab.current === true && tab.id === id));
 	const setCurrentTab = useTabsStore(state => state.setCurrentTab);
 	const closeTab = useTabsStore(state => state.closeTab);
 	const settings = useSettingsStore(state => state.settings);
@@ -244,7 +243,7 @@ export const Tab = ({ title, url, id, icon, topKey }: TabProps & { topKey?: stri
 					(collapsed ? "group/tab flex w-full min-w-0 justify-center p-1.5 rounded-3xl duration-150" : "group/tab flex w-full min-w-0 justify-between p-3 rounded-xl duration-150") +
 					" " +
 					`
-            ${currentTab && id === currentTab.id ? "bg-(--accent-opaque)" : `${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000025] hover:bg-[#0000001a]"}`}
+            ${isCurrent ? "bg-(--accent-opaque)" : `${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000025] hover:bg-[#0000001a]"}`}
         `
 				}
 				onMouseDown={e => {
@@ -288,7 +287,7 @@ export const Tab = ({ title, url, id, icon, topKey }: TabProps & { topKey?: stri
 								"min-w-0 shrink! truncate font-medium select-none" +
 								" " +
 								`
-                        ${currentTab && id === currentTab.id ? "font-semibold" : "font-medium"}
+                        ${isCurrent ? "font-semibold" : "font-medium"}
                     `
 							}
 						>
@@ -343,3 +342,6 @@ export const Tab = ({ title, url, id, icon, topKey }: TabProps & { topKey?: stri
 		</>
 	);
 };
+
+/** Memoized on its plain props: the tab list renders again on any tab's change (a title, a page's address), and every row re-rendered with it. */
+export const Tab = memo(TabRow);

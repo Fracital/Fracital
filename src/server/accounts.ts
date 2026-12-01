@@ -85,8 +85,11 @@ async function beginLastfmAuth(ctx: { query: { mode: "signin" | "link" }; header
 	await ctx.setSignedCookie(STATE_COOKIE, JSON.stringify({ mode: ctx.query.mode, nonce }), ctx.context.secret, { maxAge: 600, httpOnly: true, sameSite: "lax", path: "/" });
 	// Last.fm takes any callback, so it returns to the site the user started on (any of our
 	// hosts, where the state cookie and session belong) instead of only BETTER_AUTH_URL.
+	// The nonce rides in the callback's path and must match the cookie's: the cookie alone goes along
+	// with any top-level navigation, so another site could otherwise finish a sign-in (or link its own
+	// Last.fm account to the visitor's Fracital account) with a token it got for itself.
 	const own = ownOrigin(ctx.headers);
-	const callback = own ? `${own}/api/auth/lastfm/callback` : `${ctx.context.baseURL}/lastfm/callback`;
+	const callback = own ? `${own}/api/auth/lastfm/callback/${nonce}` : `${ctx.context.baseURL}/lastfm/callback/${nonce}`;
 	return { url: `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(lastfmKey())}&cb=${encodeURIComponent(callback)}`, callback };
 }
 
@@ -104,10 +107,16 @@ const lastfmPlugin = (): BetterAuthPlugin => ({
 			if (!lastfmKey() || !lastfmSecret()) throw new APIError("SERVICE_UNAVAILABLE", { message: LASTFM_UNCONFIGURED });
 			return beginLastfmAuth(ctx);
 		}),
-		lastfmCallback: createAuthEndpoint("/lastfm/callback", { method: "GET", query: z.object({ token: z.string().optional() }) }, async ctx => {
+		lastfmCallback: createAuthEndpoint("/lastfm/callback/:state", { method: "GET", query: z.object({ token: z.string().optional() }) }, async ctx => {
 			const raw = await ctx.getSignedCookie(STATE_COOKIE, ctx.context.secret);
 			ctx.setCookie(STATE_COOKIE, "", { maxAge: 0, path: "/" });
-			const mode = raw ? (JSON.parse(raw) as { mode?: string }).mode : undefined;
+			let state: { mode?: string; nonce?: string } = {};
+			try {
+				state = raw ? JSON.parse(raw) : {};
+			} catch {
+				/* a malformed cookie is an expired sign-in */
+			}
+			const mode = state.mode && state.nonce && state.nonce === ctx.params.state ? state.mode : undefined;
 			if (!mode) throw ctx.redirect(donePath("error", "Your Last.fm sign-in expired — try again"));
 			if (!ctx.query.token) throw ctx.redirect(donePath("error", "Last.fm sign-in was cancelled"));
 
@@ -515,23 +524,50 @@ async function artistCard(name: string, extra: Record<string, unknown> = {}) {
 	return { name, picture: dz?.picture_big || dz?.picture_medium || "", fans: dz?.nb_fan, ...extra };
 }
 
-// Per-user response cache (library sections change slowly; recent plays quickly).
-const userCache = new Map<string, { at: number; ttl: number; value: unknown }>();
+// Per-user response cache (library sections change slowly; recent plays quickly). Keys are `<userId>:<section>`, kept
+// per user so dropping a user's entries doesn't scan everyone's, and bounded: the users seen least recently go first,
+// and a user's expired entries are swept as new ones arrive (per-song stats add one per song asked about).
+type CacheEntry = { at: number; ttl: number; value: unknown };
+const userCache = new Map<string, Map<string, CacheEntry>>();
+const CACHE_USERS_MAX = 2000;
+const CACHE_ENTRIES_PER_USER_MAX = 300;
+const cacheParts = (key: string): [string, string] => {
+	const at = key.indexOf(":");
+	return at === -1 ? [key, ""] : [key.slice(0, at), key.slice(at + 1)];
+};
+function cacheStore(key: string, entry: CacheEntry) {
+	const [userId, section] = cacheParts(key);
+	const entries = userCache.get(userId) ?? new Map<string, CacheEntry>();
+	// Most recently used last, for both maps.
+	userCache.delete(userId);
+	userCache.set(userId, entries);
+	entries.delete(section);
+	entries.set(section, entry);
+	if (entries.size > CACHE_ENTRIES_PER_USER_MAX) {
+		const now = Date.now();
+		for (const [name, e] of entries) if (now - e.at >= e.ttl) entries.delete(name);
+		while (entries.size > CACHE_ENTRIES_PER_USER_MAX) entries.delete(entries.keys().next().value as string);
+	}
+	while (userCache.size > CACHE_USERS_MAX) userCache.delete(userCache.keys().next().value as string);
+}
 function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-	const hit = userCache.get(key);
+	const [userId, section] = cacheParts(key);
+	const hit = userCache.get(userId)?.get(section);
 	if (hit && Date.now() - hit.at < hit.ttl) return Promise.resolve(hit.value as T);
 	return load().then(value => {
 		// Responses where many songs lack artwork were likely rate-limited mid-resolve; retry soon.
 		const tracks = (value as { tracks?: { artwork?: string }[] } | null)?.tracks;
 		const degraded = !!tracks?.length && tracks.filter(t => !t.artwork).length > tracks.length / 2;
-		userCache.set(key, { at: Date.now(), ttl: degraded ? Math.min(ttlMs, 20_000) : ttlMs, value });
+		cacheStore(key, { at: Date.now(), ttl: degraded ? Math.min(ttlMs, 20_000) : ttlMs, value });
 		return value;
 	});
 }
 const statSection = (artist: string, title: string) => `stat:${artist}|${title}`.toLowerCase();
 const statKey = (userId: string, artist: string, title: string) => `${userId}:${statSection(artist, title)}`;
 function invalidateUser(userId: string, section?: string) {
-	for (const key of userCache.keys()) if (key.startsWith(`${userId}:${section ?? ""}`)) userCache.delete(key);
+	if (!section) return void userCache.delete(userId);
+	const entries = userCache.get(userId);
+	if (entries) for (const name of entries.keys()) if (name.startsWith(section)) entries.delete(name);
 }
 
 const PERIODS = new Set(["7day", "1month", "3month", "6month", "12month", "overall"]);
@@ -1441,15 +1477,26 @@ else setTimeout(() => location.replace("/"), 1500);
 		return c.json({ ok: true, email: user.email });
 	});
 
+	/** Accounts with a code being checked: guesses sent at once would each read the same try count and get a free try. */
+	const deleteConfirming = new Set<string>();
 	app.post("/api/me/delete/confirm", async c => {
 		const body = z.object({ code: z.string().regex(/^\d{6}$/) }).safeParse(await c.req.json().catch(() => null));
 		if (!body.success) return c.json({ error: "Enter the 6-digit code from the email" }, 400);
 		const user = c.get("user");
+		if (deleteConfirming.has(user.id)) return c.json({ error: "Still checking your last code. Try again in a moment." }, 429);
+		deleteConfirming.add(user.id);
+		try {
+			return await confirmDelete(c, user, body.data.code);
+		} finally {
+			deleteConfirming.delete(user.id);
+		}
+	});
+	const confirmDelete = async (c: Context<Env>, user: { id: string }, code: string) => {
 		const adapter = (await c.get("auth").$context).internalAdapter;
 		const row = await adapter.findVerificationValue(deleteCodeId(user.id));
 		if (!row || new Date(row.expiresAt).getTime() < Date.now()) return c.json({ error: "That code expired. Ask for a new one." }, 400);
 		const record = JSON.parse(row.value) as DeleteCode;
-		if (hashCode(body.data.code) !== record.hash) {
+		if (hashCode(code) !== record.hash) {
 			await adapter.deleteVerificationByIdentifier(deleteCodeId(user.id));
 			if (record.tries + 1 >= DELETE_MAX_TRIES) return c.json({ error: "Too many wrong codes. Ask for a new one." }, 400);
 			await adapter.createVerificationValue({ identifier: deleteCodeId(user.id), value: JSON.stringify({ ...record, tries: record.tries + 1 }), expiresAt: new Date(row.expiresAt) });
@@ -1457,7 +1504,7 @@ else setTimeout(() => location.replace("/"), 1500);
 		}
 		const res = await removeUser(c.get("auth"), c.get("pool"), user.id, c.req.raw.headers, false);
 		return c.json({ ok: true, ...res });
-	});
+	};
 
 	/**
 	 * Deletes a user, keeping a 30-day downloadable copy (data-export.ts). Connections are deleted

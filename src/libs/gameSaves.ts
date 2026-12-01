@@ -35,7 +35,7 @@ interface RemoteMeta {
 const INDEX_KEY = "fracital:game-save-index";
 const syncStateKey = (userId: string) => `fracital:game-save-sync:${userId}`;
 // The app's own localStorage keys (everything else under "fracital" is skipped by prefix).
-const APP_KEYS = new Set(["quicklinks", "quicklinks-v2", "favoriteGames", "gamesDetailsCollapsed", "intercom"]);
+const APP_KEYS = new Set(["quicklinks", "quicklinks-v2", "favoriteGames", "gamesDetailsCollapsed", "intercom", "emoji-recent"]);
 const MAX_BYTES = 4_000_000;
 
 export const gameSaveKey = (title: string) =>
@@ -47,7 +47,9 @@ export const gameSaveKey = (title: string) =>
 		.slice(0, 100) || "game";
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-const isAppKey = (k: string) => k.startsWith("fracital") || APP_KEYS.has(k);
+/** The app's own key prefixes (fr: music ads and premium; play counts and the scrobble queue): never part of a game's save. */
+const APP_PREFIXES = ["fracital", "fr:", "fr-plays-", "fr-scrobbles:"];
+const isAppKey = (k: string) => APP_PREFIXES.some(prefix => k.startsWith(prefix)) || APP_KEYS.has(k);
 // Ruffle stores SOL files base64-encoded; "AL8" is the 0x00BF SOL magic.
 const isFlashSave = (v: string | null) => !!v && v.startsWith("AL8");
 

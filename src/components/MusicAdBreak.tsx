@@ -3,15 +3,15 @@ import { createPortal } from "react-dom";
 import { GiftIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { EMPTY_SLOT_SECONDS, endAdBreak, useMusicAds, watchForAdFree } from "../libs/music-ads";
-import { useRewardedAd } from "../libs/rewarded-ad";
+import { useAdFree, useRewardedAd } from "../libs/rewarded-ad";
 import { HolyText } from "./common/HolyText";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
 
 /** The music ad break: a card in the corner, not a modal, so the rest of the site keeps working. */
 export function MusicAdBreak() {
 	const breakUntil = useMusicAds(state => state.breakUntil);
-	const adFreeUntil = useMusicAds(state => state.adFreeUntil);
-	const rewardAds = useMusicAds(state => state.rewardAds);
+	const adFreeUntil = useAdFree(state => state.until);
+	const rewardAds = useAdFree(state => state.ads);
 	const ready = useRewardedAd(state => state.ready);
 	const showing = useRewardedAd(state => state.showing);
 	const slotRef = useRef<HTMLDivElement>(null);
@@ -23,6 +23,8 @@ export function MusicAdBreak() {
 		const tick = window.setInterval(() => setNow(Date.now()), 250);
 		// Nothing filled the slot: there's no ad to wait for.
 		const empty = window.setTimeout(() => {
+			// A rewarded ad on screen hides the card (and its slot); watchForAdFree ends the break when it closes.
+			if (useRewardedAd.getState().showing) return;
 			if (!slotRef.current?.querySelector("iframe, video, img")) endAdBreak();
 		}, EMPTY_SLOT_SECONDS * 1000);
 		return () => {
@@ -56,7 +58,7 @@ export function MusicAdBreak() {
 				{ready && (
 					<button className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg text-sm font-semibold bg-[#ffffff14] hover:bg-[#ffffff24] duration-150" onClick={() => void watchForAdFree()}>
 						<GiftIcon className="size-4" />
-						<HolyText text={rewardAds > 0 ? "Watch one more ad for 1 hour without breaks" : "Watch an ad for 1 hour without breaks"} />
+						<HolyText text={rewardAds > 0 ? "Watch one more ad for 1 hour without ads" : "Watch an ad for 1 hour without ads"} />
 					</button>
 				)}
 			</div>,
@@ -67,7 +69,7 @@ export function MusicAdBreak() {
 	if (earned)
 		return createPortal(
 			<div className={card}>
-				<HolyText className="text-sm font-medium" text="Thanks! No ad breaks in music for the next hour." />
+				<HolyText className="text-sm font-medium" text="Thanks! No ads for the next hour." />
 			</div>,
 			portalTarget(),
 		);

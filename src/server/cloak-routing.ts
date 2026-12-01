@@ -155,7 +155,8 @@ function resolveFilePath(hostRoot: string, pathname: string): string | null {
 
 function hostnameOf(rawHostHeader: string): string {
 	const rawHost = rawHostHeader.split(",")[0].trim();
-	const requestHostname = rawHost.split(":")[0].toLowerCase();
+	// The fully qualified form ("decoy.example.") is the same site: without the dot it must still match its decoy.
+	const requestHostname = rawHost.split(":")[0].toLowerCase().replace(/\.+$/, "");
 	return requestHostname.startsWith("www.") ? requestHostname.slice(4) : requestHostname;
 }
 

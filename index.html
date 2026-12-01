@@ -9,6 +9,33 @@
     <!-- defer: run in order before the app's module, without holding up the first paint (the prerendered skeleton). -->
     <script src="/vendor/core.js" defer></script>
     <script src="/vendor/ctl.js" defer></script>
+    <!-- Before the tag: rewarded ads open only when chosen, and no page lock or link gate (AD_SETUP in src/server/ad-tag.ts, kept identical). -->
+    <script data-ad-setup>(function () {
+window.__reviqRewardedGate = true;
+var add = EventTarget.prototype.addEventListener;
+EventTarget.prototype.addEventListener = function (type, fn, opts) {
+if (type === "click" && this instanceof Element && this.hasAttribute("data-google-rewarded") && this.getAttribute("data-av-rewarded") !== "true") return;
+return add.call(this, type, fn, opts);
+};
+var hold = function (e) {
+if (!e || e.__held || typeof e.makeRewardedVisible !== "function") return;
+e.__held = true;
+var show = e.makeRewardedVisible;
+e.makeRewardedVisible = function () { return true; };
+window.__heldRewarded = { slot: e.slot, show: function () { return show.call(e); } };
+window.dispatchEvent(new Event("rewarded-held"));
+};
+var g = (window.googletag = window.googletag || {});
+g.cmd = g.cmd || [];
+g.cmd.push(function () {
+var p = window.googletag.pubads(), on = p.addEventListener;
+p.addEventListener = function (type, fn) {
+if (type === "rewardedSlotReady" && typeof fn === "function") return on.call(this, type, function (e) { hold(e); return fn.apply(this, arguments); });
+return on.apply(this, arguments);
+};
+on.call(p, "rewardedSlotReady", hold);
+});
+})();</script>
     <script src="//js.rev.iq/fracit.al" defer></script>
   </head>
   <body>

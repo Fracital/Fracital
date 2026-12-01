@@ -10,6 +10,10 @@ export interface RankableTrack {
 	title: string;
 	artist: string;
 	album?: string;
+	/** Links to a catalog album page (iTunes results); a result without one is swapped out for a duplicate that has one. */
+	albumId?: string;
+	/** The source's popularity figure (Deezer's rank, up to ~1,000,000); unset when the source has none. */
+	popularity?: number;
 	[key: string]: unknown;
 }
 
@@ -89,6 +93,16 @@ const isJunk = (query: string, ...fields: (string | undefined)[]) => !JUNK.test(
 
 const SINGLE_SUFFIX = /\s*-\s*(single|ep)\s*$/i;
 
+// Covers and tribute acts that legitimately match a title: ranked under the original unless the user asked for them.
+// An artist's name only counts for unmistakable cover acts: bare words like "orchestra", "quartet" or "kid" are in
+// real artists' names too (Electric Light Orchestra, Kid Cudi). A release's title can use the broader words.
+const COVER_ACT = /\b(string quartet|piano (?:tribute|dreamers|covers?|version)|lullab(?:y|ies)|renditions?|performs|tribute|music box|rockabye|kidz bop|8[ -]?bit|midi|karaoke|in the style of|made famous|as made popular)\b/i;
+const COVER_RELEASE = /\b(string quartet|quartet|orchestra|piano (?:tribute|dreamers|covers?|version)|lullab(?:y|ies)|renditions?|performs|tribute|instrumentals?|music box|rockabye|kidz bop|8[ -]?bit|midi|covers?|karaoke|in the style of|made famous|as made popular)\b/i;
+const isCover = (query: string, artist: string | undefined, album: string | undefined) => !COVER_RELEASE.test(query) && (COVER_ACT.test(artist ?? "") || COVER_RELEASE.test(album ?? ""));
+
+/** 0..0.25 from the source's popularity, log-scaled so a hit with a million plays beats a thousand, not by a thousandfold. */
+const popularityBonus = (popularity: number | undefined) => (popularity ? 0.25 * Math.min(1, Math.log10(1 + popularity) / 6) : 0);
+
 /**
  * Filters junk, scores every track against the query, collapses duplicate
  * releases of the same recording (keeping the album version over the single),
@@ -99,8 +113,9 @@ export function rankTracks<T extends RankableTrack>(query: string, tracks: T[], 
 		.filter(track => !isJunk(query, track.title, track.artist, track.album))
 		.map((track, index) => ({
 			track,
-			// A light prior from iTunes's own order breaks score ties sensibly.
-			score: queryScore(query, track.title, track.artist, track.album) + ((tracks.length - index) / tracks.length) * 0.05,
+			// A light prior from the source's own order breaks score ties sensibly; covers drop under originals,
+			// and a popular recording rises over an obscure one with the same words.
+			score: queryScore(query, track.title, track.artist, track.album) + ((tracks.length - index) / tracks.length) * 0.05 - (isCover(query, track.artist, track.album) ? 0.3 : 0) + popularityBonus(track.popularity),
 		}))
 		.filter(({ score }) => score >= minScore)
 		.sort((a, b) => b.score - a.score);
@@ -115,9 +130,10 @@ export function rankTracks<T extends RankableTrack>(query: string, tracks: T[], 
 			out.push(track);
 			continue;
 		}
-		// Same recording seen again: swap in the album release over a single.
+		// Same recording seen again: swap in the album release over a single, and a catalog entry with album links
+		// over one from a source without them (its place in the order is kept).
 		const kept = out[existing.index];
-		if (SINGLE_SUFFIX.test(kept.album ?? "") && !SINGLE_SUFFIX.test(track.album ?? "")) out[existing.index] = track;
+		if ((SINGLE_SUFFIX.test(kept.album ?? "") && !SINGLE_SUFFIX.test(track.album ?? "")) || (!kept.albumId && track.albumId)) out[existing.index] = track;
 	}
 	return out;
 }

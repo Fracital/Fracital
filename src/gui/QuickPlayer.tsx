@@ -6,9 +6,9 @@ import { MusicComments } from "../components/MusicComments";
 import { useMusicStore, usePlaybackStore, useSettingsStore } from "../store";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { AudvisVisualizer } from "../components/AudvisVisualizer";
-import { openMusicPlayer, previous, registerAudio, seek, togglePlay } from "../libs/playback";
-import { adBreakDue, useMusicAds, watchForAdFree } from "../libs/music-ads";
-import { useRewardedAd } from "../libs/rewarded-ad";
+import { formatTime as formatPlaybackTime, openMusicPlayer, previous, registerAudio, seek, togglePlay } from "../libs/playback";
+import { adBreakDue, watchForAdFree } from "../libs/music-ads";
+import { adFreeNow, useAdFree, useRewardedAd } from "../libs/rewarded-ad";
 import { isLinkable, openTrackAlbum, openTrackArtist, trackArtists } from "../libs/trackLinks";
 import { PlayCount } from "../components/PlayCount";
 import { SongFeedback } from "../components/SongFeedback";
@@ -47,6 +47,9 @@ interface QuickPlayerProps {
 	onOpenPanels?: () => void;
 }
 
+/** The playing position, on its own: it changes several times a second, and the player around it needn't render with it. */
+const PlaybackClock = () => <>{formatPlaybackTime(usePlaybackStore(state => state.currentTime))}</>;
+
 export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayerProps) => {
 	const settings = useSettingsStore(state => state.settings);
 	const currentTrack = useMusicStore(state => state.currentTrack);
@@ -68,15 +71,15 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 			{ title: <HolyText text="Restart song" />, icon: <ArrowUturnLeftIcon className="size-5" />, onClick: () => seek(0) },
 		];
 		const { ready } = useRewardedAd.getState();
-		if (ready && useMusicAds.getState().adFreeUntil <= Date.now()) {
-			const label = useMusicAds.getState().rewardAds > 0 ? "Watch one more ad for 1 hour without ad breaks" : "Watch an ad for 1 hour without ad breaks";
+		if (ready && !adFreeNow()) {
+			const label = useAdFree.getState().ads > 0 ? "Watch one more ad for 1 hour without ads" : "Watch an ad for 1 hour without ads";
 			items.push({ title: <HolyText text={label} />, icon: <GiftIcon className="size-5" />, onClick: () => void watchForAdFree() });
 		}
 		if (music.queue.some(t => t.id === track.id)) items.push({ title: <HolyText text="Remove copies from queue" />, icon: <MinusIcon className="size-5" />, onClick: () => removeTrack(track.id) });
 		items.push(playlistMenu(trackFromPlayer(track)));
 		if (isLinkable(track)) {
 			items.push(
-				{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => void startRadio(trackArtists(track)[0], track.title) },
+				{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => void startRadio(trackArtists(track)[0], track.title, track) },
 				{ title: <HolyText text="Go to album" />, icon: <MusicalNoteIcon className="size-5" />, onClick: () => openTrackAlbum(track) },
 				{ title: <HolyText text="Go to artist" />, icon: <UserIcon className="size-5" />, onClick: () => openTrackArtist(track, trackArtists(track)[0]) },
 			);
@@ -129,7 +132,6 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 	const loadingSong = isPlaying && buffering;
 	const rail = !panelsOpen && settings["compact-tabs"] === true;
 	const peek = !panelsOpen && settings["compact-tabs"] !== true;
-	const currentTime = usePlaybackStore(state => state.currentTime);
 	const setCurrentTime = usePlaybackStore(state => state.setCurrentTime);
 	const duration = usePlaybackStore(state => state.duration);
 	const setDuration = usePlaybackStore(state => state.setDuration);
@@ -220,12 +222,18 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 		}, 2000);
 	};
 
+	/** The song restored from last visit (store.ts): it loads paused and waits for Play. Kept until another song loads, as StrictMode runs the effect twice. */
+	const restoredRef = useRef(currentTrack);
+
 	useEffect(() => {
-		usePlaybackStore.setState({ failedTrackId: null });
+		// The last song's length and position don't carry over: lyrics are matched by length (MusicPlayer) as it loads.
+		usePlaybackStore.setState({ failedTrackId: null, duration: 0, currentTime: 0 });
 		// A track with nothing to stream can't play at all.
 		if (currentTrack && !currentTrack.src) usePlaybackStore.setState({ failedTrackId: currentTrack.id, isPlaying: false });
 		if (currentTrack?.src && audioRef.current) {
 			audioRef.current.src = currentTrack.src;
+			if (currentTrack === restoredRef.current) return;
+			restoredRef.current = null;
 			// An ad break is due: the song waits, and the break plays it when it ends.
 			if (adBreakDue()) return;
 			if (audioContextRef.current?.state === "suspended") {
@@ -292,10 +300,13 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 		}
 	};
 
+	// The seek bars' fill follows the position straight from the store, so the player doesn't render several times a
+	// second while a song plays (it holds the queue, comments and the rest).
 	useEffect(() => {
-		const percent = duration ? (currentTime / duration) * 100 : 0;
-		musicRef.current?.style.setProperty("--current", `${percent}%`);
-	}, [currentTime, duration]);
+		const paint = ({ currentTime, duration }: { currentTime: number; duration: number }) => musicRef.current?.style.setProperty("--current", `${duration ? (currentTime / duration) * 100 : 0}%`);
+		paint(usePlaybackStore.getState());
+		return usePlaybackStore.subscribe(paint);
+	}, []);
 
 	useEffect(() => {
 		if (audioRef.current) {
@@ -374,19 +385,6 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 			trebleFilterRef.current.gain.value = eqTreble;
 		}
 	}, [eqTreble]);
-
-	useEffect(() => {
-		if (duration > 0 && currentTime === duration) {
-			if (currentTime === duration) {
-				if (queue && queue.length > 0) {
-					// The next song keeps its place in the mix (radio doesn't re-tune on it).
-					useMusicStore.getState().playFromQueue(queue[0].id);
-				} else {
-					setIsPlaying(false);
-				}
-			}
-		}
-	}, [currentTime, duration]);
 
 	const handleSeek = (clientX: number) => {
 		if (!audioRef.current || !duration) return;
@@ -519,7 +517,9 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 				)}
 				<div className="relative flex justify-center items-center h-9">
 					<div ref={controlsRef} className={`absolute flex p-2.5 gap-2 w-full items-center transition-[bottom,opacity,visibility] duration-200 ${currentTrack ? "" : "-bottom-22 opacity-0 invisible pointer-events-none"}`}>
-						<span className="font-medium">{formatTime(currentTime)}</span>
+						<span className="font-medium">
+							<PlaybackClock />
+						</span>
 						<span className="w-full h-2 bg-(--text-tertiary) rounded-full overflow-hidden hover:h-2.5 cursor-pointer duration-150" onMouseDown={handleMouseDown} onClick={e => handleSeek(e.clientX)}>
 							<span style={{ width: `var(--current, 0%)` }} className={`flex h-full ${brightness === "dark" ? "bg-white" : "bg-black"}`}></span>
 						</span>
@@ -850,7 +850,9 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 												<div className="flex w-full">
 													<div className="relative flex justify-center items-center w-full h-9">
 														<div className={"flex p-2.5 gap-2 w-full items-center"}>
-															<span className="font-medium">{formatTime(currentTime)}</span>
+															<span className="font-medium">
+																<PlaybackClock />
+															</span>
 															<span className="w-full h-2 bg-(--text-tertiary) rounded-full overflow-hidden hover:h-2.5 cursor-pointer duration-150" onMouseDown={handleMouseDown} onClick={e => handleSeek(e.clientX)}>
 																<span style={{ width: `var(--current, 0%)` }} className={`flex h-full ${brightness === "dark" ? "bg-white" : "bg-black"}`}></span>
 															</span>
@@ -914,7 +916,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 									</div>
 								</div>
 								<div className="absolute inset-x-0 flex flex-col h-full" style={{ top: `calc(100% - ${QUEUE_SLIVER})` }}>
-									<div className="flex shrink-0 justify-center pt-2 pb-0.5 cursor-grab active:cursor-grabbing touch-none" onPointerDown={startQueueDrag} onPointerMove={moveQueueDrag} onPointerUp={endQueueDrag} onPointerCancel={endQueueDrag}>
+									<div className="mb-1 flex shrink-0 justify-center pt-2 pb-0.5 cursor-grab active:cursor-grabbing touch-none" onPointerDown={startQueueDrag} onPointerMove={moveQueueDrag} onPointerUp={endQueueDrag} onPointerCancel={endQueueDrag}>
 										<span className="h-1 w-9 rounded-full bg-(--text-tertiary)" />
 									</div>
 									<div inert={!queueUp} className="flex flex-col flex-1 min-h-0">
@@ -953,9 +955,9 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels }: QuickPlayer
 						onEnded={() => {
 							setBuffering(false);
 							setIsPlaying(false);
-							if (!loop) {
-								playNext();
-							}
+							// The one place a finished song moves on. It plays the next song in the list, which keeps the radio mix.
+							const upcoming = useMusicStore.getState().queue;
+							if (!loop && upcoming.length > 0) useMusicStore.getState().playFromQueue(upcoming[0].id);
 						}}
 					/>
 				</div>

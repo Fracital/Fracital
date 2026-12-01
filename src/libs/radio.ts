@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { useMusicStore } from "../store";
 import type { Track } from "../types";
 import { getRadio, trackToFracital } from "./music-service";
+import { pause } from "./playback";
 import { feedbackKey, usePlaylistStore } from "./playlists";
 
 const PREFS_KEY = "fracital:radio";
@@ -83,7 +84,12 @@ function recentKeys(): Set<string> {
 }
 
 /** Starts radio from an artist (and optional song) and plays it immediately. */
-export async function startRadio(artist: string, title?: string): Promise<void> {
+/**
+ * Starts a station around a song (or just an artist). `song` is the track itself when the station is started from
+ * one the app already has: it plays as-is, so the station opens with the very version that was chosen rather than
+ * the server's re-match of its title, which can be another edition or upload.
+ */
+export async function startRadio(artist: string, title?: string, song?: Track): Promise<void> {
 	const gen = ++generation;
 	useRadioStore.setState({ loading: true, error: null });
 	try {
@@ -94,7 +100,8 @@ export async function startRadio(artist: string, title?: string): Promise<void> 
 		const { length } = useRadioStore.getState();
 		// The opener (your chosen song) always plays; the rest skips anything played recently.
 		const tracks = [opener, ...others.filter(t => !recent.has(songKey(t.title, t.artist)))];
-		const [first, ...rest] = tracks.slice(0, length).map(t => ({ ...trackToFracital(t), id: createId(), radio: true }));
+		const [matched, ...rest] = tracks.slice(0, length).map(t => ({ ...trackToFracital(t), id: createId(), radio: true }));
+		const first: Track = song ? { ...song, id: createId(), radio: true } : matched;
 		selfStartedId = first.id;
 		// Starting a station is a fresh start: it replaces whatever was queued.
 		useMusicStore.getState().playTrack(first);
@@ -170,12 +177,17 @@ export function stopRadio(): void {
 let retuneTimer = 0;
 let started = false;
 
-/** Empties the queue, cancelling any radio refresh still loading so it can't refill it a moment later. */
+/**
+ * Empties the whole queue, the playing song included (it stops). Cancels any radio refresh still loading, and the
+ * restart the station schedules when the music runs out, so neither refills it a moment later. Radio stays on for
+ * the next song played.
+ */
 export function clearQueue(): void {
 	generation++;
-	window.clearTimeout(retuneTimer);
-	useRadioStore.setState({ loading: false });
+	pause();
 	useMusicStore.getState().clearQueue();
+	window.clearTimeout(retuneTimer);
+	useRadioStore.setState({ loading: false, seed: null });
 }
 
 /** Wires radio to the player. Called once at startup. */

@@ -111,11 +111,13 @@ export const recordVisit = (tabId: string, entry: { url: string; title?: string;
 	const title = entry.title?.trim() && entry.title !== PLACEHOLDER_TITLE ? entry.title.trim() : "";
 	const icon = typeof entry.icon === "string" && entry.icon ? entry.icon : undefined;
 	const now = Date.now();
-	useBrowsingHistory.setState(({ visits }) => {
+	useBrowsingHistory.setState(state => {
+		const { visits } = state;
 		const lastId = lastByTab.get(tabId);
 		const last = lastId ? visits.find(v => v.id === lastId) : undefined;
 		if (last && last.url === entry.url && now - last.at < SAME_VISIT_MS) {
-			if ((!title || title === last.title) && (!icon || icon === last.icon)) return { visits };
+			// Nothing new: the same state, so nothing is saved or backed up again.
+			if ((!title || title === last.title) && (!icon || icon === last.icon)) return state;
 			return { visits: visits.map(v => (v.id === last.id ? { ...v, title: title || v.title, icon: icon ?? v.icon } : v)) };
 		}
 		const visit: HistoryVisit = { id: createId(), url: entry.url, title: title || hostOf(entry.url), icon, at: now };

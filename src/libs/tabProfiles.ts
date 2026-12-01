@@ -135,9 +135,11 @@ export const switchProfile = (id: string) => {
 	const { tabs, groups, groupsOrdered, layout } = useTabsStore.getState();
 	saveSnapshot(activeId, { tabs, groups, groupsOrdered, layout });
 	const next = readSnapshot(id) ?? freshTabs();
+	// The new profile first: the site rules (profileRules.ts) check tabs as they change, and the incoming tabs
+	// must be checked against this profile's rules, not the one being left (a wrongly blocked tab loses its page).
+	useTabProfiles.setState({ activeId: id });
 	// A snapshot from storage lost its layout's keys only if it was written by hand; the tabs store tolerates both.
 	useTabsStore.setState({ tabs: next.tabs.length ? next.tabs : freshTabs().tabs, groups: next.groups ?? [], groupsOrdered: !!next.groupsOrdered, layout: next.layout ?? [] });
-	useTabProfiles.setState({ activeId: id });
 };
 
 /** A new profile (with any settings chosen while creating it), switched to. */

@@ -30,8 +30,8 @@ interface SearchProps {
 }
 
 export const Search = ({ tab }: SearchProps) => {
-	const tabs = useTabsStore(state => state.tabs);
-	const currentTab = tabs.find(tab => tab.current === true);
+	// The open tab, not the whole list: every copy of the bar (one per tab) re-rendered on any tab's change.
+	const currentTab = useTabsStore(state => state.tabs.find(tab => tab.current === true));
 	const newTab = useTabsStore(state => state.newTab);
 
 	const searchRef = useRef<HTMLDivElement>(null);
@@ -42,7 +42,7 @@ export const Search = ({ tab }: SearchProps) => {
 
 	/** Opens a page in this tab (or a first tab), as a browser does, and gives the page the focus. */
 	const openUrl = ({ url, displayUrl, title, icon }: OmniTarget) => {
-		if (tabs.length < 1) newTab({ title, id: createId(), url, current: true, displayUrl, icon });
+		if (useTabsStore.getState().tabs.length < 1) newTab({ title, id: createId(), url, current: true, displayUrl, icon });
 		else navigationEvent({ url, icon, title, displayUrl, id: tab?.id ?? currentTab?.id ?? "" });
 		setHasQuery(true);
 		// Done typing, as in a browser. An auto-hidden top bar stays up while the address bar has focus (Shell).
@@ -68,14 +68,22 @@ export const Search = ({ tab }: SearchProps) => {
 		if (measureRef.current) setTextWidth(measureRef.current.scrollWidth);
 	}, [text]);
 
+	// The bar shows the open tab's address when the tab or its address changes, not on every change to the tab (a
+	// title, the page's history), and never over what's being typed into it for that same tab.
+	const shownTabId = useRef<string | undefined>(undefined);
+	const currentId = currentTab?.id;
+	const currentAddress = currentTab?.displayUrl;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: searchFocused is read, not followed: blurring must not put the address back over the typing.
 	useEffect(() => {
-		if (inputRef.current && currentTab) {
-			inputRef.current.value = currentTab.displayUrl;
-			setHasQuery(!!currentTab.displayUrl);
-			setText(currentTab.displayUrl);
-			setTyped("");
-		}
-	}, [currentTab]);
+		if (!inputRef.current || currentId === undefined || currentAddress === undefined) return;
+		const sameTab = shownTabId.current === currentId;
+		shownTabId.current = currentId;
+		if (sameTab && searchFocused) return;
+		inputRef.current.value = currentAddress;
+		setHasQuery(!!currentAddress);
+		setText(currentAddress);
+		setTyped("");
+	}, [currentId, currentAddress]);
 
 	// Only the bar of the tab on screen can have focus, so the hidden copies never open a dropdown.
 	const isCurrent = !tab || tab.current === true;
@@ -100,7 +108,7 @@ export const Search = ({ tab }: SearchProps) => {
 				"flex w-full min-w-0 items-center gap-1.5 duration-250" +
 				" " +
 				`
-					${tabs && tabs.length > 0 && tab && tab.current !== true ? "absolute inset-x-0 translate-y-8 opacity-0 pointer-events-none" : ""}
+					${tab && tab.current !== true ? "absolute inset-x-0 translate-y-8 opacity-0 pointer-events-none" : ""}
 				`
 			}
 		>

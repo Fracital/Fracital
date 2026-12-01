@@ -6,7 +6,8 @@ import { isPhoneScreen } from "../libs/bootCache";
 import { quickLinks } from "../libs/init";
 import { BIG_PLAYER_DEFAULT_SETTING, useSettingsStore } from "../store";
 import { loadTheme } from "../libs/theme";
-import { ThemePath, SettingsPath, EXPERIMENTAL_PROXIES_SETTING, TAB_VIEW_SETTING, CLOSE_GROUP_TABS_SETTING, GROUPS_ON_TOP_SETTING, getProxy, isProxyEngine, type ProxyEngine } from "../types";
+import { ThemePath, SettingsPath, EXPERIMENTAL_PROXIES_SETTING, TAB_VIEW_SETTING, CLOSE_GROUP_TABS_SETTING, GROUPS_ON_TOP_SETTING, TAB_SLEEP_SETTING, TAB_SLEEP_DEFAULT_MINUTES, TAB_SLEEP_MAX_MINUTES, tabSleepMinutes, getProxy, isProxyEngine, type ProxyEngine } from "../types";
+import { useHolyAttr } from "../libs/holy-attr";
 import { useEngineVersions } from "../libs/proxyEngines";
 import { currentSearchEngine, SEARCH_ENGINE_SETTING, SEARCH_ENGINES } from "../libs/searchEngines";
 
@@ -199,6 +200,59 @@ const OptionSlider = <T extends string>({ title, summary, options, value, onChan
 	);
 };
 
+/**
+ * Sleeping tabs: a switch, and the minutes a web tab waits in the background before it sleeps. The minutes save
+ * when the field is left or Enter is pressed, not on every keystroke.
+ */
+const TabSleepSetting = ({ minutes, dark, onSave }: { minutes: number; dark: boolean; onSave: (minutes: number) => void }) => {
+	const on = minutes > 0;
+	const [draft, setDraft] = useState(String(minutes || TAB_SLEEP_DEFAULT_MINUTES));
+	// Follows the saved value (another window, or the switch).
+	useEffect(() => {
+		if (minutes > 0) setDraft(String(minutes));
+	}, [minutes]);
+	const { ref: minutesRef, placeholder: minutesAttrs } = useHolyAttr({ "aria-label": "Minutes before a background tab sleeps" });
+	const commit = () => {
+		const next = Math.min(TAB_SLEEP_MAX_MINUTES, Math.max(1, Number.parseInt(draft, 10) || TAB_SLEEP_DEFAULT_MINUTES));
+		setDraft(String(next));
+		if (next !== minutes) onSave(next);
+	};
+	return (
+		<div className="flex flex-col gap-0.5">
+			<div className="flex flex-wrap items-center gap-2">
+				<h2 className="text-xl font-medium">
+					<HolyText text="Sleeping Tabs" />
+				</h2>
+				<label className="flex items-center gap-3 cursor-pointer select-none">
+					<input type="checkbox" checked={on} onChange={() => onSave(on ? 0 : Math.max(1, Number.parseInt(draft, 10) || TAB_SLEEP_DEFAULT_MINUTES))} className="sr-only peer" />
+					<span className={`relative inline-block w-12 h-7 transition-colors duration-200 rounded-full ${on ? "bg-(--accent)" : dark ? "bg-[#ffffff10] hover:bg-[#ffffff20]" : "bg-[#00000025] hover:bg-[#00000035]"}`}>
+						<span className={`absolute left-1 top-1 w-5 h-5 bg-white rounded-full shadow transform transition-transform duration-200 ${on ? "translate-x-5" : ""}`} />
+					</span>
+				</label>
+				{on && (
+					<span className="flex items-center gap-2 text-sm text-(--text-secondary)">
+						<HolyText text="After" />
+						<input
+							ref={minutesRef}
+							{...minutesAttrs}
+							type="number"
+							min={1}
+							max={TAB_SLEEP_MAX_MINUTES}
+							value={draft}
+							onChange={e => setDraft(e.target.value)}
+							onBlur={commit}
+							onKeyDown={e => e.key === "Enter" && commit()}
+							className={`w-20 rounded-lg px-2.5 py-1 text-sm font-medium text-(--text-primary) outline-none inset-shadow-[0_0_0_1.5px_#ffffff20] focus:inset-shadow-[0_0_0_1.5px_var(--accent)] ${dark ? "bg-[#ffffff10]" : "bg-[#00000012]"}`}
+						/>
+						<HolyText text="minutes" />
+					</span>
+				)}
+			</div>
+			<HolyText as="p" className="text-sm text-(--text-secondary)" text="A website tab left in the background this long unloads, so it stops using memory and slowing the rest of the app. Opening it loads the page it was on again. Tabs playing sound stay awake." />
+		</div>
+	);
+};
+
 const Settings = ({ className }: SettingsProps) => {
 	const setSettings = useSettingsStore(state => state.setSettings);
 	const settings = useSettingsStore(state => state.settings);
@@ -330,6 +384,7 @@ const Settings = ({ className }: SettingsProps) => {
 						</div>
 						<HolyText as="p" className="text-sm text-(--text-secondary)" text="Groups show first and tabs in no group after them. Off, groups and tabs mix in the order you put them; turning it back off brings that order back." />
 					</div>
+					<TabSleepSetting minutes={tabSleepMinutes(settings)} dark={settings.brightness === "dark"} onSave={minutes => save({ [TAB_SLEEP_SETTING]: minutes })} />
 					<div className="flex flex-col gap-0.5">
 						<div className="flex gap-2">
 							<h2 className="text-xl font-medium">

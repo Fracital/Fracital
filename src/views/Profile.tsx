@@ -2,7 +2,7 @@ import { faDiscord } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PlayIcon, QueueListIcon, SignalIcon, SparklesIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { FollowButton, FollowCounts, InterestChip, PROFILE_CHIP, ProfileAvatar, ProfileBanner, SocialLink, useFollow } from "../components/ProfileCard";
@@ -45,10 +45,16 @@ const Profile = ({ query }: { query?: string }) => {
 	const [error, setError] = useState<string | null>(null);
 	const follow = useFollow(profile);
 
+	// The profile being shown: an answer for one opened before it (slower to arrive) is dropped.
+	const shownHandle = useRef(handle);
+	shownHandle.current = handle;
 	const load = useCallback(() => {
 		if (!handle) return setError("No profile to show.");
 		setError(null);
-		profiles.get(handle).then(setProfile, (e: Error) => setError(e.message));
+		profiles.get(handle).then(
+			p => shownHandle.current === handle && setProfile(p),
+			(e: Error) => shownHandle.current === handle && setError(e.message),
+		);
 	}, [handle]);
 
 	useEffect(() => {
@@ -61,7 +67,15 @@ const Profile = ({ query }: { query?: string }) => {
 	// Listening and Discord change while the page is open.
 	useEffect(() => {
 		if (!profile || !("listening" in profile || "discord" in profile)) return;
-		const timer = window.setInterval(() => document.visibilityState === "visible" && profiles.get(handle).then(setProfile, () => undefined), 30_000);
+		const timer = window.setInterval(
+			() =>
+				document.visibilityState === "visible" &&
+				profiles.get(handle).then(
+					p => shownHandle.current === handle && setProfile(p),
+					() => undefined,
+				),
+			30_000,
+		);
 		return () => window.clearInterval(timer);
 	}, [profile, handle]);
 

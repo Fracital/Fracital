@@ -212,6 +212,19 @@ const toRadioTrack = (t: DeezerTrack, apiBase: string): RadioTrack => ({
 	explicit: !!t.explicit_lyrics,
 });
 
+/**
+ * Deezer's song search, a second catalog for the search page: iTunes lacks some records outright (Panic! At The
+ * Disco's "Lying Is the Most Fun…" only exists there as covers) and buries others under tribute albums.
+ * `popularity` is Deezer's rank, which the ranking uses to lift originals over covers.
+ */
+/** A Deezer search hit: a RadioTrack as a plain object type (so it fits the ranking's open RankableTrack) plus its popularity. */
+export type SearchTrack = { [K in keyof RadioTrack]: RadioTrack[K] } & { popularity: number };
+
+export async function searchDeezerTracks(query: string, apiBase: string, limit = 25): Promise<SearchTrack[]> {
+	const res = await dz<{ data?: DeezerTrack[] }>(`/search?q=${encodeURIComponent(query)}&limit=${limit}`);
+	return (res?.data ?? []).filter(t => t.title && t.artist?.name).map(t => ({ ...toRadioTrack(t, apiBase), popularity: t.rank ?? 0 }));
+}
+
 const trackCache = new Map<string, { at: number; track: DeezerTrack | null }>();
 
 /**

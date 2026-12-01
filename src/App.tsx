@@ -1,10 +1,11 @@
 import { config as fontAwesomeConfig } from "@fortawesome/fontawesome-svg-core";
-import { ChevronLeftIcon, ChevronRightIcon, Cog6ToothIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { ChevronLeftIcon, ChevronRightIcon, Cog6ToothIcon, GiftIcon, MoonIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Api } from "./Api";
-import { AD_UNITS, AdBanner, RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
+import { AD_UNITS, RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
+import { HolyText } from "./components/common/HolyText";
 import { MusicAdBreak } from "./components/MusicAdBreak";
 import { ProfileCardHost } from "./components/ProfileCard";
 import { StreakWinNotice } from "./components/StreakBadge";
@@ -38,9 +39,12 @@ import { isPlayerUrl, togglePlay } from "./libs/playback";
 import { ResilientTransport } from "./libs/resilientTransport";
 import { bootStomp, useStompStore } from "./libs/stompEngine";
 import { initTheme } from "./libs/theme";
-import { groupKey, tabKey, tabsInOrder, topLevel, useMusicStore, usePanelsStore, useSettingsStore, useTabsStore } from "./store";
+import { startTabSleep } from "./libs/tabSleep";
+import { groupKey, tabKey, tabsInOrder, topLevel, useMusicStore, usePanelsStore, useSettingsStore, useTabSleepStore, useTabsStore } from "./store";
 import { EXPERIMENTAL_PROXIES_SETTING, getProxy, isProxyEngine, isWebOS, type ProxyEngine, SettingsPath, TAB_VIEW_SETTING, wispURL } from "./types";
 import StompSite from "./views/StompSite";
+import { watchForAdFree } from "./libs/music-ads";
+import { prepareRewardedAd, useRewardedAd } from "./libs/rewarded-ad";
 
 declare global {
 	interface Window {
@@ -242,6 +246,7 @@ const App = () => {
 	const playerTabOpen = isPlayerUrl(currentTab?.url);
 	const hasMusic = useMusicStore(state => !!state.currentTrack || state.queue.length > 0);
 
+	const asleep = useTabSleepStore(state => state.asleep);
 	const newTab = useTabsStore(state => state.newTab);
 	const closeTab = useTabsStore(state => state.closeTab);
 	const updateTab = useTabsStore(state => state.updateTab);
@@ -376,6 +381,9 @@ const App = () => {
 
 	// The active tab profile's site rules and focus mode.
 	useEffect(() => startProfileRules(), []);
+
+	// Web tabs left in the background past the Settings timer sleep until they're opened again.
+	useEffect(() => startTabSleep(), []);
 
 	useEffect(() => {
 		const getSettings = async () => {
@@ -554,9 +562,9 @@ const App = () => {
 					newTab({
 						id: createId(),
 						title: "Settings",
-						url: "settings",
+						url: "about:settings",
 						icon: <Cog6ToothIcon className="size-5" />,
-						displayUrl: "settings",
+						displayUrl: "about:settings",
 					});
 				} else if (e.ctrlKey && key === "s") {
 					if (panelsOpen) {
@@ -775,82 +783,17 @@ const App = () => {
 								{tabs.length > 0 ? (
 									tabs.map(item => {
 										if (item.url.includes("about:")) {
-											const pageName = getPageFromUrl(item.url);
-											const viewKey = `${item.id}-${item.refreshKey ?? 0}`;
-
-											if (!pageName || !aboutPages[pageName]) {
-												return (
-													<div key={item.id} data-tab-frame={item.id} className={frameClass(item.id)}>
-														{currentTab && (
-															<View key={viewKey} id={item.id}>
-																<Home
-																	key={viewKey}
-																	className={
-																		"absolute inset-0 duration-150" +
-																		" " +
-																		`
-																${hidden(item.id) ? "opacity-0 translate-y-2 pointer-events-none" : ""}
-															`
-																	}
-																/>
-															</View>
-														)}
-													</div>
-												);
-											}
-
-											const pageConfig = aboutPages[pageName];
-											const PageComponent = pageConfig.component;
-
-											const query = pageConfig.hasQuery ? getQueryFromUrl(item.url) : undefined;
-
-											if (pageName === "newtab") {
-												return (
-													<div key={item.id} data-tab-frame={item.id} className={frameClass(item.id)}>
-														{currentTab && (
-															<View key={viewKey} id={item.id}>
-																<PageComponent
-																	key={viewKey}
-																	className={
-																		"absolute inset-0 duration-150" +
-																		" " +
-																		`
-															${hidden(item.id) ? "opacity-0 translate-y-2 pointer-events-none" : ""}
-														`
-																	}
-																	query={query}
-																	active={currentTab?.id === item.id}
-																/>
-															</View>
-														)}
-													</div>
-												);
-											}
-
 											return (
 												<div key={item.id} data-tab-frame={item.id} className={frameClass(item.id)}>
-													<View key={viewKey} id={item.id}>
-														{/* Pages load the first time they're opened (aboutPages.tsx): the spinner shows in this tab only. */}
-														<Suspense
-															fallback={
-																<div className={`absolute inset-0 ${hidden(item.id) ? "hidden" : ""}`}>
-																	<SpinnerLoader />
-																</div>
-															}
-														>
-															<PageComponent
-																key={viewKey}
-																query={query}
-																className={
-																	"absolute inset-0 duration-150" +
-																	" " +
-																	`
-															${hidden(item.id) ? "opacity-0 translate-y-2 pointer-events-none" : ""}
-														`
-																}
-															/>
-														</Suspense>
-													</View>
+													<AboutTabPage id={item.id} url={item.url} refreshKey={item.refreshKey ?? 0} hidden={hidden(item.id)} active={currentTab?.id === item.id} hasCurrent={!!currentTab} />
+												</div>
+											);
+										}
+										if (asleep[item.id]) {
+											// The same box as the engine's (same key), so waking swaps only what's inside it and the page loads fresh.
+											return (
+												<div key={stompActive ? `st-${item.id}` : proxy === "uv" ? `uv-${item.id}` : item.id} data-tab-frame={item.id} className={frameClass(item.id)}>
+													<SleepingTab hidden={hidden(item.id)} />
 												</div>
 											);
 										}
@@ -881,6 +824,7 @@ const App = () => {
 													current={!hidden(item.id)}
 													engine={proxy === "uv" ? "uv" : "sj"}
 													url={proxyReady && (proxy !== "uv" || uvReady) ? item.url : undefined}
+													navNonce={item.navNonce}
 													className={
 														"absolute inset-0" +
 														" " +
@@ -996,15 +940,88 @@ const App = () => {
 
 export default App;
 
+/** A web tab that's asleep (libs/tabSleep.ts). Seen in the tab view's card; opening the tab loads its page again. */
+const SleepingTab = ({ hidden }: { hidden: boolean }) => (
+	<div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-(--text-secondary) duration-150 ${hidden ? "opacity-0 invisible" : ""}`}>
+		<MoonIcon className="size-8 text-(--text-tertiary)" />
+		<HolyText as="p" className="text-sm font-semibold" text="This tab is asleep to save memory." />
+		<HolyText as="p" className="text-xs" text="It loads again when you open it." />
+	</div>
+);
+
+/**
+ * An about: tab's page. Memoized on plain values: App renders again on every change to any tab (a title, a
+ * history entry, a page's url), and each of those used to render every open page again with it.
+ */
+const AboutTabPage = memo(({ id, url, refreshKey, hidden, active, hasCurrent }: { id: string; url: string; refreshKey: number; hidden: boolean; active: boolean; hasCurrent: boolean }) => {
+	const pageName = getPageFromUrl(url);
+	const viewKey = `${id}-${refreshKey}`;
+	const pageClass = `absolute inset-0 duration-150 ${hidden ? "opacity-0 translate-y-2 pointer-events-none" : ""}`;
+
+	if (!pageName || !aboutPages[pageName]) {
+		return hasCurrent ? (
+			<View key={viewKey} id={id}>
+				<Home key={viewKey} className={pageClass} />
+			</View>
+		) : null;
+	}
+
+	const pageConfig = aboutPages[pageName];
+	const PageComponent = pageConfig.component;
+	const query = pageConfig.hasQuery ? getQueryFromUrl(url) : undefined;
+
+	if (pageName === "newtab") {
+		return hasCurrent ? (
+			<View key={viewKey} id={id}>
+				<PageComponent key={viewKey} className={pageClass} query={query} active={active} />
+			</View>
+		) : null;
+	}
+
+	return (
+		<View key={viewKey} id={id}>
+			{/* Pages load the first time they're opened (aboutPages.tsx): the spinner shows in this tab only. */}
+			<Suspense
+				fallback={
+					<div className={`absolute inset-0 ${hidden ? "hidden" : ""}`}>
+						<SpinnerLoader />
+					</div>
+				}
+			>
+				<PageComponent key={viewKey} query={query} className={pageClass} />
+			</Suspense>
+		</View>
+	);
+});
+
 /** The widest ad the side panel takes (300×250, 300×600); a wider one gets the panel's own unit instead. */
 const MAX_SIDE_AD_WIDTH = 300;
 
+/**
+ * The side panel's ads, top to bottom: RevIQ's slots for this site (its tag's placements) first, each standing in
+ * with the Adsterra unit closest to its shape when RevIQ has nothing for it (RevSlot). All of them always show (the
+ * panel scrolls); a tall window adds up to SIDE_EXTRA_MAX more 300×250s, RevIQ's repeatable mobile unit.
+ */
+const SIDE_SLOTS = [
+	{ name: "left-rail-2", height: 600, fallback: AD_UNITS.side },
+	{ name: "right-rail-2", height: 600, fallback: AD_UNITS.side },
+	{ name: "left-rail-1", height: 250, fallback: AD_UNITS.box },
+	{ name: "right-rail-1", height: 250, fallback: AD_UNITS.box },
+] as const;
+const SIDE_EXTRA_HEIGHT = 250;
+const SIDE_EXTRA_MAX = 2;
+
 function SideAd() {
 	const show = useShowAds();
+	// An hour without ads, for anyone who chooses to watch a rewarded ad (rewarded-ad.ts); shown while one is ready.
+	const rewardReady = useRewardedAd(state => state.ready);
+	// An ad of our own, when the server names a unit (the ad partner's rewarded slot loads by itself).
+	useEffect(() => {
+		if (show) void prepareRewardedAd();
+	}, [show]);
 	const [closed, setClosed] = useState(false);
 	const panelRef = useRef<HTMLDivElement>(null);
-	const [slots, setSlots] = useState(2);
-	const [shortSlot, setShortSlot] = useState(false);
+	const [extra, setExtra] = useState(0);
 
 	useEffect(() => {
 		if (!closed) return;
@@ -1017,9 +1034,8 @@ function SideAd() {
 		if (!el) return;
 		const fit = () => {
 			const usable = el.clientHeight - 48;
-			const tall = Math.min(3, Math.max(2, Math.floor(usable / (AD_UNITS.side.height + 8))));
-			setSlots(tall);
-			setShortSlot(usable - tall * (AD_UNITS.side.height + 8) >= AD_UNITS.sideShort.height + 8);
+			const used = SIDE_SLOTS.reduce((sum, slot) => sum + slot.height + 8, 0);
+			setExtra(Math.min(SIDE_EXTRA_MAX, Math.max(0, Math.floor((usable - used) / (SIDE_EXTRA_HEIGHT + 8)))));
 		};
 		fit();
 		const ro = new ResizeObserver(fit);
@@ -1036,13 +1052,20 @@ function SideAd() {
 					<XMarkIcon className="size-3.5" />
 					Close
 				</button>
+				{rewardReady && (
+					<button className="mt-1 flex items-center gap-1.5 w-full justify-center px-2 py-1 rounded-lg text-xs font-semibold text-(--text-primary) bg-[#ffffff10] hover:bg-[#ffffff1c] duration-150" onClick={() => void watchForAdFree()}>
+						<GiftIcon className="size-3.5" />
+						<HolyText text="1 hour without ads" />
+					</button>
+				)}
 			</div>
 			<div className="flex flex-col items-center gap-2 px-2 pb-2">
-				<RevSlot name="left-rail-2" fallback={AD_UNITS.side} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
-				{Array.from({ length: slots }, (_, i) => (
-					<AdBanner key={i} unit={AD_UNITS.side} refreshMinutes={[5, 10]} className="rounded-lg" />
+				{SIDE_SLOTS.map(slot => (
+					<RevSlot key={slot.name} name={slot.name} fallback={slot.fallback} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
 				))}
-				{shortSlot && <AdBanner key="short" unit={AD_UNITS.sideShort} refreshMinutes={[5, 10]} className="rounded-lg" />}
+				{Array.from({ length: extra }, (_, i) => (
+					<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} fallback={AD_UNITS.box} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
+				))}
 			</div>
 		</div>
 	);

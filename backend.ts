@@ -21,7 +21,7 @@ import { acceptedRelayPath, injectClientConfig, RELAY_OPTIONS, relayPath } from 
 import { chatPath, chatUpgrade, proxyChat } from "./src/server/chat-relay";
 import { ensureSeedCookie, sealApiResponses } from "./src/server/api-crypto";
 import { rankAlbums, rankArtists, rankTracks } from "./src/server/music-rank";
-import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists } from "./src/server/music-radio";
+import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists, searchDeezerTracks } from "./src/server/music-radio";
 import { artistStats, lastfmKey, trackPlays } from "./src/server/music-stats";
 import { accountsPool, getAccountsApp, initAccounts } from "./src/server/accounts";
 import { startDiscordBot } from "./src/server/discord-bot";
@@ -73,6 +73,50 @@ export function fsrv() {
 	const trackToVideoCache = new Map<string, string>();
 	const streamUrlCache = new Map<string, { url: string; at: number }>();
 	const STREAM_URL_TTL = 15 * 60_000;
+	/** The caches keep their newest entries: their keys come from requests (any video id, any title/artist hint). */
+	const MAX_CACHED = 5000;
+	const cacheSet = <K, V>(map: Map<K, V>, key: K, value: V) => {
+		map.delete(key);
+		map.set(key, value);
+		while (map.size > MAX_CACHED) map.delete(map.keys().next().value as K);
+	};
+
+	/** Each yt-dlp run is a Python process: this many at once, a short line after them, and "busy" past that. */
+	const YT_DLP_MAX = 4;
+	const YT_DLP_WAITING_MAX = 64;
+	let ytDlpRunning = 0;
+	const ytDlpWaiting: (() => void)[] = [];
+	const ytDlpSlot = async <T>(run: () => Promise<T>): Promise<T> => {
+		if (ytDlpRunning < YT_DLP_MAX) ytDlpRunning++;
+		else if (ytDlpWaiting.length >= YT_DLP_WAITING_MAX) throw Object.assign(new Error("The music server is busy, try again in a moment"), { busy: true });
+		// A finished run hands its slot straight to the next in line, so the count never goes over.
+		else await new Promise<void>(resolve => ytDlpWaiting.push(resolve));
+		try {
+			return await run();
+		} finally {
+			const next = ytDlpWaiting.shift();
+			if (next) next();
+			else ytDlpRunning--;
+		}
+	};
+
+	/** A video's audio stream URL: cached for a while, and one yt-dlp run per video however many ask at once. */
+	const resolvingStreams = new Map<string, Promise<string>>();
+	const streamUrlFor = (videoId: string, fresh = false): Promise<string> => {
+		const cached = fresh ? undefined : streamUrlCache.get(videoId);
+		if (cached && Date.now() - cached.at < STREAM_URL_TTL) return Promise.resolve(cached.url);
+		const pending = resolvingStreams.get(videoId);
+		if (pending) return pending;
+		const run = ytDlpSlot(async () => {
+			const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
+			const url = String(result).trim().split("\n")[0];
+			if (!url.startsWith("http")) throw new Error("yt-dlp failed");
+			cacheSet(streamUrlCache, videoId, { url, at: Date.now() });
+			return url;
+		}).finally(() => resolvingStreams.delete(videoId));
+		resolvingStreams.set(videoId, run);
+		return run;
+	};
 
 	const artworkHd = (url: string | undefined) => (url || "").replace(/\d+x\d+bb/, "600x600bb");
 	// iTunes marks singles and EPs with a title suffix.
@@ -193,10 +237,12 @@ export function fsrv() {
 			// Query songs, albums and artists in parallel for full search coverage.
 			const term = encodeURIComponent(q);
 			const skip = Promise.resolve(null);
-			const [songRes, albumRes, artistRes] = await Promise.all([
+			const [songRes, albumRes, artistRes, deezerTracks] = await Promise.all([
 				fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=${limit}&country=US`, { headers: { Accept: "application/json" } }),
 				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=12&country=US`, { headers: { Accept: "application/json" } }),
 				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=6&country=US`, { headers: { Accept: "application/json" } }),
+				// Deezer's catalog too: what iTunes lacks or buries under covers (ranking merges the two).
+				searchDeezerTracks(q, "/api/music", brief ? 8 : 25).catch(() => []),
 			]);
 			if (!songRes.ok) throw new Error(`iTunes ${songRes.status}`);
 			const songCatalog = (await songRes.json()) as { results?: any[] };
@@ -236,13 +282,16 @@ export function fsrv() {
 				: await Promise.all(
 						(artistCatalog.results || [])
 							.filter((r: any) => r.artistId && r.artistName)
+							// iTunes lists the same artist more than once (regional and compilation entries under other ids);
+							// one per name, the first (its best-ranked) kept.
+							.filter((r: any, i: number, all: any[]) => all.findIndex((o: any) => String(o.artistName).trim().toLowerCase() === String(r.artistName).trim().toLowerCase()) === i)
 							.slice(0, 6)
 							.map(async (r: any) => {
 								const dz = await findDeezerArtist(r.artistName).catch(() => null);
 								return { id: String(r.artistId), name: r.artistName, picture: dz?.picture_big || dz?.picture_medium || "" };
 							}),
 					);
-			return c.json({ tracks: rankTracks(q, tracks), albums: rankAlbums(q, albums), artists: rankArtists(q, artists) });
+			return c.json({ tracks: rankTracks(q, [...tracks, ...deezerTracks]), albums: rankAlbums(q, albums), artists: rankArtists(q, artists) });
 		} catch (err: any) {
 			return c.json({ error: err.message }, 502);
 		}
@@ -421,7 +470,7 @@ export function fsrv() {
 				}
 				if (t && a) {
 					videoId = await findYoutubeMatch({ title: t, artist: a, explicit: explicitHint, duration: durationHint });
-					if (videoId) trackToVideoCache.set(cacheKey, videoId);
+					if (videoId) cacheSet(trackToVideoCache, cacheKey, videoId);
 				}
 			}
 		}
@@ -430,27 +479,12 @@ export function fsrv() {
 		if (!videoId) return c.json({ error: "Could not resolve track" }, 404);
 
 		if (warm) {
-			try {
-				const cached = streamUrlCache.get(videoId);
-				if (!cached || Date.now() - cached.at > STREAM_URL_TTL) {
-					const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
-					const url = String(result).trim().split("\n")[0];
-					if (url.startsWith("http")) streamUrlCache.set(videoId, { url, at: Date.now() });
-				}
-			} catch {}
+			await streamUrlFor(videoId).catch(() => undefined);
 			return c.body(null, 204);
 		}
 
 		try {
-			const resolveStream = async (fresh: boolean): Promise<string> => {
-				const cached = fresh ? undefined : streamUrlCache.get(videoId);
-				if (cached && Date.now() - cached.at < STREAM_URL_TTL) return cached.url;
-				const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
-				const url = String(result).trim().split("\n")[0];
-				if (!url.startsWith("http")) throw new Error("yt-dlp failed");
-				streamUrlCache.set(videoId, { url, at: Date.now() });
-				return url;
-			};
+			const resolveStream = (fresh: boolean) => streamUrlFor(videoId, fresh);
 
 			const base: Record<string, string> = { "User-Agent": "Mozilla/5.0", Referer: "https://www.youtube.com/" };
 			const withRange = async (url: string) => {
@@ -480,7 +514,7 @@ export function fsrv() {
 
 			return new Response(upstream.body, { status: upstream.status, headers: respHeaders });
 		} catch (err: any) {
-			return c.json({ error: err.message }, 502);
+			return c.json({ error: err.message }, err?.busy ? 503 : 502);
 		}
 	});
 

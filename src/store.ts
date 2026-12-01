@@ -54,6 +54,15 @@ const setFlag = (flags: Record<string, true>, id: string, on: boolean) => {
 	return next;
 };
 
+/** Web tabs that are asleep: their page is unloaded until the tab is opened again (libs/tabSleep.ts). Never persisted. */
+export const useTabSleepStore = create<{
+	asleep: Record<string, true>;
+	setAsleep: (id: string, asleep: boolean) => void;
+}>()(set => ({
+	asleep: {},
+	setAsleep: (id, asleep) => set(state => (Boolean(state.asleep[id]) === asleep ? state : { asleep: setFlag(state.asleep, id, asleep) })),
+}));
+
 /** Web tabs whose page is playing sound, and the ones the user muted from the tab strip. */
 export const useTabAudioStore = create<{
 	audible: Record<string, true>;
@@ -131,6 +140,9 @@ const placeKey = (layout: string[], key: string, index: number) => {
 	rest.splice(Math.max(0, Math.min(index, rest.length)), 0, key);
 	return rest;
 };
+
+/** How many back/forward entries a tab keeps; the oldest go first. */
+const MAX_TAB_HISTORY = 50;
 
 export const useTabsStore = create<{
 	tabs: TabProps[];
@@ -211,6 +223,7 @@ export const useTabsStore = create<{
 	closeTab: (id: string) => {
 		useTabLoadingStore.getState().setLoading(id, false);
 		useTabAudioStore.getState().clear(id);
+		useTabSleepStore.getState().setAsleep(id, false);
 		set(state => {
 			const filteredTabs = state.tabs.filter(tab => tab.id !== id);
 			const currentTab = state.tabs.find(tab => tab.current);
@@ -281,7 +294,8 @@ export const useTabsStore = create<{
 
 		entry = { ...entry, url: normalizeAboutUrl(entry.url), displayUrl: normalizeAboutUrl(entry.displayUrl) };
 		recordVisit(id, entry);
-		const newHistory = [...currentHistory.slice(0, currentIndex + 1), entry];
+		// Capped: a single-page site pushes an entry per view, and every tab change copies (and persistence writes) them all.
+		const newHistory = [...currentHistory.slice(0, currentIndex + 1), entry].slice(-MAX_TAB_HISTORY);
 		const newIndex = newHistory.length - 1;
 
 		set(state => ({
@@ -461,6 +475,7 @@ export const useMusicStore = create<{
 	/** Queues songs to play right after the current one. Starts them if nothing is playing. */
 	queueNext: (tracks: Track[]) => void;
 	removeTrack: (id: string) => void;
+	/** Empties the whole list: the played songs it shows, the playing song and everything up next. */
 	clearQueue: () => void;
 	setCurrentTrack: (track: Track | null) => void;
 
@@ -519,7 +534,12 @@ export const useMusicStore = create<{
 			return { queue: state.queue.filter(track => track.id !== id) };
 		});
 	},
-	clearQueue: () => set(state => ({ queue: [], historyStart: state.playedHistory.length })),
+	clearQueue: () =>
+		set(state => {
+			// Everything goes, the playing song too; it's kept in the history (not shown) like any played song.
+			const playedHistory = state.currentTrack ? [...state.playedHistory, state.currentTrack] : state.playedHistory;
+			return { queue: [], currentTrack: null, src: "", playedHistory, historyStart: playedHistory.length };
+		}),
 	setCurrentTrack: track => {
 		const { currentTrack, playedHistory } = get();
 		const nextHistory = currentTrack ? [...playedHistory, currentTrack] : playedHistory;
@@ -793,14 +813,24 @@ if (typeof window !== "undefined") {
 	}
 
 	// --- Save on change ---
-	useTabsStore.subscribe(state => {
+	// Batched: a busy page changes its tab (title, url, history) several times a second, and each write
+	// serialized every tab on the main thread. The page going away writes what's pending.
+	let tabsSaveTimer = 0;
+	const saveTabs = () => {
+		window.clearTimeout(tabsSaveTimer);
+		tabsSaveTimer = 0;
 		if (!persistOn()) return;
+		const state = useTabsStore.getState();
 		try {
 			localStorage.setItem(PERSIST_TABS_KEY, serialize({ tabs: state.tabs, groups: state.groups, groupsOrdered: state.groupsOrdered, layout: state.layout }));
 		} catch {
 			/* storage full/unavailable */
 		}
+	};
+	useTabsStore.subscribe(() => {
+		if (!tabsSaveTimer) tabsSaveTimer = window.setTimeout(saveTabs, 500);
 	});
+	window.addEventListener("pagehide", () => tabsSaveTimer && saveTabs());
 
 	useMusicStore.subscribe(state => {
 		if (!persistOn()) return;

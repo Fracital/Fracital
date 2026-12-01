@@ -128,7 +128,13 @@ let meCache: Promise<Me | null> | null = null;
 
 /** The signed-in account (cached until `refreshMe`); null when signed out or accounts are disabled. */
 export function getMe(): Promise<Me | null> {
-	const pending = (meCache ??= meFetch<Me>("/api/me").catch(() => null));
+	const pending = (meCache ??= meFetch<Me>("/api/me").catch((err: { status?: number; data?: { code?: string } }) => {
+		// Only a definite "signed out" (as refreshMe reads it) is kept. A network error or a restarting server
+		// (each deploy) answers null for now, and the next call asks again instead of staying signed out.
+		const signedOut = err.status === 401 || (err.status === 503 && err.data?.code !== "accounts_unavailable");
+		if (!signedOut && meCache === pending) meCache = null;
+		return null;
+	}));
 	// If the account changed while this was in flight (sign out/in), resolve to the newer answer
 	// so a slow, stale lookup can't overwrite fresh state.
 	return pending.then(me => (meCache && meCache !== pending ? getMe() : me));

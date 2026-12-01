@@ -40,7 +40,7 @@ function useQueueSongMenu() {
 		];
 		if (linkable(track)) {
 			items.push(
-				{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => void startRadio(trackArtists(track)[0], track.title) },
+				{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => void startRadio(trackArtists(track)[0], track.title, track) },
 				{ title: <HolyText text="Go to album" />, icon: <MusicalNoteIcon className="size-5" />, onClick: () => openTrackAlbum(track) },
 				{ title: <HolyText text="Go to artist" />, icon: <UserIcon className="size-5" />, onClick: () => openTrackArtist(track, trackArtists(track)[0]) },
 			);
@@ -297,7 +297,6 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 	const rows: { track: Track; state: RowState }[] = [...history.slice(historyStart).map(track => ({ track, state: "played" as const })), ...(current ? [{ track: current, state: "current" as const }] : []), ...queue.map(track => ({ track, state: "next" as const }))];
 	const compact = variant === "compact";
 	const hover = dark ? "hover:bg-[#ffffff18]" : "hover:bg-[#00000010]";
-	const upcoming = queue.length;
 
 	if (!rows.length) {
 		return (
@@ -329,11 +328,10 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 				<h2 className={`${compact ? "text-2xl" : "text-lg"} font-bold`}>
 					<HolyText text="Queue" />
 				</h2>
-				{(upcoming > 0 || historyStart < history.length) && (
-					<button type="button" className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "bg-[#ffffff18] hover:bg-[#ffffff28]" : "bg-[#00000010] hover:bg-[#0000001c]"}`} onClick={clearQueue}>
-						<HolyText text="Clear queue" />
-					</button>
-				)}
+				{/* Always offered while the list has anything in it: it clears all of it, the playing song too. */}
+				<button type="button" className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "bg-[#ffffff18] hover:bg-[#ffffff28]" : "bg-[#00000010] hover:bg-[#0000001c]"}`} onClick={clearQueue}>
+					<HolyText text="Clear queue" />
+				</button>
 			</div>
 			{rows.map(({ track, state }, index) => {
 				const isCurrent = state === "current";
@@ -358,7 +356,7 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 							if (hold.current?.active) return;
 							setMenu({ items: songMenu(track, state), position: { x: e.clientX, y: e.clientY } });
 						}}
-						className={`group flex items-center gap-3 rounded-lg ${compact ? "p-1.5" : "p-2"} duration-150 ${isCurrent ? (dark ? "bg-[#ffffff1c]" : "bg-[#00000012]") : `cursor-pointer ${view ? "" : hover}`} select-none [-webkit-touch-callout:none]`}
+						className={`group flex items-center gap-3 rounded-xl ${compact ? "p-1.5" : "p-2"} duration-150 ${isCurrent ? (dark ? "bg-[#ffffff1c]" : "bg-[#00000012]") : `cursor-pointer ${view ? "" : hover}`} select-none [-webkit-touch-callout:none]`}
 					>
 						<div className="relative shrink-0">
 							{track.cover ? (

@@ -111,7 +111,8 @@ const Games = ({ query, className }: GamesProps) => {
 		// Let the player unmount and the session's final flush settle before overwriting.
 		await new Promise(r => setTimeout(r, 1000));
 		await syncGame(selectedGame, "restore");
-		setSavesReadyFor(id);
+		// Only if no other game was opened meanwhile (opening one sets its own).
+		setSavesReadyFor(current => current ?? id);
 	};
 	const [detailsCollapsed, setDetailsCollapsed] = useState<boolean>(() => {
 		try {

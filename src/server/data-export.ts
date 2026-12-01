@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Hono } from "hono";
 import type { Pool } from "pg";
+import { isDecoyHost } from "./cloak-routing.ts";
 
 export const EXPORT_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -104,6 +105,8 @@ const page = (title: string, text: string) =>
 /** The download route. `pool` resolves the database (null when accounts are off). */
 export function registerExportRoutes<E extends object>(app: Hono<{ Variables: E }>, pool: () => Promise<Pool | null>) {
 	app.get(`${EXPORT_PATH}/:token`, async c => {
+		// Links are sent for the direct hosts; on a decoy domain this page (which names the site) doesn't exist.
+		if (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "")) return c.notFound();
 		c.header("Cache-Control", "no-store");
 		c.header("Referrer-Policy", "no-referrer");
 		c.header("X-Robots-Tag", "noindex");

@@ -444,6 +444,8 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	const searchRef = useRef<HTMLInputElement>(null);
 	const debounceRef = useRef<number>(0);
 	const searchAbort = useRef<AbortController | null>(null);
+	/** The latest page opened (search, album, artist, playlist): a slower answer for an earlier one is dropped, not shown over it. */
+	const navSeq = useRef(0);
 
 	const saveRadioPrefs = (variety: number, length: number) => {
 		useRadioStore.getState().setVariety(variety);
@@ -477,6 +479,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 	const doSearch = async (q: string, sync = true) => {
 		if (!q.trim()) {
+			navSeq.current++;
 			setTracks([]);
 			setAlbums([]);
 			setPage("home");
@@ -485,11 +488,13 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		searchAbort.current?.abort();
 		const ctrl = new AbortController();
 		searchAbort.current = ctrl;
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setError(null);
 		setPage("search");
 		try {
 			const res = await searchTracks(q, 30, ctrl.signal);
+			if (seq !== navSeq.current) return;
 			setTracks(res.tracks || []);
 			setAlbums(res.albums || []);
 			setArtists(res.artists || []);
@@ -497,10 +502,10 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		} catch (err: any) {
 			if (err?.name !== "AbortError") {
 				console.error("Search error:", err);
-				setError("Search failed — is the music server running?");
+				if (seq === navSeq.current) setError("Search failed — is the music server running?");
 			}
 		} finally {
-			setLoading(false);
+			if (seq === navSeq.current) setLoading(false);
 		}
 	};
 
@@ -512,26 +517,32 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	};
 
 	const openAlbum = async (id: string, sync = true) => {
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("album");
 		try {
 			const detail = await getAlbum(id);
+			if (seq !== navSeq.current) return;
 			setAlbumDetail(detail);
 			setPage("album");
 			if (sync) syncUrl(`album=${encodeURIComponent(id)}`, cleanAlbumTitle(detail.album.title));
 		} catch (err) {
 			console.error("Failed to load album:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
 	const openArtist = async (id: string, sync = true) => {
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("artist");
 		try {
 			const detail = await getArtist(id);
+			if (seq !== navSeq.current) return;
 			setExtras(null);
 			setArtistProfile(null);
 			setCanManage(false);
@@ -546,8 +557,10 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		} catch (err) {
 			console.error("Failed to load artist:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
@@ -555,48 +568,59 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		ensurePlaylistsLoaded();
 		setConfirmDelete(false);
 		if (id === "liked") {
+			navSeq.current++;
 			setPlaylistView({ id, name: "Liked Songs", tracks: [] });
 			setPage("playlist");
 			if (sync) syncUrl("playlist=liked", "Liked Songs");
 			return;
 		}
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("playlist");
 		try {
 			const playlist = await library.playlist(id);
+			if (seq !== navSeq.current) return;
 			setPlaylistView(playlist);
 			setPage("playlist");
 			if (sync) syncUrl(`playlist=${encodeURIComponent(id)}`, playlist.name);
 		} catch (err) {
 			console.error("Failed to load playlist:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
 	/** Opens an artist page from a bare name (for collab credits without an id) by resolving it through search. */
 	const openArtistByName = async (name: string) => {
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("artist");
 		try {
 			const res = await searchTracks(name, 5);
+			if (seq !== navSeq.current) return;
 			const hit = res.artists?.find(a => a.name.toLowerCase() === name.toLowerCase()) ?? res.artists?.[0];
 			if (hit) await openArtist(hit.id);
 		} catch (err) {
 			console.error("Failed to resolve artist:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
 	/** Opens the album/single a song belongs to when only its title and artist are known. */
 	const openAlbumForTrack = async (title: string, artist: string) => {
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("album");
 		try {
 			const res = await searchTracks(`${title} ${artist}`, 10);
+			if (seq !== navSeq.current) return;
 			const norm = (s: string) => s.toLowerCase().trim();
 			const candidates = (res.tracks || []).filter(t => t.albumId);
 			const hit = candidates.find(t => norm(t.title) === norm(title) && norm(t.artist).includes(norm(artist))) ?? candidates.find(t => norm(t.title) === norm(title)) ?? candidates[0];
@@ -604,17 +628,21 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		} catch (err) {
 			console.error("Failed to resolve album:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
 	/** Opens an album known only by title + artist (Last.fm top albums). */
 	const openAlbumByName = async (title: string, artist: string) => {
+		const seq = ++navSeq.current;
 		setLoading(true);
 		setOpening("album");
 		try {
 			const res = await searchTracks(`${title} ${artist}`, 5);
+			if (seq !== navSeq.current) return;
 			const norm = (s: string) => cleanAlbumTitle(s).toLowerCase().trim();
 			const hit = (res.albums || []).find(a => norm(a.title) === norm(title)) ?? res.albums?.[0];
 			if (hit) await openAlbum(hit.id);
@@ -622,8 +650,10 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		} catch (err) {
 			console.error("Failed to resolve album:", err);
 		} finally {
-			setLoading(false);
-			setOpening(null);
+			if (seq === navSeq.current) {
+				setLoading(false);
+				setOpening(null);
+			}
 		}
 	};
 
@@ -847,7 +877,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 	/** `list` is what clicking the row plays from (the album, search results, chart…). */
 	const TrackRow = ({ track, index, list }: { track: MusicTrack; index?: number; list?: MusicTrack[] }) => (
-		<div className={`group flex items-center gap-3 p-2 px-3 rounded-lg cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000008]"}`} onClick={() => handlePlay(track, list)}>
+		<div className={`group @container flex items-center gap-3 p-2 px-3 rounded-lg cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000008]"}`} onClick={() => handlePlay(track, list)}>
 			{index !== undefined && <span className="w-6 text-right text-sm text-(--text-tertiary) group-hover:hidden">{index + 1}</span>}
 			{index !== undefined && <PlayIcon className="hidden group-hover:block size-4 w-6 text-(--text-primary)" />}
 			<img src={track.artwork} alt="" className="size-10 rounded object-cover bg-(--tertiary)" loading="lazy" />
@@ -891,7 +921,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			<PlayCount title={track.title} artist={track.artist} className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden sm:block" />
 			<span className="text-xs text-(--text-tertiary) w-10 text-right">{formatDuration(track.duration)}</span>
 			<button
-				className={`${isTrackSaved(track.id) ? "" : "opacity-0 group-hover:opacity-100"} p-1 rounded-full hover:bg-[#ffffff20] duration-150`}
+				className={`${isTrackSaved(track.id) ? "" : "opacity-0 group-hover:opacity-100"} hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150`}
 				title={isTrackSaved(track.id) ? "Remove from Library" : "Add to Library"}
 				onClick={e => {
 					e.stopPropagation();
@@ -901,17 +931,17 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				{isTrackSaved(track.id) ? <CheckCircleIcon className="size-4 text-[#3d91ff]" /> : <PlusCircleIcon className="size-4 text-(--text-secondary)" />}
 			</button>
 			<button
-				className="opacity-0 group-hover:opacity-100 p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
 				title="Start radio from this song"
 				onClick={e => {
 					e.stopPropagation();
-					startRadio(track.artist, track.title);
+					startRadio(track.artist, track.title, trackToFracital(track));
 				}}
 			>
 				<RadioIcon className="size-4 text-(--text-secondary)" />
 			</button>
 			<button
-				className="opacity-0 group-hover:opacity-100 p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
 				title="Play next"
 				onClick={e => {
 					e.stopPropagation();
@@ -921,7 +951,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				<BarsArrowUpIcon className="size-4 text-(--text-secondary)" />
 			</button>
 			<button
-				className="opacity-0 group-hover:opacity-100 p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
 				title="Add to queue"
 				onClick={e => {
 					e.stopPropagation();
@@ -929,6 +959,11 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				}}
 			>
 				<QueueListIcon className="size-4 text-(--text-secondary)" />
+			</button>
+			{/* Narrow rows (a side pane, a phone) fold the actions above into the song menu; it stays visible since there's no hover to reveal it.
+			    Plain title: the icon button's only accessible name. */}
+			<button className="@lg:hidden p-1 rounded-full hover:bg-[#ffffff20] duration-150" title="More" onClick={e => openSongMenu(e, track)}>
+				<EllipsisHorizontalIcon className="size-5 text-(--text-secondary)" />
 			</button>
 		</div>
 	);
@@ -988,7 +1023,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			isTrackSaved(track.id) ? { title: "Remove from Library", onClick: () => toggleTrack(track), icon: <CheckCircleIcon className="size-5" /> } : { title: "Add to Library", onClick: () => toggleTrack(track), icon: <PlusCircleIcon className="size-5" /> },
 			{ title: liked ? "Remove from Liked Songs" : "Add to Liked Songs", onClick: () => toggleLike(track), icon: liked ? <HeartIcon className="size-5 text-[#ff3b5c]" /> : <HeartOutlineIcon className="size-5" /> },
 			playlistMenu(track),
-			{ title: "Start radio", onClick: () => startRadio(track.artist, track.title), icon: <RadioIcon className="size-5" /> },
+			{ title: "Start radio", onClick: () => startRadio(track.artist, track.title, trackToFracital(track)), icon: <RadioIcon className="size-5" /> },
 			{
 				title: "Go to album",
 				onClick: () => (track.albumId ? openAlbum(track.albumId) : openAlbumForTrack(track.title, track.artist)),
@@ -1402,23 +1437,45 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 				{albumTracks.length > 0 && (
 					<>
-						<div className="flex items-center gap-2">
-							<button className={`${button} ${dark ? "bg-white text-black hover:bg-[#ffffffdd]" : "bg-black text-white hover:bg-[#000000dd]"}`} onClick={() => handlePlayAll(albumTracks)}>
-								<PlayIcon className="size-4" /> Play
-							</button>
-							<button className={`${button} ${softButton}`} onClick={() => handlePlayNext(albumTracks)} title={`Play this ${kind.toLowerCase()} after the current song`}>
-								<BarsArrowUpIcon className="size-4" /> Play next
-							</button>
-							<button className={`${button} ${softButton}`} onClick={() => handleQueue(albumTracks)} title={`Add this ${kind.toLowerCase()} to the queue`}>
-								<QueueListIcon className="size-4" /> Add to queue
-							</button>
-							<button className={`${button} ${albumSaved ? "bg-[#3d91ff] text-white hover:brightness-110" : softButton}`} onClick={() => toggleAlbum(album)} title={albumSaved ? "Remove from Your Library" : `Add this ${kind.toLowerCase()} to Your Library`}>
-								{albumSaved ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
-								{albumSaved ? "In Library" : "Add to Library"}
-							</button>
-							<button className={`${button} ${softButton}`} onClick={() => startRadio(splitArtistCredit(album.artist)[0] || album.artist, albumTracks[0]?.title)} title={`Start a station from this ${kind.toLowerCase()}`}>
-								<RadioIcon className="size-4" /> Radio
-							</button>
+						{/* The row measures itself: narrow (a side pane, a phone) keeps Play and folds the rest into a menu. */}
+						<div className="@container">
+							<div className="flex items-center gap-2">
+								<button className={`${button} ${dark ? "bg-white text-black hover:bg-[#ffffffdd]" : "bg-black text-white hover:bg-[#000000dd]"}`} onClick={() => handlePlayAll(albumTracks)}>
+									<PlayIcon className="size-4" /> Play
+								</button>
+								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => handlePlayNext(albumTracks)} title={`Play this ${kind.toLowerCase()} after the current song`}>
+									<BarsArrowUpIcon className="size-4" /> Play next
+								</button>
+								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => handleQueue(albumTracks)} title={`Add this ${kind.toLowerCase()} to the queue`}>
+									<QueueListIcon className="size-4" /> Add to queue
+								</button>
+								<button className={`${button} ${albumSaved ? "bg-[#3d91ff] text-white hover:brightness-110" : softButton} hidden @lg:flex`} onClick={() => toggleAlbum(album)} title={albumSaved ? "Remove from Your Library" : `Add this ${kind.toLowerCase()} to Your Library`}>
+									{albumSaved ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
+									{albumSaved ? "In Library" : "Add to Library"}
+								</button>
+								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => startRadio(splitArtistCredit(album.artist)[0] || album.artist, albumTracks[0]?.title)} title={`Start a station from this ${kind.toLowerCase()}`}>
+									<RadioIcon className="size-4" /> Radio
+								</button>
+								{/* Plain title: the icon button's only accessible name. */}
+								<button
+									className={`${button} ${softButton} px-2.5 @lg:hidden`}
+									title="More"
+									onClick={e => {
+										const r = e.currentTarget.getBoundingClientRect();
+										setSongMenu({
+											position: { x: r.left, y: r.bottom + 6 },
+											items: [
+												{ title: <HolyText text="Play next" />, icon: <BarsArrowUpIcon className="size-5" />, onClick: () => handlePlayNext(albumTracks) },
+												{ title: <HolyText text="Add to queue" />, icon: <QueueListIcon className="size-5" />, onClick: () => handleQueue(albumTracks) },
+												{ title: <HolyText text={albumSaved ? "Remove from Your Library" : "Add to Library"} />, icon: albumSaved ? <CheckIcon className="size-5 text-[#3d91ff]" /> : <PlusIcon className="size-5" />, onClick: () => toggleAlbum(album) },
+												{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => startRadio(splitArtistCredit(album.artist)[0] || album.artist, albumTracks[0]?.title) },
+											],
+										});
+									}}
+								>
+									<EllipsisHorizontalIcon className="size-5" />
+								</button>
+							</div>
 						</div>
 						<div className="flex flex-col">
 							{albumTracks.map((t, i) => (

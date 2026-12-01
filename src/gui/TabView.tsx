@@ -25,7 +25,7 @@ import { ProfileStrip } from "./TabProfiles";
 /** The preview's shape, from the design: 480×285. */
 const PREVIEW_ASPECT = 480 / 285;
 /** The preview slot's corner radii in px: top-left, top-right, bottom-right, bottom-left. */
-const SLOT_RADII = [6, 6, 14, 14];
+const SLOT_RADII = [12, 12, 14, 14];
 /** How long the pages take to move into their cards and back; a smooth slow-down with no overshoot. */
 const MOVE_MS = 320;
 const MOVE = `transform ${MOVE_MS}ms cubic-bezier(0.32, 0.72, 0, 1), clip-path ${MOVE_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`;
@@ -906,7 +906,7 @@ const TabCard = ({ tab, current, dropSide, onDragStart, onDragEnd, onDragOver, o
 						<XMarkIcon className="size-5 stroke-current stroke-1" />
 					</button>
 				</div>
-				<div data-preview-slot={tab.id} className="w-full rounded-t-md rounded-b-[14px] bg-(--primary)" style={{ aspectRatio: PREVIEW_ASPECT }} />
+				<div data-preview-slot={tab.id} className="w-full rounded-t-xl rounded-b-[14px] bg-(--primary)" style={{ aspectRatio: PREVIEW_ASPECT }} />
 			</div>
 			{/* A sibling, not a child: React events from the (portaled) menu would otherwise bubble into the card. */}
 			{menu && <ContextMenu items={menuItems()} position={menu} onClose={() => setMenu(null)} />}

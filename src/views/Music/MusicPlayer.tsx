@@ -273,16 +273,21 @@ const LyricsPanel = ({ track }: { track: Track }) => {
 		return () => window.removeEventListener(LYRICS_CHANGED_EVENT, onChange);
 	}, [track]);
 
+	// A streamed song's lyrics are matched by its length, which only the player knows once the song has loaded (the
+	// player resets it on a song change); a song from the music folder has its own. Until then, nothing is looked up.
+	const knownLength = Number.isFinite(duration) && duration > 0;
+	const ready = !!track.folderName || knownLength;
 	useEffect(() => {
+		if (!ready) return;
 		let cancelled = false;
-		loadLyrics(track, duration || undefined).then(lyrics => {
+		loadLyrics(track, knownLength ? duration : undefined).then(lyrics => {
 			if (!cancelled) setResult({ key: track, lyrics });
 		});
 		return () => {
 			cancelled = true;
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [track, reloadKey]);
+	}, [track, reloadKey, ready]);
 
 	const lyrics = result?.key === track ? result.lyrics : undefined;
 	const active = lyrics?.synced ? activeLineIndex(lyrics.lines, currentTime + 0.15) : -1;

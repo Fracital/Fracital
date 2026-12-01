@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { useTabsStore } from "../store";
 import { hostOf, useStompStore, type StompFrame, type StompNavigateInfo } from "../libs/stompEngine";
 
@@ -93,7 +93,8 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	}, [updateTab, id, getFrame]);
 
 	// The sandbox attribute is stomp's to set (createFrame applies its default).
-	return <>{url !== undefined ? <iframe ref={frameRef} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none")} /> : null}</>;
+	return <>{url !== undefined ? <iframe ref={frameRef} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
 };
 
-export default StompSite;
+// Memoized: its props are plain values, and App renders again on every change to any tab.
+export default memo(StompSite);

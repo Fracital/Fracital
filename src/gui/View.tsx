@@ -10,8 +10,9 @@ interface ViewProps {
 }
 
 export const View = ({ children, id }: ViewProps) => {
-	const tabs = useTabsStore(state => state.tabs);
-	const currentTab = tabs.find(tab => tab.current === true);
+	// This tab and which tab is open, not the list: any tab's change rendered every page's view again.
+	const tab = useTabsStore(state => (id ? state.tabs.find(t => t.id === id) : undefined));
+	const currentId = useTabsStore(state => state.tabs.find(t => t.current === true)?.id);
 	const updateTab = useTabsStore(state => state.updateTab);
 	const lastUrlRef = useRef<string>("");
 	// The open tab view shows every tab's page in its card.
@@ -20,9 +21,7 @@ export const View = ({ children, id }: ViewProps) => {
 	const previewing = tabView && tabViewOpen;
 
 	useEffect(() => {
-		if (!id) return;
-		const tab = tabs.find(t => t.id === id);
-		if (!tab || !tab.url.includes("about:")) return;
+		if (!id || !tab || !tab.url.includes("about:")) return;
 
 		if (lastUrlRef.current === tab.url) return;
 		lastUrlRef.current = tab.url;
@@ -40,15 +39,16 @@ export const View = ({ children, id }: ViewProps) => {
 				icon: pageConfig.iconFor?.(query) ?? pageConfig.icon,
 			});
 		}
-	}, [id, tabs]);
+	}, [id, tab]);
 
 	return (
 		<div
 			className={
 				"absolute inset-0 duration-150" +
 				" " +
+				// invisible once faded (visibility changes at the end of the transition): a hidden page is no longer painted.
 				`
-            ${currentTab && currentTab.id !== id && !previewing ? "opacity-0 translate-y-2 pointer-events-none inset-shadow-(--inset-shadow-primary)" : ""}
+            ${currentId && currentId !== id && !previewing ? "opacity-0 translate-y-2 pointer-events-none invisible inset-shadow-(--inset-shadow-primary)" : ""}
         `
 			}
 		>

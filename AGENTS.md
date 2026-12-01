@@ -112,7 +112,15 @@ regression, even if the site still works.
   The static tag in `index.html` is only the fallback for a request with no
   usable hostname. A decoy page must never request another site's tag, and
   the decoy loader skips a script the page already loaded, so opening the app
-  does not load the tag twice.
+  does not load the tag twice. Right before the tag, the same writer puts
+  `AD_SETUP` (an inline script; `index.html` carries an identical copy,
+  checked by `ad-tag.test.ts`). The partner's rewarded ads stay, but only
+  open when someone chooses to watch one: AD_SETUP turns off the partner's
+  "watch an ad to continue" page lock, holds each ready rewarded ad so the
+  partner's library can't open it by itself, and drops the partner's
+  click-swallowing listener on links and buttons. The app offers the held ad
+  (the side ad panel's button, music ad breaks, the music player's menu) and
+  watching earns an hour without ads (`src/libs/rewarded-ad.ts`).
 
 ## Verification before you hand work off
 

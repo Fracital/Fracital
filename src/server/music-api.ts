@@ -1,7 +1,7 @@
 import type { Plugin, ViteDevServer } from "vite";
 import { create as createYoutubeDl } from "youtube-dl-exec";
 import { rankAlbums, rankArtists, rankTracks } from "./music-rank.ts";
-import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists } from "./music-radio.ts";
+import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists, searchDeezerTracks } from "./music-radio.ts";
 import { artistStats, lastfmKey, trackPlays } from "./music-stats.ts";
 import { getRequestListener } from "@hono/node-server";
 import { accountsPool, getAccountsApp, initAccounts } from "./accounts.ts";
@@ -157,10 +157,12 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 			// Query songs, albums and artists in parallel for full search coverage.
 			const term = encodeURIComponent(query);
 			const skip = Promise.resolve(null);
-			const [songRes, albumRes, artistRes] = await Promise.all([
+			const [songRes, albumRes, artistRes, deezerTracks] = await Promise.all([
 				fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=${limit}&country=US`, { headers: { Accept: "application/json" } }),
 				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=12&country=US`, { headers: { Accept: "application/json" } }),
 				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=6&country=US`, { headers: { Accept: "application/json" } }),
+				// Deezer's catalog too: what iTunes lacks or buries under covers (ranking merges the two).
+				searchDeezerTracks(query, apiBase, brief ? 8 : 25).catch(() => []),
 			]);
 			if (!songRes.ok) throw new Error(`iTunes ${songRes.status}`);
 			const songCatalog = (await songRes.json()) as { results?: ItunesTrack[] };
@@ -203,6 +205,9 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 				: await Promise.all(
 						(artistCatalog.results || [])
 							.filter((r: any) => r.artistId && r.artistName)
+							// iTunes lists the same artist more than once (regional and compilation entries under other ids);
+							// one per name, the first (its best-ranked) kept.
+							.filter((r: any, i: number, all: any[]) => all.findIndex((o: any) => String(o.artistName).trim().toLowerCase() === String(r.artistName).trim().toLowerCase()) === i)
 							.slice(0, 6)
 							.map(async (r: any) => {
 								const dz = await findDeezerArtist(r.artistName).catch(() => null);
@@ -210,7 +215,7 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 							}),
 					);
 
-			sendJson(res, 200, { tracks: rankTracks(query, tracks), albums: rankAlbums(query, albums), artists: rankArtists(query, artists) });
+			sendJson(res, 200, { tracks: rankTracks(query, [...tracks, ...deezerTracks]), albums: rankAlbums(query, albums), artists: rankArtists(query, artists) });
 		} catch (err) {
 			sendJson(res, 502, { error: err instanceof Error ? err.message : "Search failed" });
 		}

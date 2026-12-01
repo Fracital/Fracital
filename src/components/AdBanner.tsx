@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
+import { useAdFreeNow } from "../libs/rewarded-ad";
 
 /**
- * Adsterra banners, run directly in the page. invoke.js reads the global window.atOptions
- * when it executes and inserts the ad next to its own <script> tag, so the tag is injected
- * into the banner's container. Every unit shares that one global, so loads are queued and
- * run one at a time. Hidden for premium accounts.
+ * Adsterra banners, the stand-in wherever RevIQ (RevSlot) has nothing to show, run directly in the
+ * page. invoke.js reads the global window.atOptions when it executes and inserts the ad next to its
+ * own <script> tag, so the tag is injected into the banner's container. Every unit shares that one
+ * global, so loads are queued and run one at a time. Hidden for premium accounts, and for an hour
+ * earned by watching a rewarded ad.
  */
 
 declare global {
@@ -19,8 +21,6 @@ export const AD_UNITS = {
 	box: { key: "6c1a75f91a19fdf2a7d7e1a89f1c01f7", width: 300, height: 250 },
 	/** Left side panel skyscraper. */
 	side: { key: "fe947f7abf51a66ed8afa76cb5589d69", width: 160, height: 600 },
-	/** Left side panel half skyscraper, fills leftover space under the skyscrapers. */
-	sideShort: { key: "59b9a7e60886b54d281e449ab1d6e633", width: 160, height: 300 },
 } as const;
 
 type Unit = (typeof AD_UNITS)[keyof typeof AD_UNITS];
@@ -71,8 +71,9 @@ export const isKnownPremium = () => {
 	}
 };
 
-/** Whether ads should show: false for premium accounts (re-checked on account changes). */
+/** Whether ads should show: false for premium accounts (re-checked on account changes) and during an earned ad-free hour. */
 export function useShowAds(): boolean | undefined {
+	const adFree = useAdFreeNow();
 	const [show, setShow] = useState<boolean | undefined>(() => !isKnownPremium());
 	useEffect(() => {
 		const check = () =>
@@ -89,7 +90,7 @@ export function useShowAds(): boolean | undefined {
 		window.addEventListener("account-upd", check);
 		return () => window.removeEventListener("account-upd", check);
 	}, []);
-	return show;
+	return show && !adFree;
 }
 
 interface AdBannerProps {
@@ -202,7 +203,9 @@ export const RevSlot = ({ name, className = "", fallback, maxWidth }: { name: st
 
 /**
  * One box ad at the bottom of the tab list, shown only while the tabs leave room for it: as tabs fill the
- * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width.
+ * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width. RevIQ's mobile
+ * unit (300×250) first, the Adsterra box when RevIQ has nothing for it; RevIQ's tag adds and removes its slot
+ * as the box comes and goes.
  */
 /** Kept small: at most 240×200 of the 300×250 unit. */
 const MAX_TABS_AD_SCALE = 0.8;
@@ -246,8 +249,8 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 		<div ref={ref} className={scale ? "flex justify-center shrink-0 mt-auto" : "hidden"}>
 			{scale && (
 				<div className="overflow-hidden rounded-lg" style={{ width: unit.width * scale, height: unit.height * scale }}>
-					<div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
-						<AdBanner unit={unit} refreshMinutes={[5, 10]} />
+					<div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: unit.width, height: unit.height }}>
+						<RevSlot name="mobile-unit-tabs" fallback={unit} maxWidth={unit.width} />
 					</div>
 				</div>
 			)}

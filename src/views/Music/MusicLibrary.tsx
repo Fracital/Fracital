@@ -152,15 +152,30 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 
 	const [library, setLibrary] = useState<Track[]>([]);
 
+	/**
+	 * Each song folder's audio as a blob URL, with its id, kept while the audio file is unchanged (same name, size and
+	 * time): a re-read (the folder changes on every upload, tag or lyrics edit) reuses them instead of reading every
+	 * song's whole file again, and a song that's gone gives its memory back.
+	 */
+	const audioCache = useRef(new Map<string, { stamp: string; id: string; src: string }>());
+
 	useEffect(() => {
 		let alive = true;
 		let timer = 0;
 		let watcher: { close: () => void } | undefined;
+		const cache = audioCache.current;
+		/** Frees a blob URL unless the player still has the song (playing, queued or in the list it shows). */
+		const release = (src: string) => {
+			const { currentTrack, queue, playedHistory } = useMusicStore.getState();
+			if (currentTrack?.src === src || queue.some(t => t.src === src) || playedHistory.some(t => t.src === src)) return;
+			URL.revokeObjectURL(src);
+		};
 
-		const readLibrary = async () => {
+		const readLibraryOnce = async () => {
 			try {
 				const folders = await window.fr.fs.promises.readdir(MusicPath);
 				const songs: Track[] = [];
+				const present = new Set<string>();
 
 				for (const folderName of folders) {
 					try {
@@ -171,12 +186,19 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 						if (!audioFileName) continue;
 
 						const audioPath = `${folderPath}/${audioFileName}`;
-						const audioData = await window.fr.fs.promises.readFile(audioPath);
-						const extension = audioFileName.split(".").pop()?.toLowerCase();
-						const mimeType = extension === "mp3" ? "audio/mpeg" : extension === "wav" ? "audio/wav" : extension === "ogg" ? "audio/ogg" : extension === "m4a" ? "audio/mp4" : "application/octet-stream";
-
-						const blob = new Blob([audioData], { type: mimeType });
-						const blobUrl = URL.createObjectURL(blob);
+						const stat = await window.fr.fs.promises.stat(audioPath).catch(() => null);
+						const stamp = stat ? `${audioFileName}:${stat.size}:${new Date(stat.mtime).getTime()}` : "";
+						let audio = cache.get(folderName);
+						if (!audio || !stamp || audio.stamp !== stamp) {
+							const audioData = await window.fr.fs.promises.readFile(audioPath);
+							const extension = audioFileName.split(".").pop()?.toLowerCase();
+							const mimeType = extension === "mp3" ? "audio/mpeg" : extension === "wav" ? "audio/wav" : extension === "ogg" ? "audio/ogg" : extension === "m4a" ? "audio/mp4" : "application/octet-stream";
+							if (audio) release(audio.src);
+							audio = { stamp, id: audio?.id ?? createId(), src: URL.createObjectURL(new Blob([audioData], { type: mimeType })) };
+							cache.set(folderName, audio);
+						}
+						present.add(folderName);
+						const blobUrl = audio.src;
 
 						let tagsFromJson = {};
 						if (entries.includes("tags.json")) {
@@ -187,7 +209,7 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 						}
 
 						const mergedTags = {
-							id: createId(),
+							id: audio.id,
 							folderName: folderName,
 							// @ts-expect-error
 							title: tagsFromJson.title || folderName,
@@ -211,6 +233,12 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 					}
 				}
 
+				// Songs no longer in the folder.
+				for (const [folderName, audio] of cache) {
+					if (present.has(folderName)) continue;
+					cache.delete(folderName);
+					release(audio.src);
+				}
 				if (!alive) return;
 				setLibrary(prevLibrary => {
 					const newJson = JSON.stringify(songs);
@@ -220,6 +248,13 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 			} catch (err) {
 				console.error("Failed to read music directory:", err);
 			}
+		};
+
+		// One read at a time: two at once (the watcher reads at once and again a second later) would each make a URL for a new song.
+		let reading: Promise<void> = Promise.resolve();
+		const readLibrary = () => {
+			reading = reading.then(readLibraryOnce);
+			return reading;
 		};
 
 		const watch = () => {
@@ -256,9 +291,8 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 			alive = false;
 			window.clearTimeout(timer);
 			watcher?.close();
-			library.forEach(song => {
-				if (song.src) URL.revokeObjectURL(song.src);
-			});
+			for (const audio of cache.values()) release(audio.src);
+			cache.clear();
 		};
 	}, []);
 

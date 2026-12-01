@@ -48,6 +48,16 @@ export const TAB_VIEW_SETTING = "tab-view";
 export const CLOSE_GROUP_TABS_SETTING = "close-group-tabs";
 /** Groups show first and tabs in no group after them, instead of mixed in the order the user put them. */
 export const GROUPS_ON_TOP_SETTING = "groups-on-top";
+/** Minutes a web tab can stay in the background before it sleeps (its page unloads until it's opened again); 0 is off. */
+export const TAB_SLEEP_SETTING = "tab-sleep-minutes";
+export const TAB_SLEEP_DEFAULT_MINUTES = 30;
+export const TAB_SLEEP_MAX_MINUTES = 24 * 60;
+/** The sleep timer in minutes, 0 when off; the default when it was never set. */
+export const tabSleepMinutes = (settings: Record<string, unknown>): number => {
+	const value = settings[TAB_SLEEP_SETTING];
+	if (typeof value !== "number" || !Number.isFinite(value)) return TAB_SLEEP_DEFAULT_MINUTES;
+	return Math.min(TAB_SLEEP_MAX_MINUTES, Math.max(0, Math.round(value)));
+};
 export const isProxyEngine = (value: unknown): value is ProxyEngine => typeof value === "string" && (PROXY_ENGINES as readonly string[]).includes(value);
 
 export const getProxy = async (): Promise<ProxyEngine> => {

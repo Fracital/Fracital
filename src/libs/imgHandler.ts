@@ -34,15 +34,31 @@ export const fetchRemote = async (src: string): Promise<Blob> => {
 
 export const fetchJson = async <T>(url: string): Promise<T> => JSON.parse(await (await fetchRemote(url)).text()) as T;
 
+/**
+ * One blob URL per remote image, shared by everything that shows it. Each call used to fetch again and mint a
+ * blob URL that was never revoked, so every tab's favicon change (and every remount) held another copy until reload.
+ */
+const remoteImages = new Map<string, Promise<string | undefined>>();
+
 export const handleImg = (src: string | React.ReactNode | null | undefined, callback: (result: string | undefined) => void): void => {
 	if (typeof src !== "string") {
 		callback(undefined);
 		return;
 	}
 	if (src.startsWith("http://") || src.startsWith("https://")) {
-		fetchRemote(src)
-			.then(blob => callback(URL.createObjectURL(blob)))
-			.catch(() => callback(undefined));
+		let pending = remoteImages.get(src);
+		if (!pending) {
+			pending = fetchRemote(src).then(
+				blob => URL.createObjectURL(blob),
+				() => {
+					// A failure isn't kept: the next caller tries again.
+					remoteImages.delete(src);
+					return undefined;
+				},
+			);
+			remoteImages.set(src, pending);
+		}
+		void pending.then(callback);
 		return;
 	}
 	callback(src);

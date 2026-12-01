@@ -1,6 +1,6 @@
 import { unrewriteUrl } from "@mercuryworkshop/scramjet";
 import type { Frame } from "@mercuryworkshop/scramjet-controller";
-import { useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { applyPageStyles, runPageScripts } from "../extensions/runtime";
 import { ExtensionsPlugin } from "../extensions/scramjet";
 import { HistoryUrlPlugin } from "../libs/historyUrlPlugin";
@@ -18,6 +18,8 @@ const stripHash = (href: string) => href.split("#")[0];
 
 interface ExternalSiteProps {
 	url: string | undefined;
+	/** Bumped by every navigation the user asks for (store navigateTab), so Back or the same address loads again even when `url` didn't change. */
+	navNonce?: number;
 	className?: string;
 	current?: boolean;
 	id: string;
@@ -129,7 +131,7 @@ const useTabAudio = (frameRef: React.RefObject<HTMLIFrameElement | null>, id: st
 	}, [frameRef, hasFrame, id, muted, setAudible]);
 };
 
-const ExternalSite = ({ url, className, current, id, engine = "sj" }: ExternalSiteProps) => {
+const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: ExternalSiteProps) => {
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const sjFrameRef = useRef<Frame | null>(null);
 	const engineFrameRef = useRef<EngineFrame | null>(null);
@@ -167,12 +169,13 @@ const ExternalSite = ({ url, className, current, id, engine = "sj" }: ExternalSi
 	useEffect(() => {
 		if (url === undefined) return;
 		const frame = getSjFrame();
-		// StrictMode re-runs effects; skip the duplicate go() so the first load isn't aborted.
-		if (!frame || navigatedUrlRef.current === url) return;
-		navigatedUrlRef.current = url;
+		// One go() per navigation (url + nonce): StrictMode re-runs effects, and a duplicate would abort the first load.
+		const request = `${navNonce ?? 0} ${url}`;
+		if (!frame || navigatedUrlRef.current === request) return;
+		navigatedUrlRef.current = request;
 		setLoading(id, true);
 		frame.go(url);
-	}, [url, getSjFrame, id, setLoading]);
+	}, [url, navNonce, getSjFrame, id, setLoading]);
 
 	useEffect(() => {
 		const iframe = frameRef.current;
@@ -399,10 +402,15 @@ const ExternalSite = ({ url, className, current, id, engine = "sj" }: ExternalSi
 				</div>
 			) : null}
 			{url !== undefined ? (
-				<iframe ref={frameRef} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none")} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation" />
+				<iframe
+					ref={frameRef}
+					className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")}
+					sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"
+				/>
 			) : null}
 		</>
 	);
 };
 
-export default ExternalSite;
+// Memoized: its props are plain values, and App renders again on every change to any tab.
+export default memo(ExternalSite);

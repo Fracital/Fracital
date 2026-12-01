@@ -9,6 +9,7 @@ import { useHolyAttr } from "../libs/holy-attr";
 import { openProfileCard } from "../libs/profiles";
 import { type Listening, type SocialMessage, type SocialUser, social } from "../libs/social";
 import { useTabsStore } from "../store";
+import { pageShown } from "../libs/pageShown";
 
 const MESSAGES_POLL_MS = 4000;
 const LISTENING_POLL_MS = 15_000;
@@ -91,16 +92,16 @@ const Room = ({ me }: { me: Me }) => {
 			.share()
 			.then(setShare)
 			.catch(() => setShare(false));
-		// Only while the page is in view.
+		// Only while the page is in view: in the open tab (or the tab view's cards) of a visible browser tab.
 		const messagesTimer = window.setInterval(() => {
-			if (document.visibilityState === "visible")
+			if (pageShown(listRef.current))
 				void social
 					.messages(lastId.current || undefined)
 					.then(add)
 					.catch(() => {});
 		}, MESSAGES_POLL_MS);
 		const listeningTimer = window.setInterval(() => {
-			if (document.visibilityState === "visible")
+			if (pageShown(listRef.current))
 				void social
 					.listening()
 					.then(setListening)
