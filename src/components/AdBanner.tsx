@@ -129,19 +129,7 @@ const slotDimensions = (name: string, fallback?: Unit, maxWidth?: number) => {
  * if RevIQ returns empty, times out after 8 s, or sends a creative wider than
  * `maxWidth`. Hidden for premium accounts and during an earned ad-free hour.
  */
-export const RevSlot = ({
-	name,
-	className = "",
-	fallback,
-	maxWidth,
-	onFilled,
-}: {
-	name: string;
-	className?: string;
-	fallback?: Unit;
-	maxWidth?: number;
-	onFilled?: () => void;
-}) => {
+export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: { name: string; className?: string; fallback?: Unit; maxWidth?: number; onFilled?: () => void }) => {
 	const show = useShowAds();
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);

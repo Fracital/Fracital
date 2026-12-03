@@ -146,10 +146,7 @@ export function bootAdStomp(): Promise<StompController> {
 			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported");
 			if (!wispURL) throw new Error("No relay URL");
 
-			const [{ default: StompController }, config] = await Promise.all([
-				import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<StompModule>,
-				fetchAdConfig(),
-			]);
+			const [{ default: StompController }, config] = await Promise.all([import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<StompModule>, fetchAdConfig()]);
 
 			const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
 			await thisBuildsWorker(registration);
