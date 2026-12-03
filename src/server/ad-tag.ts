@@ -245,11 +245,7 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 	const fallbackOnly = Boolean(fallbackKey && !slot);
 	const cornerMode = !slot && !fallbackOnly;
 
-	const bodySlot = fallbackOnly
-		? `<div class="v-fb"></div>`
-		: slot
-			? `<div data-ad="${slot}"></div>`
-			: `<div data-ad="video"></div>`;
+	const bodySlot = fallbackOnly ? `<div class="v-fb"></div>` : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
 
 	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer></script>`;
 

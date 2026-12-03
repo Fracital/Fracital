@@ -174,19 +174,7 @@ const slotDimensions = (name: string, fallback?: Unit, maxWidth?: number) => {
 	return { width: maxWidth ? Math.min(maxWidth, w) : w, height: h };
 };
 
-export const RevSlot = ({
-	name,
-	className = "",
-	fallback,
-	maxWidth,
-	onFilled,
-}: {
-	name: string;
-	className?: string;
-	fallback?: Unit;
-	maxWidth?: number;
-	onFilled?: () => void;
-}) => {
+export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: { name: string; className?: string; fallback?: Unit; maxWidth?: number; onFilled?: () => void }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
 	const controller = useAdStompStore(state => state.controller);
