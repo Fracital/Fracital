@@ -246,10 +246,10 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 	const cornerMode = !slot && !fallbackOnly;
 
 	const bodySlot = fallbackOnly
-		? `<div id="v-fb"></div>`
+		? `<div class="v-fb"></div>`
 		: slot
-			? `<div id="v-slot" data-ad="${slot}"></div>`
-			: `<div id="v-slot" data-ad="video"></div>`;
+			? `<div data-ad="${slot}"></div>`
+			: `<div data-ad="video"></div>`;
 
 	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer></script>`;
 
@@ -263,8 +263,8 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif}
 #v-wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#v-slot,#v-fb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#v-slot iframe,#v-slot video,#v-fb iframe{max-width:100%;max-height:100%}
+#v-wrap>div{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#v-wrap iframe,#v-wrap video{max-width:100%;max-height:100%}
 </style>
 <script>(function(){
 window.__reviqRewardedGate=true;
@@ -385,7 +385,7 @@ if(p.isInitialLoadDisabled())p.refresh([own]);
 document.addEventListener("DOMContentLoaded",function(){
 var mo=new MutationObserver(function(){
 muteMedia(document);
-var host=document.getElementById("v-slot");
+var host=document.querySelector("#v-wrap>div");
 if(!host)return;
 var frames=host.querySelectorAll("iframe");
 if(MAX_W>0&&SLOT&&FB_KEY){

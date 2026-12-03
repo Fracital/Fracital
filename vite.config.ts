@@ -284,15 +284,25 @@ export default defineConfig({
 							rename: { stripBase: true, name: stamped("link.mjs") },
 							overwrite: true,
 							transform: (content: string | Buffer) => {
-								const text = content.toString();
+								let text = content.toString();
 								if (!text.includes('"epoxy.wasm"')) throw new Error("epoxy-transport no longer names epoxy.wasm (epoxy build changed shape)");
-								return text.split('"epoxy.wasm"').join(JSON.stringify(stamped("link.wasm")));
+								text = text.split('"epoxy.wasm"').join(JSON.stringify(stamped("link.wasm")));
+								if (text.includes('"epoxy-simd.wasm"')) {
+									text = text.split('"epoxy-simd.wasm"').join(JSON.stringify(stamped("link-s.wasm")));
+								}
+								return text;
 							},
 						},
 						{
 							src: "node_modules/@mercuryworkshop/epoxy-transport/dist/epoxy.wasm",
 							dest: STOMP_DIR,
 							rename: { stripBase: true, name: stamped("link.wasm") },
+							overwrite: true,
+						},
+						{
+							src: "node_modules/@mercuryworkshop/epoxy-transport/dist/epoxy-simd.wasm",
+							dest: STOMP_DIR,
+							rename: { stripBase: true, name: stamped("link-s.wasm") },
 							overwrite: true,
 						},
 						// UV's files, its config, and the loader the service worker imports

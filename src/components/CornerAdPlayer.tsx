@@ -5,13 +5,11 @@ import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useMusicAds } from "../libs/music-ads";
 import { grantAdFreeHour } from "../libs/rewarded-ad";
-import { bootAdStomp, buildAdFrameUrl, useAdStompStore } from "../libs/stompAds";
+import { buildAdFrameUrl, startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
 import { useShowAds } from "./AdBanner";
 import { HolyText } from "./common/HolyText";
 
-/** Delay after app boot before starting the proxied corner video ad so it never slows opening the proxy. */
-const BOOT_DELAY_MS = 2500;
 /** How long the corner player stays dismissed after the user closes it. */
 const DISMISS_COOLDOWN_MS = 10 * 60_000;
 /** Quiet pause before loading the next corner ad after one finishes without earning the ad-free hour. */
@@ -27,18 +25,22 @@ interface AdBridgeMessage {
 }
 
 /**
- * Non-blocking corner video/rewarded ad player loaded through the dedicated
- * STomp ad controller (with X-Real-IP on all ad traffic).
+ * Non-blocking corner video/rewarded ad player.
  *
- * Stays invisible until an ad is actually playing so there is no empty box or
- * friction between opening the site and using the proxy.
+ * Direct-first: renders a compact corner video slot directly on residential
+ * networks so no proxy/WARP detection fires, and switches to the STomp +
+ * obfuscateDom frame (/_/v?t=corner) automatically when js.rev.iq is blocked.
+ * Stays invisible until an ad is actually playing so there is zero friction
+ * between opening the site and using the proxy.
  */
 export function CornerAdPlayer() {
 	const showAds = useShowAds();
 	const musicBreakActive = useMusicAds(state => state.breakUntil > 0);
+	const mode = useAdStompStore(state => state.mode);
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);
 
+	const directSlotRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
 	const [playing, setPlaying] = useState(false);
@@ -47,29 +49,8 @@ export function CornerAdPlayer() {
 
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close ad", "aria-label": "Close ad" });
 
-	// Boot the dedicated STomp ad controller lazily after app startup.
 	useEffect(() => {
-		if (!showAds || dismissed) return;
-		let alive = true;
-		let timer = 0;
-		const start = () => {
-			timer = window.setTimeout(async () => {
-				await window.appReady?.catch(() => undefined);
-				if (!alive) return;
-				const run = () => {
-					if (!alive) return;
-					void bootAdStomp().catch(() => undefined);
-				};
-				if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 3000 });
-				else run();
-			}, BOOT_DELAY_MS);
-		};
-		if (document.readyState === "complete") start();
-		else window.addEventListener("load", start, { once: true });
-		return () => {
-			alive = false;
-			window.clearTimeout(timer);
-		};
+		if (showAds && !dismissed) startAdTransportProbe();
 	}, [showAds, dismissed]);
 
 	// Re-arm after user dismiss.
@@ -82,9 +63,27 @@ export function CornerAdPlayer() {
 		return () => window.clearTimeout(t);
 	}, [dismissed]);
 
-	// Navigate the STomp frame to the lightweight RevIQ corner ad page.
+	// Direct mode: watch the corner video slot and fade in only when an ad renders inside it.
 	useEffect(() => {
-		if (!showAds || dismissed || !controller) return;
+		if (!showAds || dismissed || mode !== "direct") return;
+		const el = directSlotRef.current;
+		if (!el) return;
+		const check = () => {
+			const media = el.querySelector<HTMLElement>("video, iframe");
+			if (media && media.offsetWidth > 40 && media.offsetHeight > 40) {
+				if (media instanceof HTMLVideoElement) media.muted = true;
+				setPlaying(true);
+			}
+		};
+		check();
+		const mo = new MutationObserver(check);
+		mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "height", "style"] });
+		return () => mo.disconnect();
+	}, [showAds, dismissed, mode, cycle]);
+
+	// STomp fallback mode: navigate the STomp frame to /_/v?t=corner.
+	useEffect(() => {
+		if (!showAds || dismissed || mode !== "stomp" || !controller) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
 		if (stFrameRef.current?.element !== iframe) {
@@ -93,11 +92,11 @@ export function CornerAdPlayer() {
 		setPlaying(false);
 		const target = buildAdFrameUrl({ tag: "corner" });
 		void stFrameRef.current.go(target).catch(() => undefined);
-	}, [showAds, dismissed, controller, cycle]);
+	}, [showAds, dismissed, mode, controller, cycle]);
 
 	// Listen for lifecycle messages from the STomp pre-hook bridge inside the ad frame.
 	useEffect(() => {
-		if (!frameId) return;
+		if (!frameId || mode !== "stomp") return;
 		let retryTimer = 0;
 		const onMessage = (event: MessageEvent) => {
 			const data = event.data as AdBridgeMessage | null;
@@ -118,7 +117,7 @@ export function CornerAdPlayer() {
 			window.removeEventListener("message", onMessage);
 			window.clearTimeout(retryTimer);
 		};
-	}, [frameId]);
+	}, [frameId, mode]);
 
 	if (!showAds || dismissed) return null;
 
@@ -145,8 +144,14 @@ export function CornerAdPlayer() {
 					<XMarkIcon className="size-3.5" />
 				</button>
 			</div>
-			<div className="relative w-[320px] h-[196px] bg-[#141418]">
-				<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+			<div className="relative w-[320px] h-[196px] bg-[#141418] flex items-center justify-center overflow-hidden">
+				{mode === "stomp" ? (
+					<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+				) : (
+					<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
+						<div data-ad="video" />
+					</div>
+				)}
 			</div>
 		</div>,
 		portalTarget(),

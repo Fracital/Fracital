@@ -6,8 +6,9 @@ import { AD_SETUP, clientRealIp, injectAdTag, renderAdFrameHtml } from "./ad-tag
 const shell = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
-test("index.html does not load js.rev.iq directly (app ads load via STomp /_/v)", () => {
-	assert.equal(count(shell, "js.rev.iq/"), 0);
+test("index.html carries the same setup script as the pages the server writes (direct-first)", () => {
+	assert.ok(shell.includes(AD_SETUP));
+	assert.equal(count(shell, "js.rev.iq/"), 1);
 });
 
 test("injectAdTag keys decoy pages by request hostname, with AD_SETUP once before it", () => {

@@ -599,8 +599,8 @@ export function fsrv() {
 		if (!appShell) return c.text("Not built", 503);
 		ensureSeedCookie(c);
 		c.header("Cache-Control", "no-store");
-		// Ads in the app shell load through STomp (/_/v), never directly in the outer document.
-		return c.html(appShell);
+		// Direct-first: key the outer RevIQ tag by hostname; clients blocked from js.rev.iq fall back to STomp /_/v.
+		return c.html(injectAdTag(appShell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
 	});
 
 	// Static caching policy: the bundles under /assets/, whose names change

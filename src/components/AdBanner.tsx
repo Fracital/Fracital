@@ -1,15 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { bootAdStomp, buildAdFrameUrl, useAdStompStore } from "../libs/stompAds";
+import { buildAdFrameUrl, startAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
 
 /**
- * All display ads (RevIQ slots and Adsterra fallbacks) load inside proxied
- * STomp frames via the dedicated ad controller (src/libs/stompAds.ts), so
- * every ad network request travels through STomp with X-Real-IP and never
- * hits blocked ad domains directly from the outer page.
+ * Direct-first, STomp-fallback display ads:
+ * - On unblocked residential networks, RevIQ (and Adsterra fallback) load
+ *   directly from the user's real IP with zero proxy/WARP detection.
+ * - When js.rev.iq or GPT is blocked by a school filter or adblocker,
+ *   startAdTransportProbe() flips mode to "stomp" and every slot loads via
+ *   the dedicated STomp ad controller (adblock: false, obfuscateDom: true).
  */
+
+declare global {
+	interface Window {
+		atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, unknown> };
+	}
+}
 
 export const AD_UNITS = {
 	/** The box at the bottom of the tab list (TabsAd). */
@@ -20,26 +28,42 @@ export const AD_UNITS = {
 
 type Unit = (typeof AD_UNITS)[keyof typeof AD_UNITS];
 
-/** Delay after page load before booting the STomp ad controller so it never slows app startup. */
-const START_DELAY_MS = 2500;
+const START_DELAY_MS = 3000;
+const REV_FILL_MS = 8000;
 
-let bootStarted = false;
-function scheduleAdStompBoot() {
-	if (bootStarted || typeof window === "undefined") return;
-	bootStarted = true;
+let queue: Promise<void> = new Promise<void>(resolve => {
 	const start = () =>
 		window.setTimeout(async () => {
 			await window.appReady?.catch(() => undefined);
-			const run = () => void bootAdStomp().catch(() => undefined);
-			if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 3000 });
-			else run();
+			if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 3000 });
+			else resolve();
 		}, START_DELAY_MS);
 	if (document.readyState === "complete") start();
 	else window.addEventListener("load", start, { once: true });
+});
+
+function loadDirectAd(container: HTMLElement, unit: Unit): Promise<void> {
+	queue = queue.then(
+		() =>
+			new Promise<void>(resolve => {
+				if (!container.isConnected) return resolve();
+				container.replaceChildren();
+				window.atOptions = { key: unit.key, format: "iframe", height: unit.height, width: unit.width, params: {} };
+				const script = document.createElement("script");
+				script.src = `https://www.highrevenueformat.com/${unit.key}/invoke.js`;
+				const done = () => resolve();
+				script.onload = done;
+				script.onerror = () => {
+					switchAdsToStomp();
+					done();
+				};
+				window.setTimeout(done, 8000);
+				container.appendChild(script);
+			}),
+	);
+	return queue;
 }
 
-// Last known premium state in this browser, so ads start loading with the app instead of after the
-// account request (which waits for the app to boot); premium accounts are hidden from the first frame.
 const PREMIUM_KEY = "fr:premium";
 export const isKnownPremium = () => {
 	try {
@@ -78,20 +102,44 @@ interface AdBannerProps {
 	refreshMinutes?: [number, number];
 }
 
-/** Standalone Adsterra unit loaded through STomp. */
 export const AdBanner = ({ unit = AD_UNITS.box, className = "", refreshMinutes }: AdBannerProps) => {
+	const containerRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
 	const show = useShowAds();
+	const mode = useAdStompStore(state => state.mode);
 	const controller = useAdStompStore(state => state.controller);
 	const [cycle, setCycle] = useState(0);
 
 	useEffect(() => {
-		if (show) scheduleAdStompBoot();
+		if (show) startAdTransportProbe();
 	}, [show]);
 
 	useEffect(() => {
-		if (!show || !controller) return;
+		if (!show || mode !== "direct") return;
+		const container = containerRef.current;
+		if (!container) return;
+		let timer = 0;
+		let alive = true;
+		const run = () => {
+			void loadDirectAd(container, unit);
+			if (refreshMinutes) {
+				const [min, max] = refreshMinutes;
+				const ms = (min + Math.random() * (max - min)) * 60_000;
+				timer = window.setTimeout(() => alive && run(), ms);
+			}
+		};
+		run();
+		return () => {
+			alive = false;
+			window.clearTimeout(timer);
+			container.replaceChildren();
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [show, mode, unit.key]);
+
+	useEffect(() => {
+		if (!show || mode !== "stomp" || !controller) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
 		if (stFrameRef.current?.element !== iframe) {
@@ -105,14 +153,17 @@ export const AdBanner = ({ unit = AD_UNITS.box, className = "", refreshMinutes }
 		const timer = window.setTimeout(() => setCycle(c => c + 1), ms);
 		return () => window.clearTimeout(timer);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [show, controller, unit.key, cycle]);
+	}, [show, mode, controller, unit.key, cycle]);
 
 	if (!show) return null;
-	return (
-		<div className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }}>
-			<iframe ref={iframeRef} className="w-full h-full border-0 block" />
-		</div>
-	);
+	if (mode === "stomp") {
+		return (
+			<div className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }}>
+				<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+			</div>
+		);
+	}
+	return <div ref={containerRef} className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }} />;
 };
 
 const slotDimensions = (name: string, fallback?: Unit, maxWidth?: number) => {
@@ -123,12 +174,6 @@ const slotDimensions = (name: string, fallback?: Unit, maxWidth?: number) => {
 	return { width: maxWidth ? Math.min(maxWidth, w) : w, height: h };
 };
 
-/**
- * A RevIQ slot loaded through STomp (/_/v?slot=<name>). When a `fallback`
- * unit is given, the proxied frame itself falls back to Adsterra inside STomp
- * if RevIQ returns empty, times out after 8 s, or sends a creative wider than
- * `maxWidth`. Hidden for premium accounts and during an earned ad-free hour.
- */
 export const RevSlot = ({
 	name,
 	className = "",
@@ -143,19 +188,74 @@ export const RevSlot = ({
 	onFilled?: () => void;
 }) => {
 	const show = useShowAds();
+	const mode = useAdStompStore(state => state.mode);
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);
+	const directRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
+	const [failed, setFailed] = useState(false);
 	const rawId = useId();
 	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
 
 	useEffect(() => {
-		if (show) scheduleAdStompBoot();
+		if (show) startAdTransportProbe();
 	}, [show]);
 
+	// Direct mode: let RevIQ fill the div directly, falling back to Adsterra if empty or too wide.
 	useEffect(() => {
-		if (!show || !controller) return;
+		if (mode !== "direct") return;
+		const el = directRef.current;
+		if (!el || !show || failed) return;
+		const frames = () => [...el.querySelectorAll("iframe, video")].filter(frame => (frame as HTMLElement).offsetWidth > 0 && (frame as HTMLElement).offsetHeight > 0);
+		const tooWide = () => !!maxWidth && frames().some(frame => (frame as HTMLElement).offsetWidth > maxWidth);
+		const gt = window.googletag;
+		let gptSlot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] | null = null;
+		const fail = () => {
+			if (!fallback) return;
+			gt?.cmd.push(() => {
+				const slots = gptSlot
+					? [gptSlot]
+					: gt
+							.pubads()
+							.getSlots()
+							.filter(slot => {
+								const target = document.getElementById(slot.getSlotElementId());
+								return !!target && (target === el || el.contains(target));
+							});
+				if (slots.length) gt.destroySlots(slots);
+			});
+			setFailed(true);
+		};
+		const onRender = (e: { slot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] & { getSlotElementId: () => string }; isEmpty?: boolean; size?: number[] | string | null }) => {
+			const target = document.getElementById(e.slot.getSlotElementId());
+			if (!target || (target !== el && !el.contains(target))) return;
+			gptSlot = e.slot;
+			const width = Array.isArray(e.size) ? e.size[0] : 0;
+			if (e.isEmpty || (maxWidth && width > maxWidth)) fail();
+			else onFilled?.();
+		};
+		gt?.cmd.push(() => gt.pubads().addEventListener("slotRenderEnded", onRender));
+		const timer = fallback
+			? window.setTimeout(() => {
+					if (!frames().length || tooWide()) fail();
+				}, REV_FILL_MS)
+			: 0;
+		const watch = new MutationObserver(() => {
+			if (tooWide()) fail();
+			else if (frames().length) onFilled?.();
+		});
+		watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "style"] });
+		return () => {
+			window.clearTimeout(timer);
+			watch.disconnect();
+			gt?.cmd.push(() => gt.pubads().removeEventListener("slotRenderEnded", onRender));
+		};
+	}, [show, mode, fallback, failed, maxWidth, onFilled]);
+
+	// STomp fallback mode: load the slot inside the proxied STomp frame.
+	useEffect(() => {
+		if (!show || mode !== "stomp" || !controller) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
 		if (stFrameRef.current?.element !== iframe) {
@@ -163,10 +263,10 @@ export const RevSlot = ({
 		}
 		const target = buildAdFrameUrl({ slot: name, fallback, maxWidth, tag });
 		void stFrameRef.current.go(target).catch(() => undefined);
-	}, [show, controller, name, fallback, maxWidth, tag]);
+	}, [show, mode, controller, name, fallback, maxWidth, tag]);
 
 	useEffect(() => {
-		if (!onFilled || !frameId) return;
+		if (!onFilled || !frameId || mode !== "stomp") return;
 		const onMessage = (event: MessageEvent) => {
 			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
 			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
@@ -174,15 +274,25 @@ export const RevSlot = ({
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
-	}, [onFilled, frameId, tag]);
+	}, [onFilled, frameId, tag, mode]);
 
 	if (!show) return null;
-	const dims = slotDimensions(name, fallback, maxWidth);
-	return (
-		<div className={`flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
-			<iframe ref={iframeRef} className="w-full h-full border-0 block" />
-		</div>
-	);
+	if (mode === "stomp") {
+		const dims = slotDimensions(name, fallback, maxWidth);
+		return (
+			<div key="stomp" className={`flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
+				<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+			</div>
+		);
+	}
+	if (failed && fallback) {
+		return (
+			<div key="fallback" className={`flex justify-center ${className}`}>
+				<AdBanner unit={fallback} refreshMinutes={[5, 10]} className="rounded-lg" />
+			</div>
+		);
+	}
+	return <div key="rev" ref={directRef} data-ad={name} className={className} />;
 };
 
 /**
@@ -206,7 +316,6 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 		}
 		const measure = () => {
 			const fit = Math.min(MAX_TABS_AD_SCALE, (list.clientWidth - 16) / unit.width);
-			// Where the tabs end; the list is the offset parent, so scrolling doesn't move this.
 			let tabsEnd = 0;
 			for (const child of list.children) {
 				if (child !== el) tabsEnd = Math.max(tabsEnd, (child as HTMLElement).offsetTop + (child as HTMLElement).offsetHeight);
@@ -217,7 +326,6 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 		measure();
 		const resize = new ResizeObserver(measure);
 		resize.observe(list);
-		// Tabs and groups opening, closing and collapsing.
 		const mutation = new MutationObserver(measure);
 		mutation.observe(list, { childList: true, subtree: true });
 		return () => {

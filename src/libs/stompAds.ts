@@ -108,8 +108,10 @@ export function buildAdRequestRules(clientIp: string | null): RequestRule[] {
 }
 
 export type AdStompStatus = "idle" | "booting" | "ready" | "failed";
+export type AdTransportMode = "direct" | "stomp";
 
 interface AdStompState {
+	mode: AdTransportMode;
 	status: AdStompStatus;
 	controller: StompController | null;
 	frameId: string | null;
@@ -118,12 +120,54 @@ interface AdStompState {
 }
 
 export const useAdStompStore = create<AdStompState>()(() => ({
+	mode: "direct",
 	status: "idle",
 	controller: null,
 	frameId: null,
 	clientIp: null,
 	error: null,
 }));
+
+/** Switch all ad placements to STomp fallback and boot the dedicated ad controller. */
+export function switchAdsToStomp(): void {
+	if (useAdStompStore.getState().mode !== "stomp") {
+		useAdStompStore.setState({ mode: "stomp" });
+	}
+	void bootAdStomp().catch(() => undefined);
+}
+
+let probeStarted = false;
+const DIRECT_PROBE_MS = 3500;
+
+/**
+ * Direct-first ad transport probe: lets residential/unblocked clients load
+ * RevIQ directly (no datacenter/WARP egress), and automatically switches to
+ * the STomp + obfuscateDom fallback when js.rev.iq or GPT is blocked.
+ */
+export function startAdTransportProbe(): void {
+	if (probeStarted || typeof window === "undefined") return;
+	probeStarted = true;
+
+	const directLoaded = () => {
+		const w = window as Window & { pbjs?: { installedModules?: unknown[] }; googletag?: { pubadsReady?: boolean } };
+		return Boolean(w.pbjs?.installedModules?.length || w.googletag?.pubadsReady);
+	};
+
+	const revTag = document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]');
+	if (!revTag) {
+		switchAdsToStomp();
+		return;
+	}
+	revTag.addEventListener("error", () => switchAdsToStomp(), { once: true });
+
+	const scheduleCheck = () => {
+		window.setTimeout(() => {
+			if (!directLoaded()) switchAdsToStomp();
+		}, DIRECT_PROBE_MS);
+	};
+	if (document.readyState === "complete") scheduleCheck();
+	else window.addEventListener("load", scheduleCheck, { once: true });
+}
 
 const AD_LOG_SIZE = 100;
 const adRequestLog: RequestEvent[] = [];
