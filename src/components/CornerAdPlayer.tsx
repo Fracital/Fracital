@@ -124,11 +124,7 @@ export function CornerAdPlayer() {
 	const visible = playing && !musicBreakActive;
 
 	return createPortal(
-		<div
-			className={`fixed bottom-4 right-4 z-40 w-[320px] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] overflow-hidden border border-[#ffffff14] transition-opacity duration-300 ${
-				visible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-			}`}
-		>
+		<div className={`fixed bottom-4 right-4 z-40 w-[320px] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] overflow-hidden border border-[#ffffff14] transition-opacity duration-300 ${visible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}>
 			<div className="flex items-center justify-between px-3 py-1.5 bg-[#00000030] border-b border-[#ffffff0f]">
 				<HolyText className="text-[11px] font-medium text-(--text-secondary)" text="Sponsored" />
 				<button
