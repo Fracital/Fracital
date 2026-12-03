@@ -211,7 +211,7 @@ export function cloakRouting(options?: { cloaksDir?: string }): Plugin {
 						response.statusCode = 200;
 						response.setHeader("Content-Type", "text/html; charset=utf-8");
 						response.setHeader("Cache-Control", "no-store");
-						response.end(injectAdTag(injectClientConfig(html), hostname));
+						response.end(injectClientConfig(html));
 						return;
 					}
 				}
@@ -328,7 +328,7 @@ export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }
 			if (existsSync(distIndex)) {
 				ensureSeedCookie(c);
 				c.header("Cache-Control", "no-store");
-				return c.html(injectAdTag(injectClientConfig(readFileSync(distIndex, "utf8")), hostname));
+				return c.html(injectClientConfig(readFileSync(distIndex, "utf8")));
 			}
 			return next();
 		}

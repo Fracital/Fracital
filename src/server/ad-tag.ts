@@ -1,3 +1,6 @@
+import { BlockList, isIP } from "node:net";
+import { networkInterfaces } from "node:os";
+
 /**
  * The ad partner's tag is keyed by the site's own hostname, and its crawler
  * looks for it in the page source, so every HTML page a host serves (the app
@@ -93,4 +96,318 @@ export function injectAdTag(html: string, rawHostHeader: string): string {
 	if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, () => `${tag}</head>`);
 	if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, () => `${tag}</body>`);
 	return `${html}${tag}`;
+}
+
+/** Neutral path serving the minimal ad frame loaded inside the STomp corner player. */
+export const AD_FRAME_PATH = "/_/v";
+
+const CLOUDFLARE_CIDRS: ReadonlyArray<[string, number, "ipv4" | "ipv6"]> = [
+	["173.245.48.0", 20, "ipv4"],
+	["103.21.244.0", 22, "ipv4"],
+	["103.22.200.0", 22, "ipv4"],
+	["103.31.4.0", 22, "ipv4"],
+	["141.101.64.0", 18, "ipv4"],
+	["108.162.192.0", 18, "ipv4"],
+	["190.93.240.0", 20, "ipv4"],
+	["188.114.96.0", 20, "ipv4"],
+	["197.234.240.0", 22, "ipv4"],
+	["198.41.128.0", 17, "ipv4"],
+	["162.158.0.0", 15, "ipv4"],
+	["104.16.0.0", 13, "ipv4"],
+	["104.24.0.0", 14, "ipv4"],
+	["172.64.0.0", 13, "ipv4"],
+	["131.0.72.0", 22, "ipv4"],
+	["2400:cb00::", 32, "ipv6"],
+	["2606:4700::", 32, "ipv6"],
+	["2803:f800::", 32, "ipv6"],
+	["2405:b500::", 32, "ipv6"],
+	["2405:8100::", 32, "ipv6"],
+	["2a06:98c0::", 29, "ipv6"],
+	["2c0f:f248::", 32, "ipv6"],
+];
+
+const cloudflareBlock = new BlockList();
+for (const [net, prefix, family] of CLOUDFLARE_CIDRS) cloudflareBlock.addSubnet(net, prefix, family);
+
+const nonClientBlock = new BlockList();
+// Loopback, unspecified, RFC1918 private, CGNAT, link-local.
+nonClientBlock.addSubnet("0.0.0.0", 8, "ipv4");
+nonClientBlock.addSubnet("10.0.0.0", 8, "ipv4");
+nonClientBlock.addSubnet("100.64.0.0", 10, "ipv4");
+nonClientBlock.addSubnet("127.0.0.0", 8, "ipv4");
+nonClientBlock.addSubnet("169.254.0.0", 16, "ipv4");
+nonClientBlock.addSubnet("172.16.0.0", 12, "ipv4");
+nonClientBlock.addSubnet("192.168.0.0", 16, "ipv4");
+nonClientBlock.addSubnet("::", 128, "ipv6");
+nonClientBlock.addSubnet("::1", 128, "ipv6");
+nonClientBlock.addSubnet("fc00::", 7, "ipv6");
+nonClientBlock.addSubnet("fe80::", 10, "ipv6");
+// Never report this origin host's own network interface addresses as a client IP.
+for (const entries of Object.values(networkInterfaces())) {
+	for (const entry of entries ?? []) {
+		const fam = entry.family === "IPv6" ? "ipv6" : "ipv4";
+		try {
+			nonClientBlock.addAddress(entry.address, fam);
+		} catch {
+			// Skip malformed or scoped link-local interface addresses.
+		}
+	}
+}
+
+function cleanIp(raw: string): { ip: string; family: "ipv4" | "ipv6" } | null {
+	const trimmed = raw.trim().replace(/^\[|\]$/g, "");
+	if (!trimmed || trimmed.length > 64) return null;
+	const unmapped = trimmed.toLowerCase().startsWith("::ffff:") ? trimmed.slice(7) : trimmed;
+	const ver = isIP(unmapped);
+	if (ver === 4) return { ip: unmapped, family: "ipv4" };
+	if (ver === 6) return { ip: unmapped.toLowerCase(), family: "ipv6" };
+	return null;
+}
+
+function isCloudflareIp(parsed: { ip: string; family: "ipv4" | "ipv6" }): boolean {
+	return cloudflareBlock.check(parsed.ip, parsed.family);
+}
+
+function isUsableClientIp(parsed: { ip: string; family: "ipv4" | "ipv6" }): boolean {
+	if (isCloudflareIp(parsed)) return false;
+	if (nonClientBlock.check(parsed.ip, parsed.family)) return false;
+	return true;
+}
+
+/**
+ * Extracts the true end-client public IP from reverse-proxy headers without
+ * ever reporting a Cloudflare edge IP, private/loopback address, or this
+ * origin server's own IP.
+ */
+export function clientRealIp(headers: Headers | Record<string, string | string[] | undefined>, socketAddress?: string): string {
+	const readRaw = (name: string) => {
+		const value = headers instanceof Headers ? headers.get(name) : headers[name];
+		return (Array.isArray(value) ? value.join(",") : value) || "";
+	};
+	const xReal = cleanIp(readRaw("x-real-ip").split(",")[0] || "");
+	const xff = readRaw("x-forwarded-for")
+		.split(",")
+		.map(s => cleanIp(s))
+		.filter((v): v is NonNullable<typeof v> => v !== null);
+	const sock = cleanIp(socketAddress || "");
+
+	// Check if the request arrived via a Cloudflare edge (so CF-Connecting-IP is trustworthy).
+	const viaCloudflare = (xReal !== null && isCloudflareIp(xReal)) || (sock !== null && isCloudflareIp(sock)) || xff.some(isCloudflareIp);
+
+	if (viaCloudflare) {
+		for (const header of ["cf-connecting-ip", "true-client-ip"]) {
+			const cf = cleanIp(readRaw(header).split(",")[0] || "");
+			if (cf && isUsableClientIp(cf)) return cf.ip;
+		}
+	}
+
+	// OpenResty sets X-Real-IP to the client (already unwrapped when real_ip_from is configured).
+	if (xReal && isUsableClientIp(xReal)) return xReal.ip;
+
+	// Walk X-Forwarded-For right-to-left, skipping trusted Cloudflare/private/origin hops.
+	for (let i = xff.length - 1; i >= 0; i--) {
+		if (isUsableClientIp(xff[i])) return xff[i].ip;
+	}
+
+	if (sock && isUsableClientIp(sock)) return sock.ip;
+	return "";
+}
+
+export interface AdFrameOptions {
+	rewardedUnit?: string | null;
+	slot?: string | null;
+	fallbackKey?: string | null;
+	fallbackWidth?: number | null;
+	fallbackHeight?: number | null;
+	maxWidth?: number | null;
+	frameTag?: string | null;
+}
+
+/**
+ * Minimal HTML page loaded inside a proxied STomp ad frame.
+ * Supports three modes, all routed through STomp with X-Real-IP:
+ * - default (corner): RevIQ rewarded + video slot, auto-shown inside this small viewport;
+ * - slot (`?slot=<name>`): RevIQ `data-ad` slot with optional in-frame Adsterra fallback (`?fb=<key>&w=<w>&h=<h>`);
+ * - fallback-only (`?fb=<key>&w=<w>&h=<h>` without `slot`): Adsterra unit directly inside the STomp frame.
+ */
+export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOptions): string {
+	const hostname = adHostname(rawHostHeader) || "fracit.al";
+	const rewardedUnit = options?.rewardedUnit?.trim() || "";
+	const rawSlot = options?.slot?.trim() || "";
+	const slot = /^[a-z0-9-]+$/i.test(rawSlot) ? rawSlot : "";
+	const rawFb = options?.fallbackKey?.trim() || "";
+	const fallbackKey = /^[a-f0-9]{16,64}$/i.test(rawFb) ? rawFb : "";
+	const fallbackWidth = Number.isFinite(options?.fallbackWidth) && (options?.fallbackWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.fallbackWidth!)) : 300;
+	const fallbackHeight = Number.isFinite(options?.fallbackHeight) && (options?.fallbackHeight ?? 0) > 0 ? Math.min(1200, Math.round(options!.fallbackHeight!)) : 250;
+	const maxWidth = Number.isFinite(options?.maxWidth) && (options?.maxWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.maxWidth!)) : 0;
+	const rawTag = options?.frameTag?.trim() || "";
+	const frameTag = /^[a-z0-9_-]{1,32}$/i.test(rawTag) ? rawTag : "";
+	const fallbackOnly = Boolean(fallbackKey && !slot);
+	const cornerMode = !slot && !fallbackOnly;
+
+	const bodySlot = fallbackOnly
+		? `<div id="v-fb"></div>`
+		: slot
+			? `<div id="v-slot" data-ad="${slot}"></div>`
+			: `<div id="v-slot" data-ad="video"></div>`;
+
+	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer></script>`;
+
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title></title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif}
+#v-wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#v-slot,#v-fb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#v-slot iframe,#v-slot video,#v-fb iframe{max-width:100%;max-height:100%}
+</style>
+<script>(function(){
+window.__reviqRewardedGate=true;
+var TAG=${JSON.stringify(frameTag)};
+var SLOT=${JSON.stringify(slot)};
+var FB_KEY=${JSON.stringify(fallbackKey)};
+var FB_W=${fallbackWidth};
+var FB_H=${fallbackHeight};
+var MAX_W=${maxWidth};
+var CORNER=${JSON.stringify(cornerMode)};
+var FB_ONLY=${JSON.stringify(fallbackOnly)};
+var emit=function(state,extra){
+try{if(typeof window.__frAdBridge==="function")window.__frAdBridge(Object.assign({state:state,tag:TAG},extra||{}));}catch(e){}
+};
+var add=EventTarget.prototype.addEventListener;
+EventTarget.prototype.addEventListener=function(type,fn,opts){
+if(type==="click"&&this instanceof Element&&this.hasAttribute("data-google-rewarded")&&this.getAttribute("data-av-rewarded")!=="true")return;
+return add.call(this,type,fn,opts);
+};
+var muteMedia=function(root){
+try{
+var els=(root||document).querySelectorAll("video,audio");
+for(var i=0;i<els.length;i++){
+if(!els[i].dataset.frUserAudio){els[i].muted=true;els[i].setAttribute("muted","");}
+}
+}catch(e){}
+};
+var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false,fellBack=false;
+var markPlaying=function(kind){
+if(notifiedPlay)return;
+notifiedPlay=true;
+emit("playing",{kind:kind||"video"});
+};
+var loadFallback=function(){
+if(fellBack||!FB_KEY)return;
+fellBack=true;
+try{
+var gt=window.googletag;
+if(gt&&gt.cmd){
+gt.cmd.push(function(){
+try{var slots=gt.pubads().getSlots();if(slots&&slots.length)gt.destroySlots(slots);}catch(e){}
+});
+}
+var wrap=document.getElementById("v-wrap");
+if(!wrap)return;
+wrap.innerHTML="<div id='v-fb'></div>";
+var box=document.getElementById("v-fb");
+window.atOptions={key:FB_KEY,format:"iframe",height:FB_H,width:FB_W,params:{}};
+var sc=document.createElement("script");
+sc.src="https://www.highrevenueformat.com/"+FB_KEY+"/invoke.js";
+sc.onload=function(){markPlaying("fallback");};
+box.appendChild(sc);
+}catch(e){}
+};
+if(FB_ONLY){
+document.addEventListener("DOMContentLoaded",loadFallback);
+return;
+}
+var triggerRewarded=function(e){
+if(!e||e.__cornerShown||typeof e.makeRewardedVisible!=="function")return;
+e.__cornerShown=true;
+if(!CORNER){e.makeRewardedVisible=function(){return true;};return;}
+activeSlot=e.slot||null;
+shownAt=Date.now();
+earned=0;
+emit("ready",{kind:"rewarded"});
+try{
+e.makeRewardedVisible();
+markPlaying("rewarded");
+muteMedia(document);
+}catch(err){emit("error",{message:String(err)});}
+};
+var g=(window.googletag=window.googletag||{});
+g.cmd=g.cmd||[];
+g.cmd.push(function(){
+var p=window.googletag.pubads(),on=p.addEventListener;
+p.addEventListener=function(type,fn){
+if(type==="rewardedSlotReady"&&typeof fn==="function"){
+return on.call(this,type,function(e){triggerRewarded(e);return fn.apply(this,arguments);});
+}
+return on.apply(this,arguments);
+};
+on.call(p,"rewardedSlotReady",triggerRewarded);
+on.call(p,"rewardedSlotGranted",function(e){
+if(activeSlot&&e.slot!==activeSlot)return;
+earned=(Date.now()-shownAt)/1000;
+emit("granted",{seconds:earned});
+});
+on.call(p,"rewardedSlotClosed",function(e){
+if(activeSlot&&e.slot!==activeSlot)return;
+activeSlot=null;
+notifiedPlay=false;
+emit("closed",{seconds:earned});
+});
+on.call(p,"slotRenderEnded",function(e){
+if(!e)return;
+var w=Array.isArray(e.size)?e.size[0]:0;
+if(e.isEmpty||(MAX_W>0&&w>MAX_W)){
+if(SLOT&&FB_KEY)loadFallback();
+return;
+}
+markPlaying("slot");
+muteMedia(document);
+});
+var unit=${JSON.stringify(rewardedUnit)};
+if(unit&&CORNER){
+try{
+var own=g.defineOutOfPageSlot(unit,g.enums.OutOfPageFormat.REWARDED);
+if(own){
+own.addService(p);
+g.enableServices();
+g.display(own);
+if(p.isInitialLoadDisabled())p.refresh([own]);
+}
+}catch(err){}
+}
+});
+document.addEventListener("DOMContentLoaded",function(){
+var mo=new MutationObserver(function(){
+muteMedia(document);
+var host=document.getElementById("v-slot");
+if(!host)return;
+var frames=host.querySelectorAll("iframe");
+if(MAX_W>0&&SLOT&&FB_KEY){
+for(var i=0;i<frames.length;i++){
+if(frames[i].offsetWidth>MAX_W){loadFallback();return;}
+}
+}
+if(!notifiedPlay){
+var f=host.querySelector("video,iframe");
+if(f&&f.offsetWidth>40&&f.offsetHeight>40)markPlaying(SLOT?"slot":"video");
+}
+});
+mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
+if(SLOT&&FB_KEY){
+setTimeout(function(){
+if(!notifiedPlay)loadFallback();
+},8000);
+}
+});
+})();</script>
+${revScript}
+</head>
+<body><div id="v-wrap">${bodySlot}</div></body>
+</html>`;
 }

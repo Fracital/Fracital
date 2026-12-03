@@ -45,7 +45,7 @@ const stamped = (name: string) => name.replace(/\.(?=[^.]+$)/, `.${__BUILD_STAMP
  * engine gains in a release fails the type check here until it is vendored,
  * instead of being asked for under its package name.
  */
-const STOMP_ASSETS: Required<Assets> = {
+export const STOMP_ASSETS: Required<Assets> = {
 	serviceWorker: stamped("sw.js"),
 	injectDocument: stamped("doc.js"),
 	injectWorker: stamped("wk.js"),
@@ -73,11 +73,11 @@ const STOMP_ASSETS: Required<Assets> = {
 	callPage: stamped("cp.html"),
 	omnibox: stamped("ob.js"),
 };
-const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
+export const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
 /** The epoxy transport module (Fracital build), imported by stomp's transport worker, never by a page. */
-const TRANSPORT_MODULE = `${STOMP_DIRECTORY}${stamped("link.mjs")}`;
+export const TRANSPORT_MODULE = `${STOMP_DIRECTORY}${stamped("link.mjs")}`;
 /** stomp-h3 (HTTP/3 over the relay's UDP streams), loaded by the transport worker once an origin offers h3; copied by vite under a neutral name. */
-const H3_MODULE = `${STOMP_DIRECTORY}${stamped("q3.mjs")}`;
+export const H3_MODULE = `${STOMP_DIRECTORY}${stamped("q3.mjs")}`;
 /** Shown by the service worker for a document it failed to produce (src/stomp/error.html, copied by vite). */
 const ERROR_PAGE = `${STOMP_DIRECTORY}${stamped("err.html")}`;
 /** The controller id for this browser tab; one per tab, kept across reloads. */
@@ -181,7 +181,7 @@ const NEW_WORKER_WAIT_MS = 10000;
  * waiting behind it, and the engine did not start for minutes. Wait for this
  * build's worker first: while the old one is idle it activates at once.
  */
-const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
+export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
 	const incoming = registration.installing ?? registration.waiting;
 	if (!incoming) return Promise.resolve();
 	return new Promise<void>(resolve => {

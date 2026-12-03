@@ -1,0 +1,207 @@
+/**
+ * Dedicated STomp controller for loading RevIQ ads through the proxy relay.
+ *
+ * Runs side-by-side with the browsing controller on the same service worker
+ * directory under its own controller id, with the built-in adblocker turned
+ * off so ad network requests are never filtered, and with a catch-all request
+ * rule that attaches `X-Real-IP` to every outgoing ad network request for
+ * transparent proxying.
+ */
+import { create } from "zustand";
+import { createId } from "@paralleldrive/cuid2";
+import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import { cryptoFetch } from "./api-crypto-fetch";
+import { wispURL } from "../types";
+import { CONTROLLER_MODULE, H3_MODULE, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
+
+declare const __STOMP_NAMES__: HelperNames;
+
+type StompModule = typeof import("@sysce/stomp");
+
+/** Neutral path served by backend.ts for the proxied corner ad frame. */
+export const AD_FRAME_PATH = "/_/v";
+
+/**
+ * Runs inside the ad frame before STomp virtualizes `window.parent`, capturing
+ * the real host window so the ad page can report lifecycle events (`ready`,
+ * `playing`, `granted`, `closed`) back to the corner widget.
+ */
+const AD_BRIDGE_PRE_HOOK = `
+var ctx = arguments[0];
+if (!ctx || !ctx.isTop) return;
+var host = this.parent;
+var send = host && typeof host.postMessage === "function" ? host.postMessage.bind(host) : null;
+if (!send) return;
+var fid = ctx.frameId || "";
+this.__frAdBridge = function (detail) {
+	try {
+		var payload = { __frAd: true, frameId: fid };
+		if (detail && typeof detail === "object") {
+			for (var k in detail) payload[k] = detail[k];
+		}
+		send(payload, "*");
+	} catch (_) {}
+};
+`;
+
+interface AdConfig {
+	rewarded: string | null;
+	ip: string | null;
+}
+
+let adConfigPromise: Promise<AdConfig> | null = null;
+export function fetchAdConfig(): Promise<AdConfig> {
+	adConfigPromise ??= cryptoFetch("/api/v/cfg")
+		.then(res => (res.ok ? res.json() : null))
+		.then((data: { rewarded?: unknown; ip?: unknown } | null) => ({
+			rewarded: typeof data?.rewarded === "string" && data.rewarded ? data.rewarded : null,
+			ip: typeof data?.ip === "string" && data.ip ? data.ip : null,
+		}))
+		.catch(() => {
+			adConfigPromise = null;
+			return { rewarded: null, ip: null };
+		});
+	return adConfigPromise;
+}
+
+/** Public DNS hostname for the current site, falling back to fracit.al on localhost/IPs. */
+export function resolveAdHost(): string {
+	if (typeof window === "undefined") return "fracit.al";
+	const raw = window.location.hostname.toLowerCase().replace(/\.$/, "");
+	const host = raw.startsWith("www.") ? raw.slice(4) : raw;
+	if (!host || host.length > 253) return "fracit.al";
+	const labels = host.split(".");
+	if (labels.length < 2) return "fracit.al";
+	if (!labels.every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return "fracit.al";
+	if (/^\d+$/.test(labels[labels.length - 1])) return "fracit.al";
+	return host;
+}
+
+export interface AdFrameUrlOptions {
+	slot?: string;
+	fallback?: { key: string; width: number; height: number };
+	maxWidth?: number;
+	tag?: string;
+}
+
+/** Target URL the STomp ad frame navigates to. */
+export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
+	const host = resolveAdHost();
+	const opts: AdFrameUrlOptions = typeof options === "string" ? { slot: options } : (options ?? {});
+	const params = new URLSearchParams();
+	if (opts.slot) params.set("slot", opts.slot);
+	if (opts.fallback) {
+		params.set("fb", opts.fallback.key);
+		params.set("w", String(opts.fallback.width));
+		params.set("h", String(opts.fallback.height));
+	}
+	if (opts.maxWidth) params.set("mw", String(opts.maxWidth));
+	if (opts.tag) params.set("t", opts.tag);
+	const qs = params.toString();
+	return `https://${host}${AD_FRAME_PATH}${qs ? `?${qs}` : ""}`;
+}
+
+/** Request rules applied to every outgoing request of the ad controller. */
+export function buildAdRequestRules(clientIp: string | null): RequestRule[] {
+	if (!clientIp) return [];
+	return [{ match: {}, action: { requestHeaders: { "X-Real-IP": clientIp } } }];
+}
+
+export type AdStompStatus = "idle" | "booting" | "ready" | "failed";
+
+interface AdStompState {
+	status: AdStompStatus;
+	controller: StompController | null;
+	frameId: string | null;
+	clientIp: string | null;
+	error: string | null;
+}
+
+export const useAdStompStore = create<AdStompState>()(() => ({
+	status: "idle",
+	controller: null,
+	frameId: null,
+	clientIp: null,
+	error: null,
+}));
+
+const AD_LOG_SIZE = 100;
+const adRequestLog: RequestEvent[] = [];
+const logAdRequest = (info: RequestEvent) => {
+	adRequestLog.push(info);
+	if (adRequestLog.length > AD_LOG_SIZE) adRequestLog.splice(0, adRequestLog.length - AD_LOG_SIZE);
+};
+
+let adBootPromise: Promise<StompController> | undefined;
+
+/**
+ * Boots the dedicated STomp controller for ads once (idempotent).
+ * Shares the same service worker and Wisp carrier with the browsing engine,
+ * but keeps adblock off and injects `X-Real-IP` on all ad network traffic.
+ */
+export function bootAdStomp(): Promise<StompController> {
+	adBootPromise ??= (async () => {
+		useAdStompStore.setState({ status: "booting", error: null });
+		try {
+			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported");
+			if (!wispURL) throw new Error("No relay URL");
+
+			const [{ default: StompController }, config] = await Promise.all([
+				import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<StompModule>,
+				fetchAdConfig(),
+			]);
+
+			const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+			await thisBuildsWorker(registration);
+
+			const id = `v-${createId().slice(0, 12)}`;
+			const rules = buildAdRequestRules(config.ip);
+
+			const controller = new StompController({
+				serviceworker: registration,
+				transport: {
+					module: TRANSPORT_MODULE,
+					options: [{ wisp: wispURL }],
+					http3: { module: H3_MODULE },
+					webTransport: true,
+				},
+				directory: STOMP_DIRECTORY,
+				assets: STOMP_ASSETS,
+				id,
+				codec: "xor",
+				cache: true,
+				adblock: false,
+				obfuscateDom: true,
+				names: __STOMP_NAMES__,
+				rules,
+				hooks: {
+					init: {
+						pre: { source: AD_BRIDGE_PRE_HOOK },
+					},
+				},
+				onOpen: url => {
+					try {
+						window.open(url, "_blank", "noopener,noreferrer");
+					} catch {
+						// Popup blocked.
+					}
+				},
+				onRequest: logAdRequest,
+			});
+
+			await controller.wait();
+			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip });
+			return controller;
+		} catch (error) {
+			adBootPromise = undefined;
+			const message = error instanceof Error ? error.message : String(error);
+			useAdStompStore.setState({ status: "failed", error: message });
+			throw error;
+		}
+	})();
+	return adBootPromise;
+}
+
+export function getAdRequestLog(): readonly RequestEvent[] {
+	return adRequestLog;
+}

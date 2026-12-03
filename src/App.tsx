@@ -6,6 +6,7 @@ import { useLocation } from "react-router-dom";
 import { Api } from "./Api";
 import { AD_UNITS, RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
 import { HolyText } from "./components/common/HolyText";
+import { CornerAdPlayer } from "./components/CornerAdPlayer";
 import { MusicAdBreak } from "./components/MusicAdBreak";
 import { ProfileCardHost } from "./components/ProfileCard";
 import { StreakWinNotice } from "./components/StreakBadge";
@@ -930,6 +931,7 @@ const App = () => {
 								onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)}
 							/>
 							<MusicAdBreak />
+							<CornerAdPlayer />
 						</div>
 					</div>
 				</div>

@@ -14,7 +14,7 @@ import { version } from "./package.json";
 import { holyWisp } from "holywisp";
 import { create as createYoutubeDl } from "youtube-dl-exec";
 import { cloakMiddleware, isDecoyHost } from "./src/server/cloak-routing";
-import { injectAdTag } from "./src/server/ad-tag";
+import { AD_FRAME_PATH, clientRealIp, injectAdTag, renderAdFrameHtml } from "./src/server/ad-tag";
 import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage } from "./src/server/blog";
 import { type LegalPage, renderLegalPage } from "./src/server/legal";
 import { acceptedRelayPath, injectClientConfig, RELAY_OPTIONS, relayPath } from "./src/server/relay-gate";
@@ -122,8 +122,34 @@ export function fsrv() {
 	// iTunes marks singles and EPs with a title suffix.
 	const albumType = (title: string | undefined): "album" | "single" | "ep" => (/ - single$/i.test(title || "") ? "single" : / - ep$/i.test(title || "") ? "ep" : "album");
 
-	// The GPT rewarded ad unit for "watch an ad for an hour without music ad breaks"; none offered when unset.
-	app.get("/api/ads/config", c => c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null }));
+	// The GPT rewarded ad unit and the client's real IP (for transparent X-Real-IP on proxied ad traffic).
+	// Served under both the neutral /api/v/cfg path (avoids EasyList /ads/ rules) and /api/ads/config.
+	const adsConfigHandler = (c: Context) => {
+		c.header("Cache-Control", "no-store");
+		const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
+		const ip = clientRealIp(c.req.raw.headers, incoming?.socket?.remoteAddress) || null;
+		return c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip });
+	};
+	app.get("/api/v/cfg", adsConfigHandler);
+	app.get("/api/ads/config", adsConfigHandler);
+
+	// Minimal ad frame loaded inside the STomp ad controller (ahead of cloak routing so decoy hosts reach it too).
+	app.get(AD_FRAME_PATH, c => {
+		c.header("Cache-Control", "no-store");
+		c.header("X-Robots-Tag", "noindex, nofollow");
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		return c.html(
+			renderAdFrameHtml(host, {
+				rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
+				slot: c.req.query("slot") || null,
+				fallbackKey: c.req.query("fb") || null,
+				fallbackWidth: Number(c.req.query("w")) || null,
+				fallbackHeight: Number(c.req.query("h")) || null,
+				maxWidth: Number(c.req.query("mw")) || null,
+				frameTag: c.req.query("t") || null,
+			}),
+		);
+	});
 
 	// The ad blocker extension's filter lists: their current versions, then each list (sealed like all /api JSON).
 	app.get("/api/extensions/filters", async c => {
@@ -573,8 +599,8 @@ export function fsrv() {
 		if (!appShell) return c.text("Not built", 503);
 		ensureSeedCookie(c);
 		c.header("Cache-Control", "no-store");
-		// The ad tag in the shell is keyed by the hostname this request came in on.
-		return c.html(injectAdTag(appShell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
+		// Ads in the app shell load through STomp (/_/v), never directly in the outer document.
+		return c.html(appShell);
 	});
 
 	// Static caching policy: the bundles under /assets/, whose names change

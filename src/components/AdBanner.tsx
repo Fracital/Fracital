@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
 import { useAdFreeNow } from "../libs/rewarded-ad";
+import { bootAdStomp, buildAdFrameUrl, useAdStompStore } from "../libs/stompAds";
+import type { StompFrame } from "../libs/stompEngine";
 
 /**
- * Adsterra banners, the stand-in wherever RevIQ (RevSlot) has nothing to show, run directly in the
- * page. invoke.js reads the global window.atOptions when it executes and inserts the ad next to its
- * own <script> tag, so the tag is injected into the banner's container. Every unit shares that one
- * global, so loads are queued and run one at a time. Hidden for premium accounts, and for an hour
- * earned by watching a rewarded ad.
+ * All display ads (RevIQ slots and Adsterra fallbacks) load inside proxied
+ * STomp frames via the dedicated ad controller (src/libs/stompAds.ts), so
+ * every ad network request travels through STomp with X-Real-IP and never
+ * hits blocked ad domains directly from the outer page.
  */
-
-declare global {
-	interface Window {
-		atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, unknown> };
-	}
-}
 
 export const AD_UNITS = {
 	/** The box at the bottom of the tab list (TabsAd). */
@@ -25,39 +20,22 @@ export const AD_UNITS = {
 
 type Unit = (typeof AD_UNITS)[keyof typeof AD_UNITS];
 
-/** How long after the page loads Adsterra may start, so its scripts never compete with the app's boot. */
-const START_DELAY_MS = 3000;
+/** Delay after page load before booting the STomp ad controller so it never slows app startup. */
+const START_DELAY_MS = 2500;
 
-// The first ad waits for the page to load, the delay, the app to finish booting, and an idle moment.
-let queue: Promise<void> = new Promise<void>(resolve => {
+let bootStarted = false;
+function scheduleAdStompBoot() {
+	if (bootStarted || typeof window === "undefined") return;
+	bootStarted = true;
 	const start = () =>
 		window.setTimeout(async () => {
 			await window.appReady?.catch(() => undefined);
-			if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 3000 });
-			else resolve();
+			const run = () => void bootAdStomp().catch(() => undefined);
+			if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 3000 });
+			else run();
 		}, START_DELAY_MS);
 	if (document.readyState === "complete") start();
 	else window.addEventListener("load", start, { once: true });
-});
-
-/** Loads one ad into `container`, after any earlier ad load has finished. */
-function loadAd(container: HTMLElement, unit: Unit): Promise<void> {
-	queue = queue.then(
-		() =>
-			new Promise<void>(resolve => {
-				if (!container.isConnected) return resolve();
-				container.replaceChildren();
-				window.atOptions = { key: unit.key, format: "iframe", height: unit.height, width: unit.width, params: {} };
-				const script = document.createElement("script");
-				script.src = `https://www.highrevenueformat.com/${unit.key}/invoke.js`;
-				const done = () => resolve();
-				script.onload = done;
-				script.onerror = done;
-				window.setTimeout(done, 8000); // never let one slow ad block the others
-				container.appendChild(script);
-			}),
-	);
-	return queue;
 }
 
 // Last known premium state in this browser, so ads start loading with the app instead of after the
@@ -100,114 +78,117 @@ interface AdBannerProps {
 	refreshMinutes?: [number, number];
 }
 
+/** Standalone Adsterra unit loaded through STomp. */
 export const AdBanner = ({ unit = AD_UNITS.box, className = "", refreshMinutes }: AdBannerProps) => {
-	const ref = useRef<HTMLDivElement>(null);
+	const iframeRef = useRef<HTMLIFrameElement>(null);
+	const stFrameRef = useRef<StompFrame | null>(null);
 	const show = useShowAds();
+	const controller = useAdStompStore(state => state.controller);
+	const [cycle, setCycle] = useState(0);
 
 	useEffect(() => {
-		const container = ref.current;
-		if (!container || !show) return;
-		let timer = 0;
-		let alive = true;
-		const run = () => {
-			void loadAd(container, unit);
-			if (refreshMinutes) {
-				const [min, max] = refreshMinutes;
-				const ms = (min + Math.random() * (max - min)) * 60_000;
-				timer = window.setTimeout(() => alive && run(), ms);
-			}
-		};
-		run();
-		return () => {
-			alive = false;
-			window.clearTimeout(timer);
-			container.replaceChildren();
-		};
+		if (show) scheduleAdStompBoot();
+	}, [show]);
+
+	useEffect(() => {
+		if (!show || !controller) return;
+		const iframe = iframeRef.current;
+		if (!iframe) return;
+		if (stFrameRef.current?.element !== iframe) {
+			stFrameRef.current = controller.createFrame(iframe);
+		}
+		void stFrameRef.current.go(buildAdFrameUrl({ fallback: unit })).catch(() => undefined);
+
+		if (!refreshMinutes) return;
+		const [min, max] = refreshMinutes;
+		const ms = (min + Math.random() * (max - min)) * 60_000;
+		const timer = window.setTimeout(() => setCycle(c => c + 1), ms);
+		return () => window.clearTimeout(timer);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [show, unit.key]);
+	}, [show, controller, unit.key, cycle]);
 
 	if (!show) return null;
-	return <div ref={ref} className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }} />;
+	return (
+		<div className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }}>
+			<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+		</div>
+	);
 };
 
-/** How long a RevIQ slot may stay empty before its Adsterra stand-in takes its place. */
-const REV_FILL_MS = 8000;
+const slotDimensions = (name: string, fallback?: Unit, maxWidth?: number) => {
+	if (name.endsWith("-2")) return { width: Math.min(maxWidth ?? 300, 300), height: 600 };
+	if (name === "video") return { width: maxWidth ?? 360, height: 210 };
+	const w = fallback?.width ?? 300;
+	const h = fallback?.height ?? 250;
+	return { width: maxWidth ? Math.min(maxWidth, w) : w, height: h };
+};
 
 /**
- * A RevIQ slot: its tag fills each `data-ad` div by name. With a `fallback`, an Adsterra unit takes the
- * slot's place when RevIQ has nothing for it: GPT reports the slot empty, or nothing has rendered by
- * REV_FILL_MS, or (with `maxWidth`) what it sent is wider than the space. The RevIQ div goes away then,
- * so a late fill can't show both. Hidden for premium accounts.
+ * A RevIQ slot loaded through STomp (/_/v?slot=<name>). When a `fallback`
+ * unit is given, the proxied frame itself falls back to Adsterra inside STomp
+ * if RevIQ returns empty, times out after 8 s, or sends a creative wider than
+ * `maxWidth`. Hidden for premium accounts and during an earned ad-free hour.
  */
-export const RevSlot = ({ name, className = "", fallback, maxWidth }: { name: string; className?: string; fallback?: Unit; maxWidth?: number }) => {
+export const RevSlot = ({
+	name,
+	className = "",
+	fallback,
+	maxWidth,
+	onFilled,
+}: {
+	name: string;
+	className?: string;
+	fallback?: Unit;
+	maxWidth?: number;
+	onFilled?: () => void;
+}) => {
 	const show = useShowAds();
-	const ref = useRef<HTMLDivElement>(null);
-	const [failed, setFailed] = useState(false);
+	const controller = useAdStompStore(state => state.controller);
+	const frameId = useAdStompStore(state => state.frameId);
+	const iframeRef = useRef<HTMLIFrameElement>(null);
+	const stFrameRef = useRef<StompFrame | null>(null);
+	const rawId = useId();
+	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
 
 	useEffect(() => {
-		const el = ref.current;
-		if (!el || !show || !fallback || failed) return;
-		const frames = () => [...el.querySelectorAll("iframe")].filter(frame => frame.offsetWidth > 0 && frame.offsetHeight > 0);
-		const tooWide = () => !!maxWidth && frames().some(frame => frame.offsetWidth > maxWidth);
-		const gt = window.googletag;
-		// The GPT slot behind this div, so a replaced one is destroyed instead of refreshing unseen.
-		let gptSlot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] | null = null;
-		const fail = () => {
-			gt?.cmd.push(() => {
-				const slots = gptSlot
-					? [gptSlot]
-					: gt
-							.pubads()
-							.getSlots()
-							.filter(slot => {
-								const target = document.getElementById(slot.getSlotElementId());
-								return !!target && (target === el || el.contains(target));
-							});
-				if (slots.length) gt.destroySlots(slots);
-			});
-			setFailed(true);
+		if (show) scheduleAdStompBoot();
+	}, [show]);
+
+	useEffect(() => {
+		if (!show || !controller) return;
+		const iframe = iframeRef.current;
+		if (!iframe) return;
+		if (stFrameRef.current?.element !== iframe) {
+			stFrameRef.current = controller.createFrame(iframe);
+		}
+		const target = buildAdFrameUrl({ slot: name, fallback, maxWidth, tag });
+		void stFrameRef.current.go(target).catch(() => undefined);
+	}, [show, controller, name, fallback, maxWidth, tag]);
+
+	useEffect(() => {
+		if (!onFilled || !frameId) return;
+		const onMessage = (event: MessageEvent) => {
+			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
+			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
+			if (data.state === "playing") onFilled();
 		};
-		const onRender = (e: { slot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] & { getSlotElementId: () => string }; isEmpty?: boolean; size?: number[] | string | null }) => {
-			const target = document.getElementById(e.slot.getSlotElementId());
-			if (!target || (target !== el && !el.contains(target))) return;
-			gptSlot = e.slot;
-			const width = Array.isArray(e.size) ? e.size[0] : 0;
-			if (e.isEmpty || (maxWidth && width > maxWidth)) fail();
-		};
-		gt?.cmd.push(() => gt.pubads().addEventListener("slotRenderEnded", onRender));
-		const timer = window.setTimeout(() => {
-			if (!frames().length || tooWide()) fail();
-		}, REV_FILL_MS);
-		// An ad too wide for the space, as soon as it lands.
-		const watch = new MutationObserver(() => {
-			if (tooWide()) fail();
-		});
-		watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "style"] });
-		return () => {
-			window.clearTimeout(timer);
-			watch.disconnect();
-			gt?.cmd.push(() => gt.pubads().removeEventListener("slotRenderEnded", onRender));
-		};
-	}, [show, fallback, failed, maxWidth]);
+		window.addEventListener("message", onMessage);
+		return () => window.removeEventListener("message", onMessage);
+	}, [onFilled, frameId, tag]);
 
 	if (!show) return null;
-	// Keyed apart from the RevIQ div so React drops that one whole, with what RevIQ put inside it.
-	if (failed && fallback)
-		return (
-			<div key="fallback" className={`flex justify-center ${className}`}>
-				<AdBanner unit={fallback} refreshMinutes={[5, 10]} className="rounded-lg" />
-			</div>
-		);
-	return <div key="rev" ref={ref} data-ad={name} className={className} />;
+	const dims = slotDimensions(name, fallback, maxWidth);
+	return (
+		<div className={`flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
+			<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+		</div>
+	);
 };
 
 /**
  * One box ad at the bottom of the tab list, shown only while the tabs leave room for it: as tabs fill the
- * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width. RevIQ's mobile
- * unit (300×250) first, the Adsterra box when RevIQ has nothing for it; RevIQ's tag adds and removes its slot
- * as the box comes and goes.
+ * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width.
  */
-/** Kept small: at most 240×200 of the 300×250 unit. */
 const MAX_TABS_AD_SCALE = 0.8;
 
 export const TabsAd = ({ enabled }: { enabled: boolean }) => {

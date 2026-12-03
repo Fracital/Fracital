@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { GiftIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { EMPTY_SLOT_SECONDS, endAdBreak, useMusicAds, watchForAdFree } from "../libs/music-ads";
 import { useAdFree, useRewardedAd } from "../libs/rewarded-ad";
+import { RevSlot } from "./AdBanner";
 import { HolyText } from "./common/HolyText";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
 
@@ -14,18 +15,23 @@ export function MusicAdBreak() {
 	const rewardAds = useAdFree(state => state.ads);
 	const ready = useRewardedAd(state => state.ready);
 	const showing = useRewardedAd(state => state.showing);
-	const slotRef = useRef<HTMLDivElement>(null);
+	const filledRef = useRef(false);
 	const [now, setNow] = useState(Date.now);
 	const [earned, setEarned] = useState(false);
 
+	const onSlotFilled = useCallback(() => {
+		filledRef.current = true;
+	}, []);
+
 	useEffect(() => {
 		if (!breakUntil) return;
+		filledRef.current = false;
 		const tick = window.setInterval(() => setNow(Date.now()), 250);
 		// Nothing filled the slot: there's no ad to wait for.
 		const empty = window.setTimeout(() => {
 			// A rewarded ad on screen hides the card (and its slot); watchForAdFree ends the break when it closes.
 			if (useRewardedAd.getState().showing) return;
-			if (!slotRef.current?.querySelector("iframe, video, img")) endAdBreak();
+			if (!filledRef.current) endAdBreak();
 		}, EMPTY_SLOT_SECONDS * 1000);
 		return () => {
 			window.clearInterval(tick);
@@ -52,8 +58,8 @@ export function MusicAdBreak() {
 				<HolyRich className="text-xs font-medium text-(--text-secondary)">
 					Ad break. Your music resumes in <HolyDynamic>{left}</HolyDynamic>s.
 				</HolyRich>
-				<div ref={slotRef} className="w-full overflow-hidden rounded-lg">
-					<div data-ad="video" />
+				<div className="w-full overflow-hidden rounded-lg flex justify-center">
+					<RevSlot name="video" maxWidth={336} onFilled={onSlotFilled} />
 				</div>
 				{ready && (
 					<button className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg text-sm font-semibold bg-[#ffffff14] hover:bg-[#ffffff24] duration-150" onClick={() => void watchForAdFree()}>

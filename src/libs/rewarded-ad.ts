@@ -64,7 +64,7 @@ if (typeof window !== "undefined") {
 
 let unit: Promise<string | null> | null = null;
 const rewardedUnit = () => {
-	unit ??= cryptoFetch("/api/ads/config")
+	unit ??= cryptoFetch("/api/v/cfg")
 		.then(res => (res.ok ? res.json() : null))
 		.then((data: { rewarded?: unknown } | null) => (typeof data?.rewarded === "string" && data.rewarded ? data.rewarded : null))
 		.catch(() => {
@@ -208,6 +208,18 @@ export function useAdFreeNow(): boolean {
 	return until > Date.now();
 }
 
+/** Grants an hour without ads (called after a rewarded ad completes). */
+export function grantAdFreeHour(): void {
+	const until = Date.now() + REWARD_MINUTES * 60_000;
+	try {
+		localStorage.setItem(AD_FREE_KEY, String(until));
+	} catch {
+		// Storage blocked: the hour lasts this visit.
+	}
+	rewardSeconds = 0;
+	useAdFree.setState({ until, ads: 0 });
+}
+
 /** Shows a rewarded ad toward an hour without ads: one long ad or two short ones earn it. Resolves true once earned. */
 export async function watchRewardedAd(): Promise<boolean> {
 	const seconds = await showRewardedAd();
@@ -218,13 +230,6 @@ export async function watchRewardedAd(): Promise<boolean> {
 		useAdFree.setState({ ads });
 		return false;
 	}
-	const until = Date.now() + REWARD_MINUTES * 60_000;
-	try {
-		localStorage.setItem(AD_FREE_KEY, String(until));
-	} catch {
-		// Storage blocked: the hour lasts this visit.
-	}
-	rewardSeconds = 0;
-	useAdFree.setState({ until, ads: 0 });
+	grantAdFreeHour();
 	return true;
 }
