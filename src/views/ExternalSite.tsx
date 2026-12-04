@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useRef } from "react";
 import { applyPageStyles, runPageScripts } from "../extensions/runtime";
 import { ExtensionsPlugin } from "../extensions/scramjet";
 import { HistoryUrlPlugin } from "../libs/historyUrlPlugin";
+import { attachAdSwap } from "../libs/adSwap";
 import { decodeUvUrl, encodeUvUrl, UV_PREFIX } from "../libs/uvEngine";
 import { useTabAudioStore, useTabLoadingStore, useTabsStore } from "../store";
 
@@ -345,6 +346,11 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 			sync("push");
 			watchHistory();
 			styleUvPages();
+			if (loadedHref && loadedHref !== "about:blank" && loadedHref !== "about:srcdoc") {
+				const frame = engineFrameRef.current;
+				const realUrl = frame ? frame.unrewrite(loadedHref) : loadedHref;
+				attachAdSwap(iframe.contentWindow, realUrl);
+			}
 		};
 
 		// Titles change after a single-page navigation, and some URL changes (location.hash) make no history call.

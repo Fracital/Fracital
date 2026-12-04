@@ -273,7 +273,9 @@ var SLOT=${JSON.stringify(slot || (hasSlots ? slots[0] : ""))};
 var MAX_W=${maxWidth};
 var CORNER=${JSON.stringify(cornerMode)};
 var emit=function(state,extra){
-try{if(typeof window.__frAdBridge==="function")window.__frAdBridge(Object.assign({state:state,tag:TAG},extra||{}));}catch(e){}
+var payload=Object.assign({__frAd:true,state:state,tag:TAG},extra||{});
+try{if(typeof window.__frAdBridge==="function"){window.__frAdBridge(payload);return;}}catch(e){}
+try{if(window.parent&&window.parent!==window)window.parent.postMessage(payload,window.location.origin);}catch(e){}
 };
 var add=EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener=function(type,fn,opts){

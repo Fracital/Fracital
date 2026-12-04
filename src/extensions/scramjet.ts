@@ -1,4 +1,5 @@
 import { type Frame, ManagedPlugin } from "@mercuryworkshop/scramjet-controller";
+import { attachAdSwap } from "../libs/adSwap";
 import { applyPageStyles, requestVerdict, runPageScripts, verdictResponse } from "./runtime";
 
 /**
@@ -28,11 +29,13 @@ export class ExtensionsPlugin extends ManagedPlugin {
 			// The extensions' scripts run first, before any of the page's own. At its very start a page may not have an
 			// <html> yet: then both go in as soon as it does.
 			runPageScripts(doc, pageUrl);
+			attachAdSwap(context.window, pageUrl);
 			if (!applyPageStyles(doc, pageUrl))
 				doc.addEventListener(
 					"readystatechange",
 					() => {
 						runPageScripts(doc, pageUrl);
+			attachAdSwap(context.window, pageUrl);
 						applyPageStyles(doc, pageUrl);
 					},
 					{ once: true },

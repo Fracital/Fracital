@@ -1,0 +1,360 @@
+import { isKnownPremium } from "../components/AdBanner";
+import { adblock } from "../extensions/adblock";
+import { extensionSettings } from "../extensions/state";
+import { useSettingsStore } from "../store";
+import { AD_SLOT_SELECTOR, classifySlotSize, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
+import { buildAdFrameUrl, useAdStompStore } from "./stompAds";
+import type { StompFrame } from "./stompEngine";
+
+/**
+ * Automatic, stealth ad-slot replacement for proxied pages (Scramjet, STomp, UV).
+ *
+ * How it stays invisible to the proxied page:
+ * - Never deletes, hides, or mutates the site's ad slot containers, so anti-adblock
+ *   and viewability scripts still see intact DOM nodes with real dimensions.
+ * - Mounts a single neutral overlay host with a *closed* ShadowRoot on <html> so the
+ *   page cannot query or inspect our RevIQ iframes (`document.querySelectorAll("iframe")`
+ *   never sees them).
+ * - Syncs each overlay to the target slot's exact document coordinates (zero scroll lag),
+ *   staying `opacity: 0` until our RevIQ creative actually renders (`playing`).
+ * - Works in both direct mode (first-party `/_/v`) and adblocked STomp `0xE5` mode.
+ */
+
+const MAX_SWAPS_PER_PAGE = 6;
+const SCAN_DEBOUNCE_MS = 350;
+
+/** Semantic content containers we never mistake for an ad slot. */
+const SKIP_TAGS = new Set(["HTML", "BODY", "HEAD", "HEADER", "NAV", "MAIN", "ARTICLE", "FORM", "TABLE", "UL", "OL", "SCRIPT", "STYLE", "NOSCRIPT"]);
+
+const attachedWindows = new WeakSet<Window>();
+
+function isAdblockActiveForPage(pageUrl: string): boolean {
+	try {
+		const settings = extensionSettings(adblock);
+		if (!settings.enabled) return false;
+		if (settings.allow.length) {
+			const host = new URL(pageUrl).hostname.toLowerCase();
+			if (settings.allow.some(site => host === site || host.endsWith(`.${site}`))) return false;
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function isAdFreeNow(pageUrl: string): boolean {
+	if (isKnownPremium()) return true;
+	if (isAdblockActiveForPage(pageUrl)) return true;
+	try {
+		const raw = localStorage.getItem("fr:adfree-until");
+		if (raw && Number(raw) > Date.now()) return true;
+	} catch {
+		// ignore storage errors
+	}
+	return false;
+}
+
+function isFixedOrSticky(win: Window, el: HTMLElement): boolean {
+	let cur: HTMLElement | null = el;
+	let depth = 0;
+	while (cur && depth++ < 8) {
+		try {
+			const pos = win.getComputedStyle(cur).position;
+			if (pos === "fixed" || pos === "sticky") return true;
+		} catch {
+			break;
+		}
+		cur = cur.parentElement;
+	}
+	return false;
+}
+
+function muteOriginalMedia(root: Element): void {
+	try {
+		const media = root.querySelectorAll<HTMLMediaElement>("video, audio");
+		for (const m of media) {
+			m.muted = true;
+			m.volume = 0;
+			m.pause();
+		}
+	} catch {
+		// ignore cross-origin or detached errors
+	}
+}
+
+interface SwappedSlot {
+	target: HTMLElement;
+	wrapper: HTMLDivElement;
+	iframe: HTMLIFrameElement;
+	stFrame: StompFrame | null;
+	tag: string;
+	filled: boolean;
+}
+
+/**
+ * Attaches the stealth ad-slot replacer to a proxied top-level tab window.
+ * Idempotent per `Window` instance. Returns a cleanup function.
+ */
+export function attachAdSwap(win: Window | null | undefined, pageUrl: string): () => void {
+	if (!win || typeof window === "undefined") return () => undefined;
+	if (attachedWindows.has(win)) return () => undefined;
+	if (isAdFreeNow(pageUrl)) return () => undefined;
+
+	// Only attach to top-level proxied tab documents (not nested sub-iframes or our own app).
+	try {
+		if (win === window || win.parent !== window) return () => undefined;
+	} catch {
+		return () => undefined;
+	}
+	if (!pageUrl || !/^https?:\/\//i.test(pageUrl)) return () => undefined;
+	try {
+		const host = new URL(pageUrl).hostname.toLowerCase();
+		const selfHost = window.location.hostname.toLowerCase();
+		if (host === selfHost || host === "fracit.al" || host.endsWith(".fracit.al")) return () => undefined;
+	} catch {
+		return () => undefined;
+	}
+
+	attachedWindows.add(win);
+
+	let destroyed = false;
+	let hostEl: HTMLDivElement | null = null;
+	let shadow: ShadowRoot | null = null;
+	const swaps = new Map<HTMLElement, SwappedSlot>();
+	const counts: Record<RevSlotKind, number> = { leaderboard: 0, skyscraper: 0, box: 0 };
+	let scanTimer = 0;
+	let rafSync = 0;
+
+	const ensureOverlay = (doc: Document): ShadowRoot | null => {
+		if (shadow && hostEl?.isConnected) return shadow;
+		const root = doc.documentElement;
+		if (!root) return null;
+		hostEl = doc.createElement("div");
+		// Neutral, zero-size anchor at (0,0) with a closed ShadowRoot so the page cannot inspect its children.
+		hostEl.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147483646;contain:layout style;";
+		shadow = hostEl.attachShadow({ mode: "closed" });
+		root.appendChild(hostEl);
+		return shadow;
+	};
+
+	const syncPositions = () => {
+		rafSync = 0;
+		if (destroyed) return;
+		const sx = win.scrollX || 0;
+		const sy = win.scrollY || 0;
+		for (const [target, entry] of swaps) {
+			if (!target.isConnected) {
+				entry.wrapper.remove();
+				swaps.delete(target);
+				continue;
+			}
+			const rect = target.getBoundingClientRect();
+			if (rect.width < 100 || rect.height < 40) {
+				entry.wrapper.style.display = "none";
+				continue;
+			}
+			const fixed = isFixedOrSticky(win, target);
+			entry.wrapper.style.display = "block";
+			entry.wrapper.style.position = fixed ? "fixed" : "absolute";
+			entry.wrapper.style.left = `${Math.round(fixed ? rect.left : rect.left + sx)}px`;
+			entry.wrapper.style.top = `${Math.round(fixed ? rect.top : rect.top + sy)}px`;
+			entry.wrapper.style.width = `${Math.round(rect.width)}px`;
+			entry.wrapper.style.height = `${Math.round(rect.height)}px`;
+		}
+	};
+
+	const scheduleSync = () => {
+		if (destroyed || rafSync) return;
+		rafSync = win.requestAnimationFrame(syncPositions);
+	};
+
+	const isAlreadyCovered = (el: HTMLElement): boolean => {
+		for (const existing of swaps.keys()) {
+			if (existing === el || existing.contains(el) || el.contains(existing)) return true;
+		}
+		return false;
+	};
+
+	const mountSwap = (doc: Document, target: HTMLElement, kind: RevSlotKind, rect: DOMRect) => {
+		if (swaps.size >= MAX_SWAPS_PER_PAGE || isAlreadyCovered(target)) return;
+		const sh = ensureOverlay(doc);
+		if (!sh) return;
+
+		const revSlot = pickRevSlotName(kind, counts[kind]++);
+		const tag = `sw-${Math.random().toString(36).slice(2, 10)}`;
+		const wrapper = doc.createElement("div");
+		wrapper.style.cssText = "position:absolute;overflow:hidden;opacity:0;pointer-events:none;transition:opacity 180ms ease;background:#141418;";
+
+		const iframe = doc.createElement("iframe");
+		iframe.style.cssText = "width:100%;height:100%;border:0;display:block;color-scheme:dark;background:transparent;";
+		iframe.setAttribute("scrolling", "no");
+		wrapper.appendChild(iframe);
+		sh.appendChild(wrapper);
+
+		const state = useAdStompStore.getState();
+		let stFrame: StompFrame | null = null;
+		const mw = Math.round(rect.width);
+		if (state.mode === "stomp" && state.controller) {
+			stFrame = state.controller.createFrame(iframe);
+			const url = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
+			void stFrame.go(url).catch(() => undefined);
+		} else {
+			const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
+			iframe.src = `${window.location.origin}/_/v?${params.toString()}`;
+		}
+
+		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false });
+		scheduleSync();
+	};
+
+	const scan = () => {
+		scanTimer = 0;
+		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || isAdFreeNow(pageUrl)) return;
+		let doc: Document;
+		try {
+			doc = win.document;
+			if (!doc?.body) return;
+		} catch {
+			return;
+		}
+
+		// Pass 1: high-confidence ad framework slots.
+		const candidates: HTMLElement[] = [];
+		try {
+			for (const el of doc.querySelectorAll<HTMLElement>(AD_SLOT_SELECTOR)) {
+				candidates.push(el);
+			}
+		} catch {
+			// ignore selector errors
+		}
+
+		// Pass 2: iframes pointing at known ad networks.
+		for (const frame of doc.querySelectorAll<HTMLIFrameElement>("iframe[src]")) {
+			const src = frame.getAttribute("src") || "";
+			if (isAdIframeSrc(src)) {
+				const parent = frame.parentElement;
+				candidates.push(parent && !SKIP_TAGS.has(parent.tagName) ? parent : frame);
+			}
+		}
+
+		// Pass 3: exact IAB-sized elements carrying an ad token in id/class.
+		if (candidates.length < MAX_SWAPS_PER_PAGE) {
+			for (const el of doc.querySelectorAll<HTMLElement>("div[id], div[class], aside[id], aside[class], section[id], section[class]")) {
+				if (SKIP_TAGS.has(el.tagName)) continue;
+				const id = el.id || "";
+				const cls = typeof el.className === "string" ? el.className : "";
+				if (!hasAdToken(id, cls)) continue;
+				const r = el.getBoundingClientRect();
+				if (matchesIabSize(r.width, r.height)) candidates.push(el);
+			}
+		}
+
+		for (const el of candidates) {
+			if (swaps.size >= MAX_SWAPS_PER_PAGE) break;
+			if (!el.isConnected || SKIP_TAGS.has(el.tagName) || isAlreadyCovered(el)) continue;
+			const rect = el.getBoundingClientRect();
+			const kind = classifySlotSize(rect.width, rect.height);
+			if (!kind) continue;
+			try {
+				const cs = win.getComputedStyle(el);
+				if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+			} catch {
+				continue;
+			}
+			mountSwap(doc, el, kind, rect);
+		}
+		if (swaps.size) scheduleSync();
+	};
+
+	const scheduleScan = () => {
+		if (destroyed || scanTimer || swaps.size >= MAX_SWAPS_PER_PAGE) return;
+		scanTimer = window.setTimeout(scan, SCAN_DEBOUNCE_MS);
+	};
+
+	// Listen for our RevIQ frames announcing "playing" (both direct postMessage and STomp __frAdBridge).
+	const onMessage = (event: MessageEvent) => {
+		const data = event.data as { __frAd?: boolean; tag?: string; state?: string } | null;
+		if (!data || data.__frAd !== true || !data.tag) return;
+		for (const entry of swaps.values()) {
+			if (entry.tag !== data.tag) continue;
+			if (data.state === "playing") {
+				entry.filled = true;
+				entry.wrapper.style.opacity = "1";
+				entry.wrapper.style.pointerEvents = "auto";
+				muteOriginalMedia(entry.target);
+			} else if (data.state === "empty" || data.state === "error") {
+				entry.wrapper.style.opacity = "0";
+				entry.wrapper.style.pointerEvents = "none";
+			}
+			break;
+		}
+	};
+
+	window.addEventListener("message", onMessage);
+	try {
+		win.addEventListener("message", onMessage);
+		win.addEventListener("scroll", scheduleSync, { passive: true });
+		win.addEventListener("resize", scheduleSync, { passive: true });
+	} catch {
+		// ignore
+	}
+
+	let mo: MutationObserver | null = null;
+	const startObserving = () => {
+		if (destroyed) return;
+		try {
+			const doc = win.document;
+			if (!doc?.body) return;
+			scan();
+			mo = new MutationObserver(scheduleScan);
+			mo.observe(doc.body, { childList: true, subtree: true });
+		} catch {
+			// ignore
+		}
+	};
+
+	try {
+		if (win.document.readyState === "loading") {
+			win.addEventListener("DOMContentLoaded", startObserving, { once: true });
+		} else {
+			startObserving();
+		}
+		// One delayed rescan for lazy-loaded ad slots that inject after load.
+		win.addEventListener("load", () => window.setTimeout(scan, 1200), { once: true });
+	} catch {
+		// ignore
+	}
+
+	let unsubSettings: (() => void) | null = null;
+	const cleanup = () => {
+		if (destroyed) return;
+		destroyed = true;
+		unsubSettings?.();
+		unsubSettings = null;
+		window.clearTimeout(scanTimer);
+		try {
+			if (rafSync) win.cancelAnimationFrame(rafSync);
+			mo?.disconnect();
+			win.removeEventListener("message", onMessage);
+			win.removeEventListener("scroll", scheduleSync);
+			win.removeEventListener("resize", scheduleSync);
+		} catch {
+			// ignore
+		}
+		window.removeEventListener("message", onMessage);
+		hostEl?.remove();
+		swaps.clear();
+	};
+
+	// If the user switches on Fracital's Ad Blocker extension while this tab is open, tear down overlays immediately.
+	unsubSettings = useSettingsStore.subscribe(() => {
+		if (isAdFreeNow(pageUrl)) cleanup();
+	});
+
+	try {
+		win.addEventListener("pagehide", cleanup, { once: true });
+	} catch {
+		// ignore
+	}
+	return cleanup;
+}
