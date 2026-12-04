@@ -35,7 +35,7 @@ export class ExtensionsPlugin extends ManagedPlugin {
 					"readystatechange",
 					() => {
 						runPageScripts(doc, pageUrl);
-			attachAdSwap(context.window, pageUrl);
+						attachAdSwap(context.window, pageUrl);
 						applyPageStyles(doc, pageUrl);
 					},
 					{ once: true },
