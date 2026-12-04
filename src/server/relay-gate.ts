@@ -40,7 +40,10 @@ export function injectClientConfig(html: string): string {
 	// `talk`: the community chat's path (chat-relay.ts), present only when the chat is on.
 	const talk = chatPath();
 	const tag = `<script>window.__FRX_CFG__=${JSON.stringify({ relay: acceptedRelayPath(), ...(talk ? { talk } : {}) })};</script>`;
-	if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, `${tag}</head>`);
+	if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, () => `${tag}</head>`);
+	// HTML5 minification (estrogen) omits optional </head>, so place it before the first <script> (after <!doctype> and <meta charset>).
+	if (/<script\b/i.test(html)) return html.replace(/<script\b/i, match => `${tag}${match}`);
+	if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, match => `${match}${tag}`);
 	return tag + html;
 }
 
