@@ -48,19 +48,24 @@ this.__frAdBridge = function (detail) {
 interface AdConfig {
 	rewarded: string | null;
 	ip: string | null;
+	adHost: string | null;
 }
 
 let adConfigPromise: Promise<AdConfig> | null = null;
 export function fetchAdConfig(): Promise<AdConfig> {
 	adConfigPromise ??= cryptoFetch("/api/v/cfg")
-		.then(res => (res.ok ? res.json() : null))
-		.then((data: { rewarded?: unknown; ip?: unknown } | null) => ({
+		.then(res => {
+			if (!res.ok) throw new Error(`ad config ${res.status}`);
+			return res.json();
+		})
+		.then((data: { rewarded?: unknown; ip?: unknown; adHost?: unknown } | null) => ({
 			rewarded: typeof data?.rewarded === "string" && data.rewarded ? data.rewarded : null,
 			ip: typeof data?.ip === "string" && data.ip ? data.ip : null,
+			adHost: typeof data?.adHost === "string" && data.adHost ? data.adHost : null,
 		}))
 		.catch(() => {
 			adConfigPromise = null;
-			return { rewarded: null, ip: null };
+			return { rewarded: null, ip: null, adHost: null };
 		});
 	return adConfigPromise;
 }
@@ -87,7 +92,7 @@ export interface AdFrameUrlOptions {
 
 /** Target URL the STomp ad frame navigates to. */
 export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
-	const host = resolveAdHost();
+	const host = useAdStompStore.getState().adHost || resolveAdHost();
 	const opts: AdFrameUrlOptions = typeof options === "string" ? { slot: options } : (options ?? {});
 	const params = new URLSearchParams();
 	if (opts.slot) params.set("slot", opts.slot);
@@ -117,6 +122,7 @@ interface AdStompState {
 	controller: StompController | null;
 	frameId: string | null;
 	clientIp: string | null;
+	adHost: string | null;
 	error: string | null;
 }
 
@@ -126,6 +132,7 @@ export const useAdStompStore = create<AdStompState>()(() => ({
 	controller: null,
 	frameId: null,
 	clientIp: null,
+	adHost: null,
 	error: null,
 }));
 
@@ -233,7 +240,7 @@ export function bootAdStomp(): Promise<StompController> {
 			});
 
 			await controller.wait();
-			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip });
+			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost });
 			return controller;
 		} catch (error) {
 			adBootPromise = undefined;

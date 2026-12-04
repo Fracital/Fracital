@@ -687,7 +687,6 @@ else setTimeout(() => location.replace("/"), 1500);
 		c.set("pool", ctx.pool);
 		await next();
 	};
-	app.use("/api/me", requireUser);
 	app.use("/api/me/*", requireUser);
 	registerArtistRoutes(app, { init, requireUser });
 	registerPlaylistRoutes(app);
@@ -799,7 +798,15 @@ else setTimeout(() => location.replace("/"), 1500);
 	};
 
 	app.get("/api/me", async c => {
-		const user = c.get("user") as Env["Variables"]["user"] & { emailVerified?: boolean };
+		const ctx = await init();
+		if (!ctx) return accountsDown(c);
+		const session = await ctx.auth.api.getSession({ headers: c.req.raw.headers });
+		if (!session) return c.json({ user: null });
+		if (await isBanned(ctx.pool, session.user.id)) return c.json({ error: "This account has been banned" }, 403);
+		c.set("user", session.user);
+		c.set("auth", ctx.auth);
+		c.set("pool", ctx.pool);
+		const user = session.user as Env["Variables"]["user"] & { emailVerified?: boolean };
 		const [{ link, discord, hasPassword, providers }, passkeys, lb] = await Promise.all([lastfmLink(c), countPasskeys(c), lbLink(c)]);
 		const [lastfm, listenbrainz, discordPresence] = await Promise.all([link ? lastfmProfile(user.id, link.username, link.sessionKey) : null, lb ? lbProfile(user.id, lb) : null, presenceStatus(c, discord)]);
 		const [{ isAdmin, username, premium, premiumUntil, hadPremium }, billing] = await Promise.all([userMeta(c.get("pool"), user), billingSummary(c.get("pool"), user.id)]);

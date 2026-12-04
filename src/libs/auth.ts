@@ -128,13 +128,15 @@ let meCache: Promise<Me | null> | null = null;
 
 /** The signed-in account (cached until `refreshMe`); null when signed out or accounts are disabled. */
 export function getMe(): Promise<Me | null> {
-	const pending = (meCache ??= meFetch<Me>("/api/me").catch((err: { status?: number; data?: { code?: string } }) => {
-		// Only a definite "signed out" (as refreshMe reads it) is kept. A network error or a restarting server
-		// (each deploy) answers null for now, and the next call asks again instead of staying signed out.
-		const signedOut = err.status === 401 || (err.status === 503 && err.data?.code !== "accounts_unavailable");
-		if (!signedOut && meCache === pending) meCache = null;
-		return null;
-	}));
+	const pending = (meCache ??= meFetch<Me | { user: null }>("/api/me")
+		.then(data => (data && data.user ? (data as Me) : null))
+		.catch((err: { status?: number; data?: { code?: string } }) => {
+			// Only a definite "signed out" (as refreshMe reads it) is kept. A network error or a restarting server
+			// (each deploy) answers null for now, and the next call asks again instead of staying signed out.
+			const signedOut = err.status === 401 || (err.status === 503 && err.data?.code !== "accounts_unavailable");
+			if (!signedOut && meCache === pending) meCache = null;
+			return null;
+		}));
 	// If the account changed while this was in flight (sign out/in), resolve to the newer answer
 	// so a slow, stale lookup can't overwrite fresh state.
 	return pending.then(me => (meCache && meCache !== pending ? getMe() : me));
@@ -142,15 +144,21 @@ export function getMe(): Promise<Me | null> {
 
 /**
  * Re-reads the account, updates the cached profile used by the shell, and notifies listeners.
- * Only a definite "signed out" (401, or 503 when accounts are off) clears the local login. A flaky
- * network or a database that is briefly down (503 `accounts_unavailable`) keeps it.
+ * Only a definite "signed out" (`{ user: null }`, 401, or 503 when accounts are off) clears the local login.
+ * A flaky network or a database that is briefly down (503 `accounts_unavailable`) keeps it.
  */
 export async function refreshMe(): Promise<Me | null> {
 	let me: Me | null = null;
 	try {
-		me = await meFetch<Me>("/api/me");
-		meCache = Promise.resolve(me);
-		await saveLogin({ id: me.user.id, display: me.user.name, handle: me.username || me.lastfm?.username || me.listenbrainz?.username || me.user.email || me.user.name, avatar: me.user.image || me.lastfm?.image || null });
+		const data = await meFetch<Me | { user: null }>("/api/me");
+		if (data && data.user) {
+			me = data as Me;
+			meCache = Promise.resolve(me);
+			await saveLogin({ id: me.user.id, display: me.user.name, handle: me.username || me.lastfm?.username || me.listenbrainz?.username || me.user.email || me.user.name, avatar: me.user.image || me.lastfm?.image || null });
+		} else {
+			meCache = Promise.resolve(null);
+			await clearLogin();
+		}
 	} catch (err) {
 		meCache = null;
 		const { status, data } = err as { status?: number; data?: { code?: string } };

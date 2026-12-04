@@ -56,7 +56,4 @@ export const AD_TRANSPARENT_DOMAINS: string[] = [
 	"*.gssprt.jp",
 	"*.iionads.com",
 	"*.apester.com",
-	// Adsterra fallback
-	"highrevenueformat.com",
-	"*.highrevenueformat.com",
 ];
