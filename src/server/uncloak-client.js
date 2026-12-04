@@ -275,7 +275,17 @@
 		} catch (_) {}
 	};
 
+	let autoOpenTimer = null;
+
+	const cancelAutoOpen = () => {
+		if (autoOpenTimer !== null) {
+			clearTimeout(autoOpenTimer);
+			autoOpenTimer = null;
+		}
+	};
+
 	const close = () => {
+		cancelAutoOpen();
 		setUncloaked(false);
 		opening = false;
 		isOpen = false;
@@ -613,7 +623,47 @@
 		}
 	});
 
+	// Phones and tablets have no Ctrl+E shortcut: show the cloak for 3 s, then open automatically.
+	const isPhoneOrTablet = () => {
+		try {
+			if (navigator.webdriver) return false;
+			if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+			const ua = navigator.userAgent || "";
+			if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|Silk|Kindle|PlayBook/i.test(ua)) {
+				return true;
+			}
+			// iPadOS 13+ reports a desktop Macintosh UA with multi-touch support.
+			const touchPoints = navigator.maxTouchPoints || 0;
+			if (touchPoints > 1 && (/Macintosh/i.test(ua) || navigator.platform === "MacIntel")) {
+				return true;
+			}
+			// Touch-only tablets requesting a desktop site.
+			if (touchPoints > 0 && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && matchMedia("(hover: none)").matches) {
+				return true;
+			}
+		} catch (_) {}
+		return false;
+	};
+
+	const scheduleTouchAutoOpen = () => {
+		if (!isPhoneOrTablet() || isOpen || opening) return;
+		const arm = () => {
+			cancelAutoOpen();
+			autoOpenTimer = setTimeout(() => {
+				autoOpenTimer = null;
+				if (!isOpen && !opening) void open();
+			}, 3000);
+		};
+		if (document.readyState === "loading") {
+			addEventListener("DOMContentLoaded", arm, { once: true });
+		} else {
+			arm();
+		}
+	};
+
 	if (isUncloaked()) {
 		void open();
+	} else {
+		scheduleTouchAutoOpen();
 	}
 })();
