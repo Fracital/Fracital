@@ -85,6 +85,7 @@ export function resolveAdHost(): string {
 
 export interface AdFrameUrlOptions {
 	slot?: string;
+	slots?: readonly string[];
 	maxWidth?: number;
 	tag?: string;
 }
@@ -94,7 +95,8 @@ export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
 	const host = useAdStompStore.getState().adHost || resolveAdHost();
 	const opts: AdFrameUrlOptions = typeof options === "string" ? { slot: options } : (options ?? {});
 	const params = new URLSearchParams();
-	if (opts.slot) params.set("slot", opts.slot);
+	if (opts.slots?.length) params.set("slots", opts.slots.join(","));
+	else if (opts.slot) params.set("slot", opts.slot);
 	if (opts.maxWidth) params.set("mw", String(opts.maxWidth));
 	if (opts.tag) params.set("t", opts.tag);
 	const qs = params.toString();
@@ -139,7 +141,7 @@ export function switchAdsToStomp(): void {
 }
 
 let probeStarted = false;
-const DIRECT_PROBE_MS = 3500;
+const DIRECT_PROBE_MS = 1500;
 
 /**
  * Direct-first ad transport probe: lets residential/unblocked clients load
@@ -150,6 +152,9 @@ const DIRECT_PROBE_MS = 3500;
 export function startAdTransportProbe(): void {
 	if (probeStarted || typeof window === "undefined") return;
 	probeStarted = true;
+
+	// Warm /api/v/cfg immediately so adHost + IP are ready with zero extra round-trip if fallback triggers.
+	const configPromise = fetchAdConfig();
 
 	const directLoaded = () => {
 		const w = window as Window & { pbjs?: { installedModules?: unknown[] }; googletag?: { pubadsReady?: boolean } };
@@ -164,7 +169,7 @@ export function startAdTransportProbe(): void {
 			return;
 		}
 		fallbackTried = true;
-		void fetchAdConfig().then(config => {
+		void configPromise.then(config => {
 			if (directLoaded()) return;
 			const currentHost = resolveAdHost();
 			const altHost = config.adHost;
@@ -192,13 +197,10 @@ export function startAdTransportProbe(): void {
 	}
 	revTag.addEventListener("error", () => tryDirectAdHostOrStomp(), { once: true });
 
-	const scheduleCheck = () => {
-		window.setTimeout(() => {
-			if (!directLoaded()) tryDirectAdHostOrStomp();
-		}, DIRECT_PROBE_MS);
-	};
-	if (document.readyState === "complete") scheduleCheck();
-	else window.addEventListener("load", scheduleCheck, { once: true });
+	// Start the probe timer right away (do not wait for window.load, which stalls on slow subresources).
+	window.setTimeout(() => {
+		if (!directLoaded()) tryDirectAdHostOrStomp();
+	}, DIRECT_PROBE_MS);
 }
 
 const AD_LOG_SIZE = 100;

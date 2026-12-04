@@ -59,6 +59,7 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 	const directRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
+	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
 	const rawId = useId();
 	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
@@ -110,8 +111,9 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		};
 	}, [show, mode, maxWidth, onFilled]);
 
-	// STomp fallback mode: keep the iframe at full slot size (transparent dark bg, never 0x0/opacity-0)
-	// so RevIQ/GPT IntersectionObserver viewability triggers bids and renders cleanly.
+	// STomp fallback mode: keep the iframe at full slot size (never 0x0) so RevIQ/GPT
+	// IntersectionObserver triggers bids, while keeping opacity-0 until a creative renders
+	// so Chromium never flashes a white box during iframe navigation.
 	useEffect(() => {
 		if (!show || mode !== "stomp" || !controller || stompDead) return;
 		const iframe = iframeRef.current;
@@ -119,6 +121,7 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
+		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: name, maxWidth, tag });
 		void stFrameRef.current.go(target).catch(() => setStompDead(true));
 	}, [show, mode, controller, name, maxWidth, tag, stompDead]);
@@ -129,8 +132,10 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
 			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
 			if (data.state === "playing") {
+				setStompFilled(true);
 				onFilled?.();
 			} else if (data.state === "empty" || data.state === "error") {
+				setStompFilled(false);
 				setStompDead(true);
 			}
 		};
@@ -144,11 +149,68 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		const dims = slotDimensions(name, maxWidth);
 		return (
 			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
-				<iframe ref={iframeRef} className="border-0 block bg-transparent" style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }} />
+				<iframe ref={iframeRef} className={`border-0 block bg-transparent transition-opacity duration-200 ${stompFilled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
 	return <div key="rev" ref={directRef} data-ad={name} className={className} />;
+};
+
+/**
+ * Batched STomp sidebar stack: loads js.rev.iq + GPT + Prebid ONCE inside a single
+ * STomp iframe for all sidebar slots (4x faster than spawning one iframe per slot),
+ * staying opacity-0 until a creative renders so there is never a white flash.
+ */
+export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots: readonly string[]; maxWidth?: number; className?: string }) => {
+	const show = useShowAds();
+	const mode = useAdStompStore(state => state.mode);
+	const controller = useAdStompStore(state => state.controller);
+	const frameId = useAdStompStore(state => state.frameId);
+	const iframeRef = useRef<HTMLIFrameElement>(null);
+	const stFrameRef = useRef<StompFrame | null>(null);
+	const [filled, setFilled] = useState(false);
+	const [dead, setDead] = useState(false);
+	const rawId = useId();
+	const tag = `st-${rawId.replace(/[^a-z0-9]/gi, "")}`;
+	const slotKey = slots.join(",");
+
+	useEffect(() => {
+		if (show) startAdTransportProbe();
+	}, [show]);
+
+	useEffect(() => {
+		if (!show || mode !== "stomp" || !controller || dead || !slotKey) return;
+		const iframe = iframeRef.current;
+		if (!iframe) return;
+		if (stFrameRef.current?.element !== iframe) {
+			stFrameRef.current = controller.createFrame(iframe);
+		}
+		setFilled(false);
+		const target = buildAdFrameUrl({ slots: slotKey.split(","), maxWidth, tag });
+		void stFrameRef.current.go(target).catch(() => setDead(true));
+	}, [show, mode, controller, slotKey, maxWidth, tag, dead]);
+
+	useEffect(() => {
+		if (!frameId || mode !== "stomp") return;
+		const onMessage = (event: MessageEvent) => {
+			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
+			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
+			if (data.state === "playing") setFilled(true);
+			else if (data.state === "empty" || data.state === "error") {
+				setFilled(false);
+				setDead(true);
+			}
+		};
+		window.addEventListener("message", onMessage);
+		return () => window.removeEventListener("message", onMessage);
+	}, [frameId, tag, mode]);
+
+	if (!show || mode !== "stomp" || dead) return null;
+	return (
+		<div className={`relative flex-1 w-full min-h-[600px] overflow-hidden ${className}`} style={{ width: maxWidth }}>
+			<iframe ref={iframeRef} className={`w-full h-full border-0 block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
+		</div>
+	);
 };
 
 /**

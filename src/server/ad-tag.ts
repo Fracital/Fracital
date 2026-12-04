@@ -216,6 +216,7 @@ export function clientRealIp(headers: Headers | Record<string, string | string[]
 export interface AdFrameOptions {
 	rewardedUnit?: string | null;
 	slot?: string | null;
+	slots?: readonly string[] | null;
 	maxWidth?: number | null;
 	frameTag?: string | null;
 }
@@ -223,19 +224,25 @@ export interface AdFrameOptions {
 /**
  * Minimal HTML page loaded inside a proxied STomp ad frame (RevIQ over 0xE5):
  * - default (corner): RevIQ rewarded + video slot, auto-shown inside this small viewport;
- * - slot (`?slot=<name>`): RevIQ `data-ad` slot; collapses cleanly on empty/timeout/error.
+ * - slot (`?slot=<name>`): single RevIQ `data-ad` slot;
+ * - slots (`?slots=a,b,c`): vertical stack of RevIQ slots sharing one js.rev.iq / GPT / Prebid instance.
  */
 export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOptions): string {
 	const hostname = adHostname(rawHostHeader) || "fracit.al";
 	const rewardedUnit = options?.rewardedUnit?.trim() || "";
 	const rawSlot = options?.slot?.trim() || "";
 	const slot = /^[a-z0-9-]+$/i.test(rawSlot) ? rawSlot : "";
+	const slots = (options?.slots ?? [])
+		.map(s => s.trim())
+		.filter(s => /^[a-z0-9-]+$/i.test(s))
+		.slice(0, 8);
+	const hasSlots = slots.length > 0;
 	const maxWidth = Number.isFinite(options?.maxWidth) && (options?.maxWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.maxWidth!)) : 0;
 	const rawTag = options?.frameTag?.trim() || "";
 	const frameTag = /^[a-z0-9_-]{1,32}$/i.test(rawTag) ? rawTag : "";
-	const cornerMode = !slot;
+	const cornerMode = !slot && !hasSlots;
 
-	const bodySlot = slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
+	const bodySlot = hasSlots ? slots.map(s => `<div data-ad="${s}"></div>`).join("") : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
 	const revScript = `<script src="https://js.rev.iq/${hostname}" defer onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
@@ -243,18 +250,20 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
 <meta name="robots" content="noindex, nofollow" />
 <title></title>
 <style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;color-scheme:dark;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif}
-#v-wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#v-wrap>div{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#v-wrap iframe,#v-wrap video{max-width:100%;max-height:100%}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:${hasSlots ? "hidden auto" : "hidden"};color-scheme:dark;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif;scrollbar-width:none}
+body::-webkit-scrollbar{display:none}
+#v-wrap{position:relative;width:100%;${hasSlots ? "min-height:100%;display:flex;flex-direction:column;align-items:center;gap:8px" : "height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden"}}
+#v-wrap>div{${hasSlots ? "width:100%;display:flex;justify-content:center;overflow:hidden" : "width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden"}}
+#v-wrap iframe,#v-wrap video{max-width:100%;${hasSlots ? "" : "max-height:100%"}}
 </style>
 <script>(function(){
 window.__reviqRewardedGate=true;
 var TAG=${JSON.stringify(frameTag)};
-var SLOT=${JSON.stringify(slot)};
+var SLOT=${JSON.stringify(slot || (hasSlots ? slots[0] : ""))};
 var MAX_W=${maxWidth};
 var CORNER=${JSON.stringify(cornerMode)};
 var emit=function(state,extra){
@@ -341,7 +350,7 @@ if(p.isInitialLoadDisabled())p.refresh([own]);
 document.addEventListener("DOMContentLoaded",function(){
 var mo=new MutationObserver(function(){
 muteMedia(document);
-var host=document.querySelector("#v-wrap>div");
+var host=document.getElementById("v-wrap");
 if(!host)return;
 var frames=host.querySelectorAll("iframe");
 if(MAX_W>0&&SLOT){

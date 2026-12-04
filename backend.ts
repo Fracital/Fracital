@@ -174,6 +174,7 @@ export function fsrv() {
 			renderAdFrameHtml(host, {
 				rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
 				slot: c.req.query("slot") || null,
+				slots: c.req.query("slots")?.split(",").filter(Boolean) || null,
 				maxWidth: Number(c.req.query("mw")) || null,
 				frameTag: c.req.query("t") || null,
 			}),

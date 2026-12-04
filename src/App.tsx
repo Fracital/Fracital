@@ -4,7 +4,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Api } from "./Api";
-import { RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
+import { RevSlot, RevSlotStack, TabsAd, useShowAds } from "./components/AdBanner";
 import { HolyText } from "./components/common/HolyText";
 import { CornerAdPlayer } from "./components/CornerAdPlayer";
 import { MusicAdBreak } from "./components/MusicAdBreak";
@@ -33,6 +33,7 @@ import { View } from "./gui/View";
 import { aboutPages, getPageFromUrl, getQueryFromUrl, openLibraryPage } from "./libs/aboutPages";
 import { startGameSaveSync } from "./libs/gameSaves";
 import { startHistoryBackup } from "./libs/historyBackup";
+import { useAdStompStore } from "./libs/stompAds";
 import { init, quickLinks } from "./libs/init";
 import { applyMotionSetting, MOTION_SETTING } from "./libs/motion";
 import { startProfileRules } from "./libs/profileRules";
@@ -1013,6 +1014,7 @@ const SIDE_EXTRA_MAX = 2;
 
 function SideAd() {
 	const show = useShowAds();
+	const adMode = useAdStompStore(state => state.mode);
 	// An hour without ads, for anyone who chooses to watch a rewarded ad (rewarded-ad.ts); shown while one is ready.
 	const rewardReady = useRewardedAd(state => state.ready);
 	// An ad of our own, when the server names a unit (the ad partner's rewarded slot loads by itself).
@@ -1059,13 +1061,19 @@ function SideAd() {
 					</button>
 				)}
 			</div>
-			<div className="flex flex-col items-center gap-2 px-2 pb-2">
-				{SIDE_SLOTS.map(slot => (
-					<RevSlot key={slot.name} name={slot.name} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
-				))}
-				{Array.from({ length: extra }, (_, i) => (
-					<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
-				))}
+			<div className="flex flex-col items-center gap-2 px-2 pb-2 flex-1">
+				{adMode === "stomp" ? (
+					<RevSlotStack slots={[...SIDE_SLOTS.map(s => s.name), ...Array.from({ length: extra }, (_, i) => `mobile-unit-side-${i + 1}`)]} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full" />
+				) : (
+					<>
+						{SIDE_SLOTS.map(slot => (
+							<RevSlot key={slot.name} name={slot.name} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
+						))}
+						{Array.from({ length: extra }, (_, i) => (
+							<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
+						))}
+					</>
+				)}
 			</div>
 		</div>
 	);
