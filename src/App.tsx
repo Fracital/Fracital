@@ -4,7 +4,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Api } from "./Api";
-import { RevSlot, RevSlotStack, TabsAd, useShowAds } from "./components/AdBanner";
+import { RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
 import { HolyText } from "./components/common/HolyText";
 import { CornerAdPlayer } from "./components/CornerAdPlayer";
 import { MusicAdBreak } from "./components/MusicAdBreak";
@@ -33,7 +33,6 @@ import { View } from "./gui/View";
 import { aboutPages, getPageFromUrl, getQueryFromUrl, openLibraryPage } from "./libs/aboutPages";
 import { startGameSaveSync } from "./libs/gameSaves";
 import { startHistoryBackup } from "./libs/historyBackup";
-import { useAdStompStore } from "./libs/stompAds";
 import { init, quickLinks } from "./libs/init";
 import { applyMotionSetting, MOTION_SETTING } from "./libs/motion";
 import { startProfileRules } from "./libs/profileRules";
@@ -1000,21 +999,15 @@ const AboutTabPage = memo(({ id, url, refreshKey, hidden, active, hasCurrent }: 
 const MAX_SIDE_AD_WIDTH = 300;
 
 /**
- * The side panel's ads, top to bottom: RevIQ's slots for this site. All of them always show (the
- * panel scrolls); a tall window adds up to SIDE_EXTRA_MAX more 300x250s, RevIQ's repeatable mobile unit.
+ * Single responsive sidebar banner: shows the 300x600 skyscraper (`left-rail-2`) when the
+ * sidebar has room for it, and automatically swaps to the 300x250 box (`left-rail-1`) on
+ * shorter viewports or when the window is resized smaller.
  */
-const SIDE_SLOTS = [
-	{ name: "left-rail-2", height: 600 },
-	{ name: "right-rail-2", height: 600 },
-	{ name: "left-rail-1", height: 250 },
-	{ name: "right-rail-1", height: 250 },
-] as const;
-const SIDE_EXTRA_HEIGHT = 250;
-const SIDE_EXTRA_MAX = 2;
+const SKYSCRAPER_MIN_HEIGHT = 600;
+type SideSlotName = "left-rail-2" | "left-rail-1";
 
 function SideAd() {
 	const show = useShowAds();
-	const adMode = useAdStompStore(state => state.mode);
 	// An hour without ads, for anyone who chooses to watch a rewarded ad (rewarded-ad.ts); shown while one is ready.
 	const rewardReady = useRewardedAd(state => state.ready);
 	// An ad of our own, when the server names a unit (the ad partner's rewarded slot loads by itself).
@@ -1023,7 +1016,7 @@ function SideAd() {
 	}, [show]);
 	const [closed, setClosed] = useState(false);
 	const panelRef = useRef<HTMLDivElement>(null);
-	const [extra, setExtra] = useState(0);
+	const [slot, setSlot] = useState<SideSlotName>(() => (typeof window !== "undefined" && window.innerHeight < 700 ? "left-rail-1" : "left-rail-2"));
 
 	useEffect(() => {
 		if (!closed) return;
@@ -1034,22 +1027,31 @@ function SideAd() {
 	useEffect(() => {
 		const el = panelRef.current;
 		if (!el) return;
-		const fit = () => {
-			const usable = el.clientHeight - 48;
-			const used = SIDE_SLOTS.reduce((sum, slot) => sum + slot.height + 8, 0);
-			setExtra(Math.min(SIDE_EXTRA_MAX, Math.max(0, Math.floor((usable - used) / (SIDE_EXTRA_HEIGHT + 8)))));
+		let debounce = 0;
+		const measure = (immediate: boolean) => {
+			const usable = el.clientHeight - 56;
+			const next: SideSlotName = usable >= SKYSCRAPER_MIN_HEIGHT ? "left-rail-2" : "left-rail-1";
+			if (immediate) {
+				setSlot(next);
+				return;
+			}
+			window.clearTimeout(debounce);
+			debounce = window.setTimeout(() => setSlot(next), 150);
 		};
-		fit();
-		const ro = new ResizeObserver(fit);
+		measure(true);
+		const ro = new ResizeObserver(() => measure(false));
 		ro.observe(el);
-		return () => ro.disconnect();
+		return () => {
+			window.clearTimeout(debounce);
+			ro.disconnect();
+		};
 	}, [show, closed]);
 
 	if (!show || closed) return null;
 	return (
-		// As wide as its ads, up to a 300px one: anything wider is clipped and never widens the panel further.
-		<div ref={panelRef} className="hidden lg:flex flex-col shrink-0 min-w-44 max-w-79 rounded-2xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) overflow-y-auto overflow-x-hidden scrollbar-none">
-			<div className="sticky top-0 z-10 m-2 p-2 pb-1.5 bg-(--secondary)">
+		// As wide as its ad, up to 300px: single responsive banner, no scrolling stack.
+		<div ref={panelRef} className="hidden lg:flex flex-col shrink-0 min-w-44 max-w-79 rounded-2xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) overflow-hidden">
+			<div className="m-2 p-2 pb-1.5 bg-(--secondary)">
 				<button className="flex items-center gap-1.5 w-full justify-center px-2 py-1 rounded-lg text-xs font-medium text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff14] duration-150" title="Close ads" onClick={() => setClosed(true)}>
 					<XMarkIcon className="size-3.5" />
 					Close
@@ -1061,19 +1063,8 @@ function SideAd() {
 					</button>
 				)}
 			</div>
-			<div className="flex flex-col items-center gap-2 px-2 pb-2 flex-1">
-				{adMode === "stomp" ? (
-					<RevSlotStack slots={[...SIDE_SLOTS.map(s => s.name), ...Array.from({ length: extra }, (_, i) => `mobile-unit-side-${i + 1}`)]} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full" />
-				) : (
-					<>
-						{SIDE_SLOTS.map(slot => (
-							<RevSlot key={slot.name} name={slot.name} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
-						))}
-						{Array.from({ length: extra }, (_, i) => (
-							<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
-						))}
-					</>
-				)}
+			<div className="flex flex-col items-center justify-center px-2 pb-2 flex-1 overflow-hidden">
+				<RevSlot key={slot} name={slot} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
 			</div>
 		</div>
 	);

@@ -108,6 +108,7 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		return () => {
 			watch.disconnect();
 			gt?.cmd.push(() => gt.pubads().removeEventListener("slotRenderEnded", onRender));
+			dropOversized();
 		};
 	}, [show, mode, maxWidth, onFilled]);
 
