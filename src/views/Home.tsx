@@ -4,7 +4,7 @@ import { ChatBubbleLeftRightIcon, MagnifyingGlassIcon } from "@heroicons/react/2
 import { createId } from "@paralleldrive/cuid2";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AD_UNITS, RevSlot } from "../components/AdBanner";
+import { RevSlot } from "../components/AdBanner";
 import { HolyLink } from "../components/common/HolyLink";
 import { HolyText } from "../components/common/HolyText";
 import { QuickLinksGrid } from "../components/LinkCard";
@@ -144,7 +144,7 @@ const Home = ({ className, active, query }: HomeProps) => {
 				) : (
 					<>
 						<QuickLinksGrid className="max-w-3xl" />
-						{active && <RevSlot name="video" className="w-full max-w-xl" fallback={AD_UNITS.box} />}
+						{active && <RevSlot name="video" className="w-full max-w-xl" />}
 					</>
 				)}
 			</div>

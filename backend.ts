@@ -174,9 +174,6 @@ export function fsrv() {
 			renderAdFrameHtml(host, {
 				rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
 				slot: c.req.query("slot") || null,
-				fallbackKey: c.req.query("fb") || null,
-				fallbackWidth: Number(c.req.query("w")) || null,
-				fallbackHeight: Number(c.req.query("h")) || null,
 				maxWidth: Number(c.req.query("mw")) || null,
 				frameTag: c.req.query("t") || null,
 			}),

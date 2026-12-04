@@ -40,7 +40,7 @@ test("clientRealIp unwraps Cloudflare, skips private/loopback/origin IPs, and re
 	assert.equal(clientRealIp({ "x-real-ip": "104.16.10.5" }), "");
 });
 
-test("renderAdFrameHtml supports corner, slot with fallback, and fallback-only modes", () => {
+test("renderAdFrameHtml supports corner and slot modes (RevIQ-only)", () => {
 	const corner = renderAdFrameHtml("www.example.org:443", { rewardedUnit: "/123/REWARD", frameTag: "corner" });
 	assert.ok(corner.includes('src="https://js.rev.iq/example.org"'));
 	assert.ok(corner.includes("window.__reviqRewardedGate=true"));
@@ -52,18 +52,11 @@ test("renderAdFrameHtml supports corner, slot with fallback, and fallback-only m
 
 	const slotted = renderAdFrameHtml("example.org", {
 		slot: "left-rail-1",
-		fallbackKey: "6c1a75f91a19fdf2a7d7e1a89f1c01f7",
-		fallbackWidth: 300,
-		fallbackHeight: 250,
 		maxWidth: 300,
 		frameTag: "s-1",
 	});
 	assert.ok(slotted.includes('data-ad="left-rail-1"'));
-	assert.ok(slotted.includes("6c1a75f91a19fdf2a7d7e1a89f1c01f7"));
-
-	const fbOnly = renderAdFrameHtml("example.org", { fallbackKey: "6c1a75f91a19fdf2a7d7e1a89f1c01f7", fallbackWidth: 300, fallbackHeight: 250 });
-	assert.ok(!fbOnly.includes("js.rev.iq/"));
-	assert.ok(fbOnly.includes("6c1a75f91a19fdf2a7d7e1a89f1c01f7"));
+	assert.ok(!slotted.includes("highrevenueformat.com"));
 });
 
 test("injectClientConfig never prepends before <!doctype html> when </head> is omitted", () => {

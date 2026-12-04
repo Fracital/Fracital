@@ -4,7 +4,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Api } from "./Api";
-import { AD_UNITS, RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
+import { RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
 import { HolyText } from "./components/common/HolyText";
 import { CornerAdPlayer } from "./components/CornerAdPlayer";
 import { MusicAdBreak } from "./components/MusicAdBreak";
@@ -999,15 +999,14 @@ const AboutTabPage = memo(({ id, url, refreshKey, hidden, active, hasCurrent }: 
 const MAX_SIDE_AD_WIDTH = 300;
 
 /**
- * The side panel's ads, top to bottom: RevIQ's slots for this site (its tag's placements) first, each standing in
- * with the Adsterra unit closest to its shape when RevIQ has nothing for it (RevSlot). All of them always show (the
- * panel scrolls); a tall window adds up to SIDE_EXTRA_MAX more 300×250s, RevIQ's repeatable mobile unit.
+ * The side panel's ads, top to bottom: RevIQ's slots for this site. All of them always show (the
+ * panel scrolls); a tall window adds up to SIDE_EXTRA_MAX more 300x250s, RevIQ's repeatable mobile unit.
  */
 const SIDE_SLOTS = [
-	{ name: "left-rail-2", height: 600, fallback: AD_UNITS.side },
-	{ name: "right-rail-2", height: 600, fallback: AD_UNITS.side },
-	{ name: "left-rail-1", height: 250, fallback: AD_UNITS.box },
-	{ name: "right-rail-1", height: 250, fallback: AD_UNITS.box },
+	{ name: "left-rail-2", height: 600 },
+	{ name: "right-rail-2", height: 600 },
+	{ name: "left-rail-1", height: 250 },
+	{ name: "right-rail-1", height: 250 },
 ] as const;
 const SIDE_EXTRA_HEIGHT = 250;
 const SIDE_EXTRA_MAX = 2;
@@ -1062,10 +1061,10 @@ function SideAd() {
 			</div>
 			<div className="flex flex-col items-center gap-2 px-2 pb-2">
 				{SIDE_SLOTS.map(slot => (
-					<RevSlot key={slot.name} name={slot.name} fallback={slot.fallback} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
+					<RevSlot key={slot.name} name={slot.name} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
 				))}
 				{Array.from({ length: extra }, (_, i) => (
-					<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} fallback={AD_UNITS.box} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
+					<RevSlot key={`extra-${i}`} name={`mobile-unit-side-${i + 1}`} maxWidth={MAX_SIDE_AD_WIDTH} className="max-w-full overflow-hidden" />
 				))}
 			</div>
 		</div>

@@ -85,7 +85,6 @@ export function resolveAdHost(): string {
 
 export interface AdFrameUrlOptions {
 	slot?: string;
-	fallback?: { key: string; width: number; height: number };
 	maxWidth?: number;
 	tag?: string;
 }
@@ -96,11 +95,6 @@ export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
 	const opts: AdFrameUrlOptions = typeof options === "string" ? { slot: options } : (options ?? {});
 	const params = new URLSearchParams();
 	if (opts.slot) params.set("slot", opts.slot);
-	if (opts.fallback) {
-		params.set("fb", opts.fallback.key);
-		params.set("w", String(opts.fallback.width));
-		params.set("h", String(opts.fallback.height));
-	}
 	if (opts.maxWidth) params.set("mw", String(opts.maxWidth));
 	if (opts.tag) params.set("t", opts.tag);
 	const qs = params.toString();
@@ -149,8 +143,9 @@ const DIRECT_PROBE_MS = 3500;
 
 /**
  * Direct-first ad transport probe: lets residential/unblocked clients load
- * RevIQ directly (no datacenter/WARP egress), and automatically switches to
- * the STomp + obfuscateDom fallback when js.rev.iq or GPT is blocked.
+ * RevIQ directly (no datacenter/WARP egress), including un-onboarded cloak
+ * domains after unlock (via /api/v/cfg adHost), and automatically switches to
+ * the STomp + obfuscateDom fallback only when direct js.rev.iq is blocked.
  */
 export function startAdTransportProbe(): void {
 	if (probeStarted || typeof window === "undefined") return;
@@ -161,16 +156,45 @@ export function startAdTransportProbe(): void {
 		return Boolean(w.pbjs?.installedModules?.length || w.googletag?.pubadsReady);
 	};
 
+	let fallbackTried = false;
+	const tryDirectAdHostOrStomp = () => {
+		if (directLoaded()) return;
+		if (fallbackTried) {
+			switchAdsToStomp();
+			return;
+		}
+		fallbackTried = true;
+		void fetchAdConfig().then(config => {
+			if (directLoaded()) return;
+			const currentHost = resolveAdHost();
+			const altHost = config.adHost;
+			// On un-onboarded cloak domains (e.g. coopsa.org where js.rev.iq/coopsa.org 404s),
+			// try loading the onboarded adHost (fracit.al) directly after unlock before falling back to STomp.
+			if (altHost && altHost !== currentHost) {
+				const s = document.createElement("script");
+				s.src = `https://js.rev.iq/${altHost}`;
+				s.defer = true;
+				s.addEventListener("error", () => switchAdsToStomp(), { once: true });
+				document.head.appendChild(s);
+				window.setTimeout(() => {
+					if (!directLoaded()) switchAdsToStomp();
+				}, DIRECT_PROBE_MS);
+				return;
+			}
+			switchAdsToStomp();
+		});
+	};
+
 	const revTag = document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]');
 	if (!revTag) {
-		switchAdsToStomp();
+		tryDirectAdHostOrStomp();
 		return;
 	}
-	revTag.addEventListener("error", () => switchAdsToStomp(), { once: true });
+	revTag.addEventListener("error", () => tryDirectAdHostOrStomp(), { once: true });
 
 	const scheduleCheck = () => {
 		window.setTimeout(() => {
-			if (!directLoaded()) switchAdsToStomp();
+			if (!directLoaded()) tryDirectAdHostOrStomp();
 		}, DIRECT_PROBE_MS);
 	};
 	if (document.readyState === "complete") scheduleCheck();

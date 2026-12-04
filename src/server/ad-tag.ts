@@ -216,38 +216,27 @@ export function clientRealIp(headers: Headers | Record<string, string | string[]
 export interface AdFrameOptions {
 	rewardedUnit?: string | null;
 	slot?: string | null;
-	fallbackKey?: string | null;
-	fallbackWidth?: number | null;
-	fallbackHeight?: number | null;
 	maxWidth?: number | null;
 	frameTag?: string | null;
 }
 
 /**
- * Minimal HTML page loaded inside a proxied STomp ad frame.
- * Supports three modes, all routed through STomp with X-Real-IP:
+ * Minimal HTML page loaded inside a proxied STomp ad frame (RevIQ over 0xE5):
  * - default (corner): RevIQ rewarded + video slot, auto-shown inside this small viewport;
- * - slot (`?slot=<name>`): RevIQ `data-ad` slot with optional in-frame Adsterra fallback (`?fb=<key>&w=<w>&h=<h>`);
- * - fallback-only (`?fb=<key>&w=<w>&h=<h>` without `slot`): Adsterra unit directly inside the STomp frame.
+ * - slot (`?slot=<name>`): RevIQ `data-ad` slot; collapses cleanly on empty/timeout/error.
  */
 export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOptions): string {
 	const hostname = adHostname(rawHostHeader) || "fracit.al";
 	const rewardedUnit = options?.rewardedUnit?.trim() || "";
 	const rawSlot = options?.slot?.trim() || "";
 	const slot = /^[a-z0-9-]+$/i.test(rawSlot) ? rawSlot : "";
-	const rawFb = options?.fallbackKey?.trim() || "";
-	const fallbackKey = /^[a-f0-9]{16,64}$/i.test(rawFb) ? rawFb : "";
-	const fallbackWidth = Number.isFinite(options?.fallbackWidth) && (options?.fallbackWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.fallbackWidth!)) : 300;
-	const fallbackHeight = Number.isFinite(options?.fallbackHeight) && (options?.fallbackHeight ?? 0) > 0 ? Math.min(1200, Math.round(options!.fallbackHeight!)) : 250;
 	const maxWidth = Number.isFinite(options?.maxWidth) && (options?.maxWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.maxWidth!)) : 0;
 	const rawTag = options?.frameTag?.trim() || "";
 	const frameTag = /^[a-z0-9_-]{1,32}$/i.test(rawTag) ? rawTag : "";
-	const fallbackOnly = Boolean(fallbackKey && !slot);
-	const cornerMode = !slot && !fallbackOnly;
+	const cornerMode = !slot;
 
-	const bodySlot = fallbackOnly ? `<div class="v-fb"></div>` : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
-
-	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
+	const bodySlot = slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
+	const revScript = `<script src="https://js.rev.iq/${hostname}" defer onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
 <html lang="en">
@@ -266,12 +255,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;color-scheme
 window.__reviqRewardedGate=true;
 var TAG=${JSON.stringify(frameTag)};
 var SLOT=${JSON.stringify(slot)};
-var FB_KEY=${JSON.stringify(fallbackKey)};
-var FB_W=${fallbackWidth};
-var FB_H=${fallbackHeight};
 var MAX_W=${maxWidth};
 var CORNER=${JSON.stringify(cornerMode)};
-var FB_ONLY=${JSON.stringify(fallbackOnly)};
 var emit=function(state,extra){
 try{if(typeof window.__frAdBridge==="function")window.__frAdBridge(Object.assign({state:state,tag:TAG},extra||{}));}catch(e){}
 };
@@ -288,41 +273,15 @@ if(!els[i].dataset.frUserAudio){els[i].muted=true;els[i].setAttribute("muted",""
 }
 }catch(e){}
 };
-var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false,fellBack=false;
+var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false;
 var markPlaying=function(kind){
 if(notifiedPlay)return;
 notifiedPlay=true;
 emit("playing",{kind:kind||"video"});
 };
-var loadFallback=function(){
-if(fellBack||!FB_KEY)return;
-fellBack=true;
-try{
-var gt=window.googletag;
-if(gt&&gt.cmd){
-gt.cmd.push(function(){
-try{var slots=gt.pubads().getSlots();if(slots&&slots.length)gt.destroySlots(slots);}catch(e){}
-});
-}
-var wrap=document.getElementById("v-wrap");
-if(!wrap)return;
-wrap.innerHTML="<div id='v-fb'></div>";
-var box=document.getElementById("v-fb");
-window.atOptions={key:FB_KEY,format:"iframe",height:FB_H,width:FB_W,params:{}};
-var sc=document.createElement("script");
-sc.src="https://www.highrevenueformat.com/"+FB_KEY+"/invoke.js";
-sc.onerror=function(){emit("empty",{reason:"fallback-error"});};
-box.appendChild(sc);
-}catch(e){emit("empty",{reason:"fallback-throw"});}
-};
 window.__frRevErr=function(){
-if(SLOT&&FB_KEY)loadFallback();
-else emit("empty",{reason:"rev-error"});
+emit("empty",{reason:"rev-error"});
 };
-if(FB_ONLY){
-document.addEventListener("DOMContentLoaded",loadFallback);
-return;
-}
 var triggerRewarded=function(e){
 if(!e||e.__cornerShown||typeof e.makeRewardedVisible!=="function")return;
 e.__cornerShown=true;
@@ -363,7 +322,7 @@ on.call(p,"slotRenderEnded",function(e){
 if(!e)return;
 var w=Array.isArray(e.size)?e.size[0]:0;
 if(e.isEmpty||(MAX_W>0&&w>MAX_W)){
-if(SLOT&&FB_KEY)loadFallback();
+if(SLOT)emit("empty",{reason:e.isEmpty?"gpt-empty":"too-wide"});
 return;
 }
 markPlaying("slot");
@@ -388,20 +347,28 @@ muteMedia(document);
 var host=document.querySelector("#v-wrap>div");
 if(!host)return;
 var frames=host.querySelectorAll("iframe");
-if(MAX_W>0&&SLOT&&FB_KEY){
+if(MAX_W>0&&SLOT){
 for(var i=0;i<frames.length;i++){
-if(frames[i].offsetWidth>MAX_W){loadFallback();return;}
+if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});return;}
 }
 }
 if(!notifiedPlay){
 var f=host.querySelector("video,iframe");
-if(f&&f.offsetWidth>40&&f.offsetHeight>40)markPlaying(SLOT?"slot":"video");
+if(f&&f.offsetWidth>40&&f.offsetHeight>40){
+var blocked=false;
+try{
+var txt=(f.contentDocument&&f.contentDocument.body&&f.contentDocument.body.innerText)||"";
+if(/anonymous proxy/i.test(txt))blocked=true;
+}catch(e){}
+if(blocked){emit("empty",{reason:"proxy-detected"});return;}
+markPlaying(SLOT?"slot":"video");
+}
 }
 });
 mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
-if(SLOT&&FB_KEY){
+if(SLOT){
 setTimeout(function(){
-if(!notifiedPlay)loadFallback();
+if(!notifiedPlay)emit("empty",{reason:"timeout"});
 },8000);
 }
 });

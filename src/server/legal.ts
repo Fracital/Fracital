@@ -112,7 +112,7 @@ const PRIVACY = `
 </ul>
 
 <h2 id="ads">3. Ads</h2>
-<p>Fracital shows ads from RevIQ, which runs Google Ad Manager and auctions among other ad companies, and from Adsterra. These partners may use cookies, device identifiers, your IP address and information about the page to show ads, limit how often you see them, measure them and prevent fraud, and some may personalize ads to your interests. Where the law requires it, you'll be asked for consent. You can control personalized ads through <a href="https://adssettings.google.com" rel="noopener">Google's ad settings</a>, <a href="https://optout.aboutads.info" rel="noopener">aboutads.info</a> or <a href="https://www.youronlinechoices.eu" rel="noopener">youronlinechoices.eu</a>. Premium accounts don't see ads.</p>
+<p>Fracital shows ads from RevIQ, which runs Google Ad Manager and auctions among other ad companies. These partners may use cookies, device identifiers, your IP address and information about the page to show ads, limit how often you see them, measure them and prevent fraud, and some may personalize ads to your interests. Where the law requires it, you'll be asked for consent. You can control personalized ads through <a href="https://adssettings.google.com" rel="noopener">Google's ad settings</a>, <a href="https://optout.aboutads.info" rel="noopener">aboutads.info</a> or <a href="https://www.youronlinechoices.eu" rel="noopener">youronlinechoices.eu</a>. Premium accounts don't see ads.</p>
 
 <h2>4. How we use information</h2>
 <ul>
