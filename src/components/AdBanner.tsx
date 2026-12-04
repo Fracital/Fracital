@@ -159,7 +159,7 @@ export const AdBanner = ({ unit = AD_UNITS.box, className = "", refreshMinutes }
 	if (mode === "stomp") {
 		return (
 			<div className={`flex items-center justify-center shrink-0 overflow-hidden ${className}`} style={{ width: unit.width, height: unit.height }}>
-				<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+				<iframe ref={iframeRef} className="w-full h-full border-0 block bg-transparent" style={{ colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
@@ -183,6 +183,8 @@ export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: 
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
 	const [failed, setFailed] = useState(false);
+	const [stompFilled, setStompFilled] = useState(false);
+	const [stompDead, setStompDead] = useState(false);
 	const rawId = useId();
 	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
 
@@ -241,24 +243,38 @@ export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: 
 		};
 	}, [show, mode, fallback, failed, maxWidth, onFilled]);
 
-	// STomp fallback mode: load the slot inside the proxied STomp frame.
+	// STomp fallback mode: load the slot inside the proxied STomp frame, staying hidden until filled so unfilled/errored slots never show white boxes.
 	useEffect(() => {
-		if (!show || mode !== "stomp" || !controller) return;
+		if (!show || mode !== "stomp" || !controller || stompDead) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
+		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: name, fallback, maxWidth, tag });
-		void stFrameRef.current.go(target).catch(() => undefined);
-	}, [show, mode, controller, name, fallback, maxWidth, tag]);
+		void stFrameRef.current.go(target).catch(() => setStompDead(true));
+		const giveUp = window.setTimeout(() => {
+			setStompFilled(prev => {
+				if (!prev) setStompDead(true);
+				return prev;
+			});
+		}, 15_000);
+		return () => window.clearTimeout(giveUp);
+	}, [show, mode, controller, name, fallback, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
-		if (!onFilled || !frameId || mode !== "stomp") return;
+		if (!frameId || mode !== "stomp") return;
 		const onMessage = (event: MessageEvent) => {
 			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
 			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
-			if (data.state === "playing") onFilled();
+			if (data.state === "playing") {
+				setStompFilled(true);
+				onFilled?.();
+			} else if (data.state === "empty" || data.state === "error") {
+				setStompFilled(false);
+				setStompDead(true);
+			}
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
@@ -266,10 +282,19 @@ export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: 
 
 	if (!show) return null;
 	if (mode === "stomp") {
+		if (stompDead) return null;
 		const dims = slotDimensions(name, fallback, maxWidth);
 		return (
-			<div key="stomp" className={`flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
-				<iframe ref={iframeRef} className="w-full h-full border-0 block" />
+			<div
+				key="stomp"
+				className={`relative flex justify-center overflow-hidden ${stompFilled ? className : "h-0 w-0 opacity-0 pointer-events-none"}`}
+				style={stompFilled ? { width: dims.width, height: dims.height } : undefined}
+			>
+				<iframe
+					ref={iframeRef}
+					className="border-0 block bg-transparent"
+					style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }}
+				/>
 			</div>
 		);
 	}

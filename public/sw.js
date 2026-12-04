@@ -2,7 +2,19 @@ importScripts("/vendor/ctl.sw.js");
 // UV: its bundle, config and worker under this build's names (vite.config.ts UV_FILES).
 importScripts("/vendor/pl.js");
 
-const uv = new UVServiceWorker();
+// Lazy-init UVServiceWorker only on actual UV requests so bare-mux does not
+// spam SharedWorker MessagePort retries when UV is not the active engine.
+let uv = null;
+const getUv = () => (uv ??= new UVServiceWorker());
+const isUvRequest = e => {
+	const prefix = self.__uv$config?.prefix;
+	if (!prefix) return false;
+	try {
+		return new URL(e.request.url).pathname.startsWith(prefix);
+	} catch {
+		return false;
+	}
+};
 
 // Buffer request bodies before handing them to the routing layer, which otherwise transfers `request.body` to the page:
 // - Firefox doesn't implement Request.body, so every POST would be forwarded with an empty body.
@@ -49,9 +61,14 @@ self.addEventListener("message", e => {
 });
 
 self.addEventListener("fetch", e => {
-	if (uv.route(e)) {
-		e.respondWith(uv.fetch(e));
-	} else if ($scramjetController.shouldRoute(e)) {
+	if (isUvRequest(e)) {
+		const worker = getUv();
+		if (worker.route(e)) {
+			e.respondWith(worker.fetch(e));
+			return;
+		}
+	}
+	if ($scramjetController.shouldRoute(e)) {
 		e.respondWith(route(e));
 	} else if (new URL(e.request.url).pathname.startsWith(ENGINE_PREFIX)) {
 		// No controller within the wait: the page that made the URL is gone, and the server answers as it did.

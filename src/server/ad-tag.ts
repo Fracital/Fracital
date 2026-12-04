@@ -247,7 +247,7 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 
 	const bodySlot = fallbackOnly ? `<div class="v-fb"></div>` : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
 
-	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer></script>`;
+	const revScript = fallbackOnly ? "" : `<script src="https://js.rev.iq/${hostname}" defer onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
 <html lang="en">
@@ -257,7 +257,7 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <meta name="robots" content="noindex, nofollow" />
 <title></title>
 <style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;color-scheme:dark;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif}
 #v-wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #v-wrap>div{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #v-wrap iframe,#v-wrap video{max-width:100%;max-height:100%}
@@ -311,9 +311,13 @@ var box=document.getElementById("v-fb");
 window.atOptions={key:FB_KEY,format:"iframe",height:FB_H,width:FB_W,params:{}};
 var sc=document.createElement("script");
 sc.src="https://www.highrevenueformat.com/"+FB_KEY+"/invoke.js";
-sc.onload=function(){markPlaying("fallback");};
+sc.onerror=function(){emit("empty",{reason:"fallback-error"});};
 box.appendChild(sc);
-}catch(e){}
+}catch(e){emit("empty",{reason:"fallback-throw"});}
+};
+window.__frRevErr=function(){
+if(SLOT&&FB_KEY)loadFallback();
+else emit("empty",{reason:"rev-error"});
 };
 if(FB_ONLY){
 document.addEventListener("DOMContentLoaded",loadFallback);

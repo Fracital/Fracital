@@ -530,9 +530,8 @@ const App = () => {
 		}
 	}, [location.pathname]);
 
-	useEffect(() => {
-		document.title = "Fracital";
-	}, []);
+	// Never overwrite document.title: cloaked decoy hosts must keep their decoy title,
+	// and direct hosts keep the neutral title from index.html ("Workspace").
 
 	// Space plays/pauses while a music page is the open tab, unless you're typing. A button that was
 	// clicked keeps focus and Space would press it again, so only keyboard-focused controls keep Space.
