@@ -285,16 +285,8 @@ export const RevSlot = ({ name, className = "", fallback, maxWidth, onFilled }: 
 		if (stompDead) return null;
 		const dims = slotDimensions(name, fallback, maxWidth);
 		return (
-			<div
-				key="stomp"
-				className={`relative flex justify-center overflow-hidden ${stompFilled ? className : "h-0 w-0 opacity-0 pointer-events-none"}`}
-				style={stompFilled ? { width: dims.width, height: dims.height } : undefined}
-			>
-				<iframe
-					ref={iframeRef}
-					className="border-0 block bg-transparent"
-					style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }}
-				/>
+			<div key="stomp" className={`relative flex justify-center overflow-hidden ${stompFilled ? className : "h-0 w-0 opacity-0 pointer-events-none"}`} style={stompFilled ? { width: dims.width, height: dims.height } : undefined}>
+				<iframe ref={iframeRef} className="border-0 block bg-transparent" style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
