@@ -193,12 +193,17 @@ export default defineConfig({
 							overwrite: true,
 							// On pages with content outside <html> (Google sign-in etc.) the engine prepends its
 							// scripts ahead of <!doctype>, which drops the page into quirks mode and breaks layout.
-							// Insert them after any leading doctype instead.
+							// Insert them after any leading doctype instead. Also copy barews.protocol/extensions
+							// onto the shimmed WebSocket state on open so binary subprotocol clients (e.g. Flying
+							// Gorilla fg.v2) see the negotiated protocol instead of "".
 							transform: (content: string | Buffer) => {
-								const text = content.toString();
+								let text = content.toString();
 								const quirky = /(\w+)\.warn\(`detected quirky document structure parsing @ \$\{\w+\.origin\.href\}!`\),(\w+)\.root\.children\.unshift\(\.\.\.(\w+)\)/;
 								if (!quirky.test(text)) throw new Error("vendor doctype patch target missing (engine package changed shape)");
-								return text.replace(quirky, (_, _log, doc, scripts) => `${doc}.root.children.splice(${doc}.root.children.findIndex(n=>n.type==="directive")+1,0,...${scripts})`);
+								text = text.replace(quirky, (_, _log, doc, scripts) => `${doc}.root.children.splice(${doc}.root.children.findIndex(n=>n.type==="directive")+1,0,...${scripts})`);
+								const wsProto = /((\w+)=\{protocol:"",extensions:"",url:\w+,binaryType:"blob",barews:(\w+),[^}]+\};function (\w+)\([^)]+\)\{[\s\S]{1,180}?\}\3\.addEventListener\("open",\(\)=>\{)(\4\(new Event\("open"\)\)\}\))/;
+								if (!wsProto.test(text)) throw new Error("vendor websocket protocol patch target missing (engine package changed shape)");
+								return text.replace(wsProto, (_, prefix, state, barews, _dispatch, tail) => `${prefix}${state}.protocol=${barews}.protocol||"";${state}.extensions=${barews}.extensions||"";${tail}`);
 							},
 						},
 						{
