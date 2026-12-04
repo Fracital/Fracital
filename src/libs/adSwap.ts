@@ -3,7 +3,7 @@ import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
 import { useSettingsStore } from "../store";
 import { AD_SLOT_SELECTOR, classifySlotSize, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
-import { buildAdFrameUrl, useAdStompStore } from "./stompAds";
+import { buildAdFrameUrl, openAdUrl, useAdStompStore } from "./stompAds";
 import type { StompFrame } from "./stompEngine";
 
 /**
@@ -271,13 +271,15 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 		scanTimer = window.setTimeout(scan, SCAN_DEBOUNCE_MS);
 	};
 
-	// Listen for our RevIQ frames announcing "playing" (both direct postMessage and STomp __frAdBridge).
+	// Listen for our RevIQ frames announcing "playing" or "open" (both direct postMessage and STomp __frAdBridge).
 	const onMessage = (event: MessageEvent) => {
-		const data = event.data as { __frAd?: boolean; tag?: string; state?: string } | null;
+		const data = event.data as { __frAd?: boolean; tag?: string; state?: string; url?: string } | null;
 		if (!data || data.__frAd !== true || !data.tag) return;
 		for (const entry of swaps.values()) {
 			if (entry.tag !== data.tag) continue;
-			if (data.state === "playing") {
+			if (data.state === "open" && typeof data.url === "string") {
+				void openAdUrl(data.url);
+			} else if (data.state === "playing") {
 				entry.filled = true;
 				entry.wrapper.style.opacity = "1";
 				entry.wrapper.style.pointerEvents = "auto";

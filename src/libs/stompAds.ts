@@ -10,10 +10,11 @@
 import { create } from "zustand";
 import { createId } from "@paralleldrive/cuid2";
 import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import { useTabsStore } from "../store";
+import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
 import { cryptoFetch } from "./api-crypto-fetch";
-import { wispURL } from "../types";
-import { CONTROLLER_MODULE, H3_MODULE, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
+import { CONTROLLER_MODULE, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
@@ -131,6 +132,31 @@ export const useAdStompStore = create<AdStompState>()(() => ({
 	adHost: null,
 	error: null,
 }));
+
+/**
+ * Opens a clicked ad landing URL in the full browser/proxy experience:
+ * - In STomp ad mode (adblocker or school filter active), opens directly in a new Fracital proxy tab
+ *   so ad click trackers and advertiser domains are never blocked by the client or filter.
+ * - In direct mode, runs a fast `no-cors` probe (ignores CORS, only rejects on real DNS/filter/adblock
+ *   failure): opens in a new browser window if reachable, or a Fracital proxy tab if blocked/popup-blocked.
+ */
+export async function openAdUrl(url: string): Promise<void> {
+	if (!/^https?:\/\//i.test(url)) return;
+	const openInProxy = () => {
+		useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title: hostOf(url), icon: null, current: true });
+	};
+	if (useAdStompStore.getState().mode === "stomp") {
+		openInProxy();
+		return;
+	}
+	try {
+		await fetch(url, { mode: "no-cors", redirect: "manual", signal: AbortSignal.timeout(900) });
+		const opened = window.open(url, "_blank", "noopener,noreferrer");
+		if (!opened) openInProxy();
+	} catch {
+		openInProxy();
+	}
+}
 
 /** Switch all ad placements to STomp fallback and boot the dedicated ad controller. */
 export function switchAdsToStomp(): void {
@@ -270,11 +296,7 @@ export function bootAdStomp(): Promise<StompController> {
 					},
 				},
 				onOpen: url => {
-					try {
-						window.open(url, "_blank", "noopener,noreferrer");
-					} catch {
-						// Popup blocked.
-					}
+					void openAdUrl(url);
 				},
 				onRequest: logAdRequest,
 			});

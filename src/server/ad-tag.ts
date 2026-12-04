@@ -256,6 +256,7 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="color-scheme" content="dark" />
 <meta name="robots" content="noindex, nofollow" />
+<base target="_blank" />
 <link rel="preconnect" href="https://js.rev.iq" crossorigin />
 <link rel="preconnect" href="https://securepubads.g.doubleclick.net" crossorigin />
 <title></title>
@@ -355,6 +356,19 @@ if(p.isInitialLoadDisabled())p.refresh([own]);
 }catch(err){}
 }
 });
+document.addEventListener("click",function(e){
+var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
+if(!a)return;
+var href=a.getAttribute("href")||"";
+if(!href||href.charAt(0)==="#"||/^javascript:/i.test(href))return;
+if(typeof window.__frAdBridge!=="function"&&window.parent&&window.parent!==window&&/^https?:/i.test(a.href)){
+e.preventDefault();
+emit("open",{url:a.href});
+return;
+}
+a.setAttribute("target","_blank");
+a.setAttribute("rel","noopener");
+},true);
 document.addEventListener("DOMContentLoaded",function(){
 var mo=new MutationObserver(function(){
 muteMedia(document);
