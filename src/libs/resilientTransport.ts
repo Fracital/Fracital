@@ -90,7 +90,14 @@ export class ResilientTransport implements ProxyTransport {
 		return this.inner.init();
 	}
 
-	connect: ProxyTransport["connect"] = (...args) => this.inner.connect(...args);
+	connect: ProxyTransport["connect"] = (url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) => {
+		// @mercuryworkshop/libcurl-transport sends Sec-Websocket-Protocol from `protocols` on the wire
+		// but hardcodes onopen("", "") instead of forwarding the negotiated protocol (breaking binary
+		// subprotocol clients like Flying Gorilla's fg.v2). Report the primary requested protocol when
+		// libcurl-transport omits it.
+		const negotiated = Array.isArray(protocols) ? (protocols[0] ?? "") : "";
+		return this.inner.connect(url, protocols, requestHeaders, (protocol, extensions) => onopen(protocol || negotiated, extensions), onmessage, onclose, onerror);
+	};
 
 	private async attempt(remote: URL, method: string, body: BodyInit | null, headers: RawHeaders, timeoutMs: number, h1: boolean, signal: AbortSignal | undefined): Promise<TransferrableResponse> {
 		const session = this.inner.session as LibcurlSession;
