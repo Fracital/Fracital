@@ -321,10 +321,7 @@ emit("closed",{seconds:earned});
 on.call(p,"slotRenderEnded",function(e){
 if(!e)return;
 var w=Array.isArray(e.size)?e.size[0]:0;
-if(e.isEmpty||(MAX_W>0&&w>MAX_W)){
-if(SLOT)emit("empty",{reason:e.isEmpty?"gpt-empty":"too-wide"});
-return;
-}
+if(e.isEmpty||(MAX_W>0&&w>MAX_W))return;
 markPlaying("slot");
 muteMedia(document);
 });
@@ -366,11 +363,6 @@ markPlaying(SLOT?"slot":"video");
 }
 });
 mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
-if(SLOT){
-setTimeout(function(){
-if(!notifiedPlay)emit("empty",{reason:"timeout"});
-},8000);
-}
 });
 })();</script>
 ${revScript}

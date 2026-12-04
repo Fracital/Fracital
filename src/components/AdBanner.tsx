@@ -59,7 +59,6 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 	const directRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
-	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
 	const rawId = useId();
 	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
@@ -111,7 +110,8 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		};
 	}, [show, mode, maxWidth, onFilled]);
 
-	// STomp fallback mode: load the slot inside the proxied STomp frame, staying hidden until filled so unfilled/errored slots never show white boxes.
+	// STomp fallback mode: keep the iframe at full slot size (transparent dark bg, never 0x0/opacity-0)
+	// so RevIQ/GPT IntersectionObserver viewability triggers bids and renders cleanly.
 	useEffect(() => {
 		if (!show || mode !== "stomp" || !controller || stompDead) return;
 		const iframe = iframeRef.current;
@@ -119,16 +119,8 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
-		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: name, maxWidth, tag });
 		void stFrameRef.current.go(target).catch(() => setStompDead(true));
-		const giveUp = window.setTimeout(() => {
-			setStompFilled(prev => {
-				if (!prev) setStompDead(true);
-				return prev;
-			});
-		}, 15_000);
-		return () => window.clearTimeout(giveUp);
 	}, [show, mode, controller, name, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
@@ -137,10 +129,8 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
 			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
 			if (data.state === "playing") {
-				setStompFilled(true);
 				onFilled?.();
 			} else if (data.state === "empty" || data.state === "error") {
-				setStompFilled(false);
 				setStompDead(true);
 			}
 		};
@@ -153,7 +143,7 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		if (stompDead) return null;
 		const dims = slotDimensions(name, maxWidth);
 		return (
-			<div key="stomp" className={`relative flex justify-center overflow-hidden ${stompFilled ? className : "h-0 w-0 opacity-0 pointer-events-none"}`} style={stompFilled ? { width: dims.width, height: dims.height } : undefined}>
+			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
 				<iframe ref={iframeRef} className="border-0 block bg-transparent" style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
