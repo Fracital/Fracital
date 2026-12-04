@@ -10,6 +10,7 @@
 import { create } from "zustand";
 import { createId } from "@paralleldrive/cuid2";
 import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { wispURL } from "../types";
 import { CONTROLLER_MODULE, H3_MODULE, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
@@ -205,6 +206,7 @@ export function bootAdStomp(): Promise<StompController> {
 					options: [{ wisp: wispURL }],
 					http3: { module: H3_MODULE },
 					webTransport: true,
+					transparentDomains: AD_TRANSPARENT_DOMAINS,
 				},
 				directory: STOMP_DIRECTORY,
 				assets: STOMP_ASSETS,

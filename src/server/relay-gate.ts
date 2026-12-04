@@ -13,6 +13,7 @@
  * server) starts and hands upgrades to; RELAY_OPTIONS is its config for both.
  */
 import type { holyWispOptions } from "holywisp";
+import { AD_TRANSPARENT_DOMAINS } from "../libs/ad-domains.ts";
 import { chatPath } from "./chat-relay.ts";
 
 const RELAY_SEGMENT = "pipe";
@@ -67,6 +68,10 @@ export const RELAY_OPTIONS: holyWispOptions = {
 	// the end client. CF-Connecting-IP is not stripped there, so it is not trusted.
 	trustedProxies: ["127.0.0.1", "::1"],
 	trustedHeaders: ["X-Real-IP", "X-Forwarded-For"],
+	// Wisp v2 extension 0xE5 (stream type 0x04): transparent HTTP/S forwarding
+	// for allowlisted ad-network hosts only (server-side X-Real-IP, direct
+	// non-WARP egress, pooled HTTP/3/HTTP/2/HTTP/1.1).
+	transparentDomains: AD_TRANSPARENT_DOMAINS,
 	// Off, as on the edges: on, the 101st stream per second to one origin is
 	// closed, which a page bursting to one origin can hit.
 	floodProtection: { enabled: false },
