@@ -169,16 +169,22 @@ export function startAdTransportProbe(): void {
 			return;
 		}
 		fallbackTried = true;
+		// On fracit.al itself, adHost is already canonical: start STomp immediately so
+		// import(CONTROLLER_MODULE) and /api/v/cfg run in parallel instead of serially.
+		const currentHost = resolveAdHost();
+		if (currentHost === "fracit.al") {
+			switchAdsToStomp();
+			return;
+		}
 		void configPromise.then(config => {
 			if (directLoaded()) return;
-			const currentHost = resolveAdHost();
 			const altHost = config.adHost;
 			// On un-onboarded cloak domains (e.g. coopsa.org where js.rev.iq/coopsa.org 404s),
 			// try loading the onboarded adHost (fracit.al) directly after unlock before falling back to STomp.
 			if (altHost && altHost !== currentHost) {
 				const s = document.createElement("script");
 				s.src = `https://js.rev.iq/${altHost}`;
-				s.defer = true;
+				s.async = true;
 				s.addEventListener("error", () => switchAdsToStomp(), { once: true });
 				document.head.appendChild(s);
 				window.setTimeout(() => {
@@ -191,11 +197,19 @@ export function startAdTransportProbe(): void {
 	};
 
 	const revTag = document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]');
-	if (!revTag) {
+	const earlyFailed = Boolean((window as Window & { __frRevFailed?: boolean }).__frRevFailed);
+	if (!revTag || earlyFailed) {
 		tryDirectAdHostOrStomp();
 		return;
 	}
 	revTag.addEventListener("error", () => tryDirectAdHostOrStomp(), { once: true });
+
+	// If /api/v/cfg already knows this cloak host isn't onboarded on RevIQ, don't sit idle waiting for the timeout.
+	void configPromise.then(config => {
+		if (!directLoaded() && config.adHost && config.adHost !== resolveAdHost()) {
+			tryDirectAdHostOrStomp();
+		}
+	});
 
 	// Start the probe timer right away (do not wait for window.load, which stalls on slow subresources).
 	window.setTimeout(() => {

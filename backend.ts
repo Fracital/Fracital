@@ -166,7 +166,7 @@ export function fsrv() {
 
 	// Minimal ad frame loaded inside the STomp ad controller (ahead of cloak routing so decoy hosts reach it too).
 	app.get(AD_FRAME_PATH, async c => {
-		c.header("Cache-Control", "no-store");
+		c.header("Cache-Control", "private, max-age=300");
 		c.header("X-Robots-Tag", "noindex, nofollow");
 		const rawHost = c.req.header("x-forwarded-host") || c.req.header("host") || "";
 		const host = await resolveRevHost(rawHost);

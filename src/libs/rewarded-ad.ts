@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { cryptoFetch } from "./api-crypto-fetch";
+import { fetchAdConfig } from "./stompAds";
 
 /**
  * Rewarded ads (Google Publisher Tag, through the GPT the ad partner's tag loads), opened only when someone chooses to
@@ -62,17 +62,7 @@ if (typeof window !== "undefined") {
 
 // ---- Our own slot, when the server names a unit ----
 
-let unit: Promise<string | null> | null = null;
-const rewardedUnit = () => {
-	unit ??= cryptoFetch("/api/v/cfg")
-		.then(res => (res.ok ? res.json() : null))
-		.then((data: { rewarded?: unknown } | null) => (typeof data?.rewarded === "string" && data.rewarded ? data.rewarded : null))
-		.catch(() => {
-			unit = null; // try again next time
-			return null;
-		});
-	return unit;
-};
+const rewardedUnit = () => fetchAdConfig().then(cfg => cfg.rewarded);
 
 let ownSlot: Slot | null = null;
 

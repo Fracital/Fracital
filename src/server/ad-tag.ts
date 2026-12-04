@@ -30,6 +30,10 @@ import { networkInterfaces } from "node:os";
 
 export const AD_SETUP = `<script data-ad-setup>(function () {
 window.__reviqRewardedGate = true;
+window.addEventListener("error", function (e) {
+var t = e && e.target;
+if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("rev.iq/") !== -1) window.__frRevFailed = true;
+}, true);
 var add = EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener = function (type, fn, opts) {
 if (type === "click" && this instanceof Element && this.hasAttribute("data-google-rewarded") && this.getAttribute("data-av-rewarded") !== "true") return;
@@ -243,7 +247,7 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 	const cornerMode = !slot && !hasSlots;
 
 	const bodySlot = hasSlots ? slots.map(s => `<div data-ad="${s}"></div>`).join("") : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
-	const revScript = `<script src="https://js.rev.iq/${hostname}" defer onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
+	const revScript = `<script src="https://js.rev.iq/${hostname}" async onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
 <html lang="en">
@@ -252,6 +256,8 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="color-scheme" content="dark" />
 <meta name="robots" content="noindex, nofollow" />
+<link rel="preconnect" href="https://js.rev.iq" crossorigin />
+<link rel="preconnect" href="https://securepubads.g.doubleclick.net" crossorigin />
 <title></title>
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:${hasSlots ? "hidden auto" : "hidden"};color-scheme:dark;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif;scrollbar-width:none}

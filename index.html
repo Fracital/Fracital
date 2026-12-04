@@ -7,12 +7,18 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#1a1a1a" />
     <title>Workspace</title>
+    <link rel="preconnect" href="https://js.rev.iq" crossorigin />
+    <link rel="preconnect" href="https://securepubads.g.doubleclick.net" crossorigin />
     <!-- defer: run in order before the app's module, without holding up the first paint (the prerendered skeleton). -->
     <script src="/vendor/core.js" defer></script>
     <script src="/vendor/ctl.js" defer></script>
     <!-- Before the tag: rewarded ads open only when chosen, and no page lock or link gate (AD_SETUP in src/server/ad-tag.ts, kept identical). -->
     <script data-ad-setup>(function () {
 window.__reviqRewardedGate = true;
+window.addEventListener("error", function (e) {
+var t = e && e.target;
+if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("rev.iq/") !== -1) window.__frRevFailed = true;
+}, true);
 var add = EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener = function (type, fn, opts) {
 if (type === "click" && this instanceof Element && this.hasAttribute("data-google-rewarded") && this.getAttribute("data-av-rewarded") !== "true") return;

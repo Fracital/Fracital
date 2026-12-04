@@ -82,6 +82,7 @@ export function CornerAdPlayer() {
 	}, [showAds, dismissed, mode, cycle]);
 
 	// STomp fallback mode: navigate the STomp frame to /_/v?t=corner.
+	// Stagger the first boot briefly so visible sidebar slots win CPU and Wisp lanes first.
 	useEffect(() => {
 		if (!showAds || dismissed || mode !== "stomp" || !controller) return;
 		const iframe = iframeRef.current;
@@ -91,7 +92,11 @@ export function CornerAdPlayer() {
 		}
 		setPlaying(false);
 		const target = buildAdFrameUrl({ tag: "corner" });
-		void stFrameRef.current.go(target).catch(() => undefined);
+		const delay = cycle === 0 ? 1500 : 0;
+		const timer = window.setTimeout(() => {
+			void stFrameRef.current?.go(target).catch(() => undefined);
+		}, delay);
+		return () => window.clearTimeout(timer);
 	}, [showAds, dismissed, mode, controller, cycle]);
 
 	// Listen for lifecycle messages from the STomp pre-hook bridge inside the ad frame.
