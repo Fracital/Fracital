@@ -315,13 +315,7 @@ export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }
 	const distIndex = resolve(options.distDir, "index.html");
 	const cachedDistIndex = existsSync(distIndex) ? readFileSync(distIndex, "utf8") : null;
 	// App-owned prefixes that never live inside a decoy site; skip synchronous disk probes for them.
-	const isAppAssetPrefix = (p: string) =>
-		p.startsWith("/vendor/") ||
-		p.startsWith("/libs/") ||
-		p.startsWith("/api/") ||
-		p.startsWith("/pipe/") ||
-		p.startsWith("/_/") ||
-		p === "/sw.js";
+	const isAppAssetPrefix = (p: string) => p.startsWith("/vendor/") || p.startsWith("/libs/") || p.startsWith("/api/") || p.startsWith("/pipe/") || p.startsWith("/_/") || p === "/sw.js";
 
 	return async (c, next) => {
 		const hostname = hostnameOf(c.req.header("x-forwarded-host") || c.req.header("host") || "");

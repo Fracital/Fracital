@@ -193,13 +193,7 @@ const regSw = async () => {
 	if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
 	const coreUrl = import.meta.env.DEV ? "/vendor/core.js" : `/vendor/core.${__BUILD_STAMP__}.js`;
 	const ctlUrl = import.meta.env.DEV ? "/vendor/ctl.js" : `/vendor/ctl.${__BUILD_STAMP__}.js`;
-	const [, , serviceWorker, { Controller }, { ResilientTransport }] = await Promise.all([
-		loadClassicScript(coreUrl),
-		loadClassicScript(ctlUrl),
-		waitForServiceWorker("./", "./sw.js"),
-		import("@mercuryworkshop/scramjet-controller"),
-		import("./libs/resilientTransport"),
-	]);
+	const [, , serviceWorker, { Controller }, { ResilientTransport }] = await Promise.all([loadClassicScript(coreUrl), loadClassicScript(ctlUrl), waitForServiceWorker("./", "./sw.js"), import("@mercuryworkshop/scramjet-controller"), import("./libs/resilientTransport")]);
 	const scramjet = new Controller({
 		serviceworker: serviceWorker,
 		transport: new ResilientTransport({
