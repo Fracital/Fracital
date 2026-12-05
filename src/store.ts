@@ -425,6 +425,7 @@ export const useSettingsStore = create<{
 	/** The tab layout settings are known: settings.json has been read, or last time's copy stands in for them. */
 	layoutReady: boolean;
 	setSettings: (key: string, value: any) => void;
+	setManySettings: (entries: Record<string, any>) => void;
 	getSettings: (key: string) => any;
 }>((set, get) => ({
 	settings: bootSettings(),
@@ -435,6 +436,13 @@ export const useSettingsStore = create<{
 			settings: {
 				...state.settings,
 				[key]: value,
+			},
+		})),
+	setManySettings: entries =>
+		set(state => ({
+			settings: {
+				...state.settings,
+				...entries,
 			},
 		})),
 	getSettings: key => {
@@ -832,14 +840,28 @@ if (typeof window !== "undefined") {
 	});
 	window.addEventListener("pagehide", () => tabsSaveTimer && saveTabs());
 
-	useMusicStore.subscribe(state => {
+	let musicSaveTimer = 0;
+	let lastMusicSnapshot = "";
+	const saveMusic = () => {
+		window.clearTimeout(musicSaveTimer);
+		musicSaveTimer = 0;
 		if (!persistOn()) return;
+		const state = useMusicStore.getState();
 		try {
 			// Blob URLs die with the page; only server/remote tracks are restorable.
 			const keep = (t: Track | null) => !!t?.src && !t.src.startsWith("blob:");
-			localStorage.setItem(PERSIST_MUSIC_KEY, serialize({ queue: state.queue.filter(keep), currentTrack: keep(state.currentTrack) ? state.currentTrack : null, playerView: state.playerView }));
+			const next = serialize({ queue: state.queue.filter(keep), currentTrack: keep(state.currentTrack) ? state.currentTrack : null, playerView: state.playerView });
+			if (next === lastMusicSnapshot) return;
+			lastMusicSnapshot = next;
+			localStorage.setItem(PERSIST_MUSIC_KEY, next);
 		} catch {
 			/* storage full/unavailable */
 		}
+	};
+	useMusicStore.subscribe((state, prev) => {
+		if (!persistOn()) return;
+		if (state.queue === prev.queue && state.currentTrack === prev.currentTrack && state.playerView === prev.playerView) return;
+		if (!musicSaveTimer) musicSaveTimer = window.setTimeout(saveMusic, 500);
 	});
+	window.addEventListener("pagehide", () => musicSaveTimer && saveMusic());
 }

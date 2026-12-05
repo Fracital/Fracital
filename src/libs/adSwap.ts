@@ -20,8 +20,9 @@ import type { StompFrame } from "./stompEngine";
  * - Works in both direct mode (first-party `/_/v`) and adblocked STomp `0xE5` mode.
  */
 
-const MAX_SWAPS_PER_PAGE = 6;
-const SCAN_DEBOUNCE_MS = 350;
+const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const MAX_SWAPS_PER_PAGE = IS_LOW_SPEC ? 3 : 4;
+const SCAN_DEBOUNCE_MS = 500;
 
 /** Semantic content containers we never mistake for an ad slot. */
 const SKIP_TAGS = new Set(["HTML", "BODY", "HEAD", "HEADER", "NAV", "MAIN", "ARTICLE", "FORM", "TABLE", "UL", "OL", "SCRIPT", "STYLE", "NOSCRIPT"]);
@@ -89,6 +90,7 @@ interface SwappedSlot {
 	stFrame: StompFrame | null;
 	tag: string;
 	filled: boolean;
+	fixed: boolean;
 }
 
 /**
@@ -137,23 +139,35 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 		return shadow;
 	};
 
-	const syncPositions = () => {
+	const syncPositions = (refreshFixed = false) => {
 		rafSync = 0;
-		if (destroyed) return;
+		if (destroyed || !swaps.size) return;
 		const sx = win.scrollX || 0;
 		const sy = win.scrollY || 0;
+
+		// Read phase: gather all rects before mutating any wrapper styles to prevent layout thrashing.
+		const updates: Array<{ target: HTMLElement; entry: SwappedSlot; rect: DOMRect | null }> = [];
 		for (const [target, entry] of swaps) {
 			if (!target.isConnected) {
+				updates.push({ target, entry, rect: null });
+				continue;
+			}
+			if (refreshFixed) entry.fixed = isFixedOrSticky(win, target);
+			updates.push({ target, entry, rect: target.getBoundingClientRect() });
+		}
+
+		// Write phase: apply styles without triggering synchronous reflows.
+		for (const { target, entry, rect } of updates) {
+			if (!rect) {
 				entry.wrapper.remove();
 				swaps.delete(target);
 				continue;
 			}
-			const rect = target.getBoundingClientRect();
 			if (rect.width < 100 || rect.height < 40) {
 				entry.wrapper.style.display = "none";
 				continue;
 			}
-			const fixed = isFixedOrSticky(win, target);
+			const fixed = entry.fixed;
 			entry.wrapper.style.display = "block";
 			entry.wrapper.style.position = fixed ? "fixed" : "absolute";
 			entry.wrapper.style.left = `${Math.round(fixed ? rect.left : rect.left + sx)}px`;
@@ -163,9 +177,18 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 		}
 	};
 
+	let pendingRefreshFixed = false;
 	const scheduleSync = () => {
 		if (destroyed || rafSync) return;
-		rafSync = win.requestAnimationFrame(syncPositions);
+		rafSync = win.requestAnimationFrame(() => {
+			const refresh = pendingRefreshFixed;
+			pendingRefreshFixed = false;
+			syncPositions(refresh);
+		});
+	};
+	const scheduleResizeSync = () => {
+		pendingRefreshFixed = true;
+		scheduleSync();
 	};
 
 	const isAlreadyCovered = (el: HTMLElement): boolean => {
@@ -214,7 +237,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 			iframe.src = `${window.location.origin}/_/v?${params.toString()}`;
 		}
 
-		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false });
+		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false, fixed: isFixedOrSticky(win, target) });
 		scheduleSync();
 	};
 
@@ -307,7 +330,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 	try {
 		win.addEventListener("message", onMessage);
 		win.addEventListener("scroll", scheduleSync, { passive: true });
-		win.addEventListener("resize", scheduleSync, { passive: true });
+		win.addEventListener("resize", scheduleResizeSync, { passive: true });
 	} catch {
 		// ignore
 	}
@@ -350,7 +373,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 			mo?.disconnect();
 			win.removeEventListener("message", onMessage);
 			win.removeEventListener("scroll", scheduleSync);
-			win.removeEventListener("resize", scheduleSync);
+			win.removeEventListener("resize", scheduleResizeSync);
 		} catch {
 			// ignore
 		}

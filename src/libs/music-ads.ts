@@ -75,15 +75,25 @@ const inBreak = () => useMusicAds.getState().breakUntil > 0;
 
 setPlayGate(() => inBreak() || useRewardedAd.getState().showing);
 
-window.setInterval(() => {
-	if (!usePlaybackStore.getState().isPlaying || adFree() || isQuietTrack(useMusicStore.getState().currentTrack)) return;
-	if (!playedThisVisit) {
-		playedThisVisit = true;
-		void prepareRewardedAd();
+let listenTimer = 0;
+const syncListenTimer = (playing: boolean) => {
+	if (playing && !listenTimer) {
+		listenTimer = window.setInterval(() => {
+			if (!usePlaybackStore.getState().isPlaying || adFree() || isQuietTrack(useMusicStore.getState().currentTrack)) return;
+			if (!playedThisVisit) {
+				playedThisVisit = true;
+				void prepareRewardedAd();
+			}
+			listened += 1;
+			if (listened % 10 === 0) writeNumber(LISTENED_KEY, listened);
+		}, 1000);
+	} else if (!playing && listenTimer) {
+		window.clearInterval(listenTimer);
+		listenTimer = 0;
 	}
-	listened += 1;
-	if (listened % 10 === 0) writeNumber(LISTENED_KEY, listened);
-}, 1000);
+};
+usePlaybackStore.subscribe(state => syncListenTimer(state.isPlaying));
+syncListenTimer(usePlaybackStore.getState().isPlaying);
 
 /** Called as a new song loads. True means a break is on and the song must wait for it. */
 export function adBreakDue(): boolean {

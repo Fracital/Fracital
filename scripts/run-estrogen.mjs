@@ -57,6 +57,8 @@ const FUNCTION_SOURCE_FILES = [/^vendor\/ctl\.[0-9a-f]+\.js$/, /^vendor\/flash\/
 const VM_PROTECTION = new Set(["vm", "vm-shared", "vm-classic"]);
 /** Filer, kept out of the VM by estrogen.toml's no_vm_globs (it froze Firefox there); it must be a literal-pool file. */
 const FILER = /^libs\/filer\.min\.js$/;
+/** Pure public third-party vendor chunks (React, icons, @noble) kept outside the VM for Chromebook performance. */
+const VENDOR_LIB = /^assets\/lib\/[A-Za-z0-9_-]{6,12}\.js$/;
 const literalPool = file => file?.kind === "js" && file.status === "obfuscated" && file.protection === "literals" && file.fallback === "no_vm_globs";
 
 const dist = process.argv[2];
@@ -120,6 +122,7 @@ const kept = [];
 const listed = new Map(report.files.map(file => [rel(file.path), file]));
 let outside = 0;
 let filer = 0;
+let vendorLib = 0;
 for (const [path, file] of listed) {
 	if (file.kind !== "js" || file.status === "skipped") continue;
 	if (RUNTIME.test(path)) {
@@ -128,10 +131,14 @@ for (const [path, file] of listed) {
 	} else if (FILER.test(path)) {
 		if (literalPool(file)) filer++;
 		else failures.push(`Filer not a literal-pool file outside the VM: ${path} (${file.protection}${file.fallback ? `: ${file.fallback}` : ""})`);
+	} else if (VENDOR_LIB.test(path)) {
+		if (literalPool(file)) vendorLib++;
+		else failures.push(`Vendor lib not a literal-pool file outside the VM: ${path} (${file.protection}${file.fallback ? `: ${file.fallback}` : ""})`);
 	} else if (!VM_PROTECTION.has(file.protection)) failures.push(`not in the VM: ${path} (${file.protection}${file.fallback ? `: ${file.fallback}` : ""})`);
 	for (const fn of file.stringified ?? []) if (fn.kept) kept.push({ file: path, ...fn });
 }
 if (filer !== 1) failures.push(`expected Filer (libs/filer.min.js) as one literal-pool file outside the VM, found ${filer}`);
+if (vendorLib < 1) failures.push(`expected at least one public vendor lib chunk (assets/lib/*.js) outside the VM, found ${vendorLib}`);
 for (const path of statements) if (!literalPool(listed.get(path))) failures.push(`rewriter library statement not a literal-pool file: ${path}`);
 for (const path of library) for (let index = 0; index < SUFFIXES.length; index++) if (!listed.has(statementPath(path, index))) failures.push(`estrogen did not protect ${statementPath(path, index)}`);
 for (const k of kept) if (!FUNCTION_SOURCE_FILES.some(re => re.test(k.file))) failures.push(`function keeps its source text where none is expected: ${k.file} ${k.line}:${k.column} ${k.name} via ${k.via}`);

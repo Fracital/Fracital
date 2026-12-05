@@ -30,6 +30,22 @@ function plaintextHeaders(sealed: Response): Headers {
 	return headers;
 }
 
+let cachedSeed: Uint8Array | null = null;
+let cachedKeyRes: Uint8Array | null = null;
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+function getCachedKeyRes(seed: Uint8Array): Uint8Array {
+	if (cachedKeyRes && cachedSeed && sameBytes(cachedSeed, seed)) return cachedKeyRes;
+	cachedKeyRes = deriveApiKeys(seed).keyRes;
+	cachedSeed = seed;
+	return cachedKeyRes;
+}
+
 export async function cryptoFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
 	const headers = new Headers(init.headers || {});
 	if (!headers.has(API_CRYPTO_HEADER)) headers.set(API_CRYPTO_HEADER, API_CRYPTO_TOKEN);
@@ -43,7 +59,7 @@ export async function cryptoFetch(input: string | URL, init: RequestInit = {}): 
 
 	let keyRes: Uint8Array;
 	try {
-		keyRes = deriveApiKeys(seed).keyRes;
+		keyRes = getCachedKeyRes(seed);
 	} catch {
 		return sealedFailure();
 	}

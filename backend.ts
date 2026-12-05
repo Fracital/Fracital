@@ -646,7 +646,7 @@ export function fsrv() {
 		await next();
 		if (c.res.headers.has("Cache-Control")) return; // routes that set their own win
 		const p = new URL(c.req.url).pathname;
-		if (/^\/assets\/[A-Za-z0-9_-]{6,12}\.[a-z0-9]+$/.test(p)) {
+		if (/^\/assets\/(?:lib\/)?[A-Za-z0-9_-]{6,12}\.[a-z0-9]+$/.test(p)) {
 			// A name of a build that is gone answers 404, which must not be kept.
 			c.header("Cache-Control", c.res.status === 200 ? "public, max-age=31536000, immutable" : "no-store");
 		} else if (p.startsWith("/assets/")) {

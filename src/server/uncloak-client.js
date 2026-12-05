@@ -502,31 +502,37 @@
 			currentHost.style.display = "block";
 
 			// Classic scripts set window globals the app expects to exist before its
-			// module code runs. Load them in document order, awaiting each, exactly
-			// like a normal page load would — but only now, after Ctrl+E.
+			// module code runs. Setting async = false lets the browser fetch them in
+			// parallel while still executing them in document order.
 			// A script the page itself already loaded (its own third-party tag,
 			// which the app shell carries too) is not loaded a second time.
 			const pageScripts = new Set(Array.from(document.scripts, s => s.src).filter(Boolean));
 			const classicScripts = doc.querySelectorAll('script[src]:not([type="module"])');
+			const classicPromises = [];
 			for (const oldScript of Array.from(classicScripts)) {
 				const src = oldScript.getAttribute("src");
 				if (!src) continue;
 				const scriptUrl = resolveAbsoluteUrl(src, baseOrigin);
 				if (pageScripts.has(scriptUrl)) continue;
-				await new Promise(resolveLoad => {
-					const script = document.createElement("script");
-					script.src = scriptUrl;
-					script.onload = resolveLoad;
-					script.onerror = () => {
-						console.error("[uncloak] script failed to load:", scriptUrl);
-						resolveLoad();
-					};
-					document.head.appendChild(script);
-				});
+				classicPromises.push(
+					new Promise(resolveLoad => {
+						const script = document.createElement("script");
+						script.src = scriptUrl;
+						script.async = false;
+						script.onload = resolveLoad;
+						script.onerror = () => {
+							console.error("[uncloak] script failed to load:", scriptUrl);
+							resolveLoad();
+						};
+						document.head.appendChild(script);
+					}),
+				);
 			}
+			await Promise.all(classicPromises);
 
 			const inlineScripts = doc.querySelectorAll('script:not([src]):not([type="application/json"])');
 			inlineScripts.forEach(script => {
+				if (script.hasAttribute("data-ad-setup") && window.__reviqRewardedGate) return;
 				const code = script.textContent;
 				if (code && code.trim()) {
 					try {

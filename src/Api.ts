@@ -9,7 +9,24 @@ import { useSettingsStore } from "./store";
 import { getLogin, SettingsPath, ThemePath, wispURL, type COM } from "./types";
 import { libcurl } from "libcurl.js";
 
-declare const fr: COM;
+let libcurlWasmLoaded = false;
+const ensureLibcurlWasm = () => {
+	if (libcurlWasmLoaded) return;
+	libcurlWasmLoaded = true;
+	// The name carries the build's stamp, like every vendored file the build rewrites (vite.config.ts buildStamp).
+	void libcurl.load_wasm(`/vendor/net.${__BUILD_STAMP__}.wasm`).catch(error => {
+		libcurlWasmLoaded = false;
+		console.error("Failed to load libcurl WASM:", error);
+	});
+};
+
+// Lazy proxy so the 1.4 MB libcurl WASM is only fetched if something actually touches window.fr.net.
+const lazyNet = new Proxy(libcurl, {
+	get(target, prop, receiver) {
+		ensureLibcurlWasm();
+		return Reflect.get(target, prop, receiver);
+	},
+});
 declare const __BUILD_STAMP__: string;
 declare global {
 	interface Window {
@@ -65,7 +82,7 @@ export const Api = async () => {
 		fs: Filer.fs,
 		buffer: Filer.Buffer,
 		sh: new Filer.fs.Shell(),
-		net: libcurl,
+		net: lazyNet,
 		sync: {
 			// Settings sync with the signed-in Fracital Account (stores the raw settings.json text).
 			get: async () => {
@@ -100,8 +117,6 @@ export const Api = async () => {
 
 	if (!window.loadLock) {
 		window.loadLock = true;
-		// The name carries the build's stamp, like every vendored file the build rewrites (vite.config.ts buildStamp).
-		void libcurl.load_wasm(`/vendor/net.${__BUILD_STAMP__}.wasm`).catch(error => console.error("Failed to load libcurl WASM:", error));
 
 		startScrobbler();
 		startDiscordPresence();

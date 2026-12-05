@@ -22,13 +22,14 @@ import type { detailProps } from "./libs/eventBus";
 const QuickPlayer = lazy(() => import("./gui/QuickPlayer").then(module => ({ default: module.QuickPlayer })));
 const Home = lazy(() => import("./views/Home"));
 const ExternalSite = lazy(() => import("./views/ExternalSite"));
+const StompSite = lazy(() => import("./views/StompSite"));
+const TabView = lazy(() => import("./gui/TabView").then(module => ({ default: module.TabView })));
 
 import { Controller } from "@mercuryworkshop/scramjet-controller";
 import { ModalProvider } from "./components/Modal/ModalContext";
 import { SpinnerLoader } from "./components/SsrLoader";
 import TabGroup from "./components/TabGroup";
 import { startExtensions } from "./extensions/runtime";
-import { TabView } from "./gui/TabView";
 import { View } from "./gui/View";
 import { aboutPages, getPageFromUrl, getQueryFromUrl, openLibraryPage } from "./libs/aboutPages";
 import { startGameSaveSync } from "./libs/gameSaves";
@@ -37,13 +38,11 @@ import { init, quickLinks } from "./libs/init";
 import { applyMotionSetting, MOTION_SETTING } from "./libs/motion";
 import { startProfileRules } from "./libs/profileRules";
 import { isPlayerUrl, togglePlay } from "./libs/playback";
-import { ResilientTransport } from "./libs/resilientTransport";
 import { bootStomp, useStompStore } from "./libs/stompEngine";
 import { initTheme } from "./libs/theme";
 import { startTabSleep } from "./libs/tabSleep";
 import { groupKey, tabKey, tabsInOrder, topLevel, useMusicStore, usePanelsStore, useSettingsStore, useTabSleepStore, useTabsStore } from "./store";
 import { EXPERIMENTAL_PROXIES_SETTING, getProxy, isProxyEngine, isWebOS, type ProxyEngine, SettingsPath, TAB_VIEW_SETTING, wispURL } from "./types";
-import StompSite from "./views/StompSite";
 import { watchForAdFree } from "./libs/music-ads";
 import { prepareRewardedAd, useRewardedAd } from "./libs/rewarded-ad";
 
@@ -176,7 +175,10 @@ const waitForServiceWorker = async (scope: string, scriptURL: string): Promise<S
 
 const regSw = async () => {
 	if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
-	const serviceWorker = await waitForServiceWorker("./", "./sw.js");
+	const [serviceWorker, { ResilientTransport }] = await Promise.all([
+		waitForServiceWorker("./", "./sw.js"),
+		import("./libs/resilientTransport"),
+	]);
 	const scramjet = new Controller({
 		serviceworker: serviceWorker,
 		transport: new ResilientTransport({
@@ -212,6 +214,7 @@ let bootstrapPromise: Promise<void> | undefined;
 const App = () => {
 	const settings = useSettingsStore(state => state.settings);
 	const setSettings = useSettingsStore(state => state.setSettings);
+	const setManySettings = useSettingsStore(state => state.setManySettings);
 
 	const location = useLocation();
 	const pathname = location.pathname.replace("/", "");
@@ -393,15 +396,17 @@ const App = () => {
 				if (!window.fr?.fs) throw new Error("Filer API is not initialized");
 				const settingsData = await window.fr.fs.promises.readFile(SettingsPath, "utf-8");
 				const parsedSettings = JSON.parse(settingsData);
-				Object.entries(parsedSettings).forEach(([key, value]) => {
-					setSettings(key, value);
-				});
+				if (parsedSettings && typeof parsedSettings === "object") {
+					setManySettings(parsedSettings);
+				}
 			} catch (error) {
 				console.error("Error reading settings.json:", error);
-				setSettings("theme", "default");
-				setSettings("proxy", "sj");
-				setSettings("quicklinks", quickLinks);
-				setSettings("compact-tabs", false);
+				setManySettings({
+					theme: "default",
+					proxy: "sj",
+					quicklinks: quickLinks,
+					"compact-tabs": false,
+				});
 			} finally {
 				// Phones always open in Big Screen; not saved, so the setting still holds on bigger screens.
 				if (isPhoneScreen()) setSettings(TAB_VIEW_SETTING, true);
@@ -553,13 +558,19 @@ const App = () => {
 		return () => window.removeEventListener("keydown", onSpace);
 	}, []);
 
+	const moveTabRef = useRef(moveTab);
+	moveTabRef.current = moveTab;
+
 	useEffect(() => {
 		const handleKeys = (e: KeyboardEvent) => {
 			const key = e.key.toLowerCase();
+			const { tabs: liveTabs, newTab: openTab, closeTab: dropTab } = useTabsStore.getState();
+			const activeTab = liveTabs.find(t => t.current);
+			const { panelsOpen: isOpen, setPanelsOpen: setOpen } = usePanelsStore.getState();
 
 			if (platform.includes("Mac")) {
 				if (e.shiftKey && e.ctrlKey && key === "s") {
-					newTab({
+					openTab({
 						id: createId(),
 						title: "Settings",
 						url: "about:settings",
@@ -567,14 +578,10 @@ const App = () => {
 						displayUrl: "about:settings",
 					});
 				} else if (e.ctrlKey && key === "s") {
-					if (panelsOpen) {
-						setPanelsOpen(false);
-					} else {
-						setPanelsOpen(true);
-					}
+					setOpen(!isOpen);
 				}
 				if (e.ctrlKey && key === "t") {
-					newTab({
+					openTab({
 						id: createId(),
 						title: "New Tab",
 						url: "about:newtab",
@@ -582,25 +589,21 @@ const App = () => {
 					});
 				}
 				if (e.ctrlKey && key === "w") {
-					if (currentTab?.id) {
-						closeTab(currentTab.id);
+					if (activeTab?.id) {
+						dropTab(activeTab.id);
 					}
 				}
 				if (e.ctrlKey && key === "q") {
-					tabs.forEach(tab => {
-						closeTab(tab.id);
+					liveTabs.forEach(tab => {
+						dropTab(tab.id);
 					});
 				}
 			} else {
 				if (e.altKey && key === "s") {
-					if (panelsOpen) {
-						setPanelsOpen(false);
-					} else {
-						setPanelsOpen(true);
-					}
+					setOpen(!isOpen);
 				}
 				if (e.altKey && key === "t") {
-					newTab({
+					openTab({
 						id: createId(),
 						title: "New Tab",
 						url: "about:newtab",
@@ -608,13 +611,13 @@ const App = () => {
 					});
 				}
 				if (e.altKey && key === "w") {
-					if (currentTab?.id) {
-						closeTab(currentTab.id);
+					if (activeTab?.id) {
+						dropTab(activeTab.id);
 					}
 				}
 				if (e.altKey && key === "q") {
-					tabs.forEach(tab => {
-						closeTab(tab.id);
+					liveTabs.forEach(tab => {
+						dropTab(tab.id);
 					});
 				}
 			}
@@ -627,7 +630,7 @@ const App = () => {
 			const dir = ARROWS[e.key.toLowerCase()];
 			if (e.shiftKey && dir && !e.ctrlKey && !e.altKey && !e.metaKey) {
 				e.preventDefault();
-				moveTab(dir);
+				moveTabRef.current(dir);
 			}
 		};
 		window.addEventListener("keydown", handleKeys);
@@ -635,7 +638,7 @@ const App = () => {
 		return () => {
 			window.removeEventListener("keydown", handleKeys);
 		};
-	});
+	}, []);
 
 	// There is always a tab: closing the last one opens a new one.
 	useEffect(() => {
@@ -840,7 +843,11 @@ const App = () => {
 									<Home />
 								)}
 							</Suspense>
-							{layoutReady && tabView && <TabView />}
+							{layoutReady && tabView && (
+								<Suspense fallback={null}>
+									<TabView />
+								</Suspense>
+							)}
 						</div>
 						<div
 							className={
@@ -921,14 +928,18 @@ const App = () => {
 									{renderTabList(rail, peek, panelsOpen)}
 								</div>
 							)}
-							<QuickPlayer
-								className={`
+							{hasMusic && (
+								<Suspense fallback={null}>
+									<QuickPlayer
+										className={`
                                 ${rail ? "flex-none" : playerView === "bigplayer" ? "flex-[1.3]" : "flex-1"} min-h-0
-                                ${playerTabOpen || !hasMusic ? "hidden!" : ""}
+                                ${playerTabOpen ? "hidden!" : ""}
                             `}
-								panelsOpen={panelsOpen}
-								onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)}
-							/>
+										panelsOpen={panelsOpen}
+										onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)}
+									/>
+								</Suspense>
+							)}
 							<MusicAdBreak />
 							<CornerAdPlayer />
 						</div>

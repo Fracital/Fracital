@@ -79,7 +79,7 @@ export const GameStage = ({ containerRef, barStart, barEnd, dark, fullscreen, ch
 
 	const content = (
 		<BarHoldContext.Provider value={bar.hold}>
-			<div ref={barRef} className={`flex items-center justify-between gap-2 p-1.5 rounded-xl ${bar.inFlow ? (dark ? "bg-[#ffffff10]" : "bg-[#00000010]") : `${surface} shadow-[0_8px_30px_#00000060] backdrop-blur-md`}`}>
+			<div ref={barRef} className={`flex items-center justify-between gap-2 p-1.5 rounded-xl ${bar.inFlow ? (dark ? "bg-[#ffffff10]" : "bg-[#00000010]") : `${surface} shadow-[0_8px_30px_#00000060]`}`}>
 				<div className="flex min-w-0 items-center gap-2">{barStart}</div>
 				<div className="flex shrink-0 items-center gap-1">
 					{barEnd}

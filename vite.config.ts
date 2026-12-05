@@ -123,30 +123,28 @@ export default defineConfig({
 		rollupOptions: {
 			output: {
 				// Hash-only bundle names: no module names in shipped file names.
+				// Pure public third-party UI/crypto runtime chunks (v-core, v-icons) live in
+				// assets/lib/ so estrogen applies literal-pool + name passes outside the VM
+				// (React fiber walks and AES/ChaCha20 crypto run in native V8 JIT on Chromebooks).
 				entryFileNames: "assets/[hash].js",
-				chunkFileNames: "assets/[hash].js",
+				chunkFileNames(chunkInfo) {
+					return chunkInfo.name === "v-core" || chunkInfo.name === "v-icons" ? "assets/lib/[hash].js" : "assets/[hash].js";
+				},
 				assetFileNames: assetNaming.assetFileNames,
 				postBanner: assetNaming.postBanner,
 				manualChunks(id: string) {
-					// This chunk layout was made for the old shield VM, which kept vendor
-					// chunks native. estrogen compiles every chunk now; the layout stays
-					// because the full-VM build was validated with it.
-					// Bundler helpers (commonjs interop, preload) are shared by vendor and
-					// app code and are kept with the vendor chunks.
+					// Bundler helpers (commonjs interop, preload) stay in a tiny shared chunk.
 					if (id.startsWith("\0")) return "rt";
 					if (!id.includes("node_modules")) return undefined;
-					// @fortawesome/react-fontawesome (tagged String.raw templates) gets
-					// a third-party-only chunk.
-					if (id.includes("@fortawesome")) return "fortawesome";
-					// music-metadata's per-format parser chunks live in ONE vendor chunk
-					// with the core they share with the app.
+					// Pure public third-party core runtime: zero app or proxy strings.
+					if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|zustand|@noble\/ciphers|@noble\/hashes|@paralleldrive\/cuid2|clsx|tailwind-merge)\//.test(id)) {
+						return "v-core";
+					}
+					// Pure public icon libraries.
+					if (/node_modules\/(@heroicons|@fortawesome)\//.test(id)) return "v-icons";
+					// music-metadata's per-format parser chunks stay together in one lazy chunk.
 					if (/music-metadata|strtok3|token-types|file-type|uint8array-extras|@tokenizer|content-type|media-typer/.test(id)) return "mmeta";
-					// Every other package gets its own third-party-only chunk.
-					const pkg = id
-						.split("node_modules/")
-						.pop()
-						?.match(/^(@[^/]+\/[^/]+|[^/]+)/)?.[1];
-					return pkg ? `v-${pkg}` : undefined;
+					return undefined;
 				},
 			},
 		},

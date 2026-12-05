@@ -44,6 +44,8 @@ const VM_CALL = /[\w$]\(JSON\.parse\([^;]{0,120}\$[\w$]+\(0\)\)+(?:,\{[A-Za-z]+:
 const SCRIPT = /\.(?:js|mjs|cjs)$/;
 /** Filer: out of the VM like STomp's runtime (scripts/estrogen.toml says why), with estrogen's header. */
 const FILER = /^libs\/filer\.min\.js$/;
+/** Pure public third-party vendor chunks (React, icons, @noble) kept outside the VM for Chromebook performance. */
+const VENDOR_LIB = /^assets\/lib\/[A-Za-z0-9_-]{6,12}\.js$/;
 
 const dist = process.argv[2];
 if (!dist || process.argv.length > 3) {
@@ -82,7 +84,7 @@ const walk = dir =>
 		const p = join(dir, e.name);
 		return e.isDirectory() ? walk(p) : e.isFile() && SCRIPT.test(e.name) ? [p] : [];
 	});
-const counts = { scripts: 0, vm: 0, fallback: 0, unprotected: 0, runtime: 0, stomp: 0, library: 0, filer: 0 };
+const counts = { scripts: 0, vm: 0, fallback: 0, unprotected: 0, runtime: 0, stomp: 0, library: 0, filer: 0, vendorLib: 0 };
 const runtimes = [];
 for (const path of walk(distAbs)) {
 	const file = relative(distAbs, path).replace(/\\/g, "/");
@@ -111,6 +113,11 @@ for (const path of walk(distAbs)) {
 	if (FILER.test(file)) {
 		counts.filer++;
 		if (VM_CALL.test(code)) failures.push(`Filer in the VM: ${file}`);
+		continue;
+	}
+	if (VENDOR_LIB.test(file)) {
+		counts.vendorLib++;
+		if (VM_CALL.test(code)) failures.push(`Vendor lib in the VM: ${file}`);
 		continue;
 	}
 	counts.scripts++;

@@ -352,7 +352,7 @@ export const BarSettingsPanel = ({ bar, dark, title, className = "" }: { bar: Co
 	const option = (on: boolean) => `flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`;
 
 	return (
-		<div role="dialog" className={`flex w-64 flex-col gap-3 rounded-xl p-3 text-(--text-primary) shadow-[0_10px_40px_#00000060] backdrop-blur-xl ${surface} ${className}`}>
+		<div role="dialog" className={`flex w-64 flex-col gap-3 rounded-xl p-3 text-(--text-primary) shadow-[0_10px_40px_#00000060] ${surface} ${className}`}>
 			<span className="text-sm font-semibold">
 				<HolyText text={title} />
 			</span>

@@ -18,13 +18,27 @@ const LEGACY_LOADER_SRC = "/8f3c1a.js";
 // source is only for `vite dev`, which has no protected build.
 export const PROTECTED_LOADER = "libs/ld.js";
 
+let cachedLoaderBody: string | null = null;
+let cachedLoaderPath = "";
+
 export function getUncloakScriptContent(hostname: string): string {
+	const prefix = `var __a0=${JSON.stringify(appPath(hostname))};`;
+	if (cachedLoaderBody !== null && cachedLoaderPath.endsWith(PROTECTED_LOADER)) {
+		return prefix + cachedLoaderBody;
+	}
 	const candidatePaths = [resolve(process.cwd(), "dist", PROTECTED_LOADER), new URL("./uncloak-client.js", import.meta.url), resolve(process.cwd(), "src/server/uncloak-client.js")];
 	for (const candidate of candidatePaths) {
 		if (existsSync(candidate)) {
+			const body = readFileSync(candidate, "utf8");
+			const pathStr = String(candidate);
+			// Cache the production compiled loader in memory; keep dev source live-reloaded.
+			if (pathStr.endsWith(PROTECTED_LOADER)) {
+				cachedLoaderBody = body;
+				cachedLoaderPath = pathStr;
+			}
 			// The client pulls the app shell from the decoy's own per-domain asset
 			// URL, which it reads from this global.
-			return `var __a0=${JSON.stringify(appPath(hostname))};` + readFileSync(candidate, "utf8");
+			return prefix + body;
 		}
 	}
 	return "";
@@ -298,6 +312,16 @@ export function cloakRouting(options?: { cloaksDir?: string }): Plugin {
 export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }): MiddlewareHandler {
 	const cloakConfig = discoverCloakSites(options.cloaksDir);
 	const hostSet = new Set(cloakConfig.hosts.map(h => h.toLowerCase()));
+	const distIndex = resolve(options.distDir, "index.html");
+	const cachedDistIndex = existsSync(distIndex) ? readFileSync(distIndex, "utf8") : null;
+	// App-owned prefixes that never live inside a decoy site; skip synchronous disk probes for them.
+	const isAppAssetPrefix = (p: string) =>
+		p.startsWith("/vendor/") ||
+		p.startsWith("/libs/") ||
+		p.startsWith("/api/") ||
+		p.startsWith("/pipe/") ||
+		p.startsWith("/_/") ||
+		p === "/sw.js";
 
 	return async (c, next) => {
 		const hostname = hostnameOf(c.req.header("x-forwarded-host") || c.req.header("host") || "");
@@ -324,14 +348,15 @@ export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }
 		if (!hostRoot) return next();
 
 		if (pathname === "/1.html" || pathname === appPath(hostname)) {
-			const distIndex = resolve(options.distDir, "index.html");
-			if (existsSync(distIndex)) {
+			if (cachedDistIndex !== null) {
 				ensureSeedCookie(c);
 				c.header("Cache-Control", "no-store");
-				return c.html(injectAdTag(injectClientConfig(readFileSync(distIndex, "utf8")), hostname));
+				return c.html(injectAdTag(injectClientConfig(cachedDistIndex), hostname));
 			}
 			return next();
 		}
+
+		if (isAppAssetPrefix(pathname)) return next();
 
 		const filePath = resolveFilePath(hostRoot, pathname);
 		if (!filePath) return next();
@@ -345,6 +370,7 @@ export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }
 		}
 
 		c.header("Content-Type", mime);
+		c.header("Cache-Control", "public, max-age=3600");
 		return c.body(new Uint8Array(readFileSync(filePath)));
 	};
 }

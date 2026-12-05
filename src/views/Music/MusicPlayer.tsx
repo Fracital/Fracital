@@ -998,7 +998,7 @@ export const MusicPlayer = ({ query, className, onClose }: MusicPlayerProps) => 
 
 	return (
 		<div className={`${className ?? ""} @container overflow-hidden`}>
-			{currentTrack?.cover && <img src={currentTrack.cover} alt="" aria-hidden className="absolute inset-0 size-full object-cover scale-125 blur-3xl opacity-50 saturate-150 pointer-events-none" />}
+			{currentTrack?.cover && <img src={currentTrack.cover} alt="" aria-hidden className="absolute inset-0 size-full object-cover scale-110 blur-2xl opacity-50 saturate-125 pointer-events-none" />}
 			<div className={`absolute inset-0 pointer-events-none ${dark ? "bg-[#00000060]" : "bg-[#ffffff60]"}`} />
 
 			<div className="relative flex h-full w-full flex-col">

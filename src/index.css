@@ -5,7 +5,8 @@
 
 @font-face {
   font-family: Inter;
-  src: url(./assets/Inter.ttf) format("truetype");
+  src: url(./assets/Inter.woff2) format("woff2");
+  font-display: swap;
 }
 
 /* Apply the default theme before Filer and settings finish loading. */

@@ -4,6 +4,22 @@ import { DEFAULT_QUICK_LINKS, runUpdater } from "./updater";
 
 export const quickLinks = DEFAULT_QUICK_LINKS;
 
+let bundledGamesConfig: { flashGames: Record<string, string>; refreshGames: boolean; commitGames: () => Promise<void> } | null = null;
+let bundledGamesPromise: Promise<void> | null = null;
+
+/**
+ * Copies the bundled Flash games on demand (called when the Games view opens) so cold boot on
+ * Chromebooks does not download ~17.7 MB of SWF files into IndexedDB for users who never open Games.
+ */
+export const ensureBundledGames = (): Promise<void> => {
+	if (bundledGamesPromise) return bundledGamesPromise;
+	if (!bundledGamesConfig) return Promise.resolve();
+	const { flashGames, refreshGames, commitGames } = bundledGamesConfig;
+	bundledGamesPromise = copyBundledGames(flashGames, refreshGames, commitGames);
+	window.gamesReady = bundledGamesPromise;
+	return bundledGamesPromise;
+};
+
 export const init = async () => {
 	if (typeof window === "undefined" || !window.localStorage) throw Error("Cannot reach LocalStorage");
 
@@ -39,9 +55,9 @@ export const init = async () => {
 		/* defaults apply */
 	}
 
-	// The bundled games are copied in the background: nothing else at startup needs them (the Games page follows
-	// the folder as files land). window.gamesReady settles once they're in.
-	window.gamesReady = copyBundledGames(flashGames, refreshGames, commitGames);
+	// Defer copying the ~17.7 MB bundled Flash assets until Games is opened (ensureBundledGames).
+	bundledGamesConfig = { flashGames, refreshGames, commitGames };
+	window.gamesReady = Promise.resolve();
 	console.log("%cFracital%c: %cinit%c()", "color: #fb74fe", "color: #ff7b72", "color: #c7a1f2", "color: #79c0ff");
 };
 
@@ -80,7 +96,7 @@ const copyBundledGames = async (flashGames: Record<string, string>, refreshGames
 		let text = "";
 		let bytes: Uint8Array;
 		try {
-			const response = await fetch(assetUrl, { cache: "no-store" });
+			const response = await fetch(assetUrl);
 			const contentType = response.headers.get("content-type") ?? "";
 			if (!response.ok || (!isText && contentType.includes("text/html"))) throw new Error(`HTTP ${response.status}`);
 			if (isText) text = await response.text();

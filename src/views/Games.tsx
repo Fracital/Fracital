@@ -12,6 +12,7 @@ import { updatePageTab } from "../libs/aboutPages";
 import { postGameEvent, recordGamePlay } from "../libs/gameHistory";
 import { prepareGame, syncGame, trackGameSession } from "../libs/gameSaves";
 import { ensureInstalledGames, type InstalledGame, loadGameData, refreshInstalledGames, toggleFavorite as toggleFavoriteGame, useFavoriteGames, useInstalledGames } from "../libs/installedGames";
+import { ensureBundledGames } from "../libs/init";
 import { useSettingsStore, useTabsStore } from "../store";
 import { GamesPath } from "../types";
 
@@ -72,6 +73,10 @@ const Games = ({ query, className }: GamesProps) => {
 	// The player mounts only once the game's cloud save (if any) is in place.
 	const [savesReadyFor, setSavesReadyFor] = useState<string | null>(null);
 	const savesReady = !!selectedGame && savesReadyFor === selectedGame.id;
+
+	useEffect(() => {
+		void ensureBundledGames().then(() => void refreshInstalledGames());
+	}, []);
 
 	useEffect(() => {
 		if (!selectedGame) return;

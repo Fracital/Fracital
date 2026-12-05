@@ -189,7 +189,10 @@ export function switchAdsToStomp(): void {
 }
 
 let probeStarted = false;
-const DIRECT_PROBE_MS = 1500;
+// Give 2-4 core Chromebooks extra headroom for direct js.rev.iq to boot before falling back to STomp.
+// Blocked networks still fail over immediately (0 ms) via the script error / __frRevFailed listener.
+const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const DIRECT_PROBE_MS = IS_LOW_SPEC ? 3500 : 1500;
 
 /**
  * Direct-first ad transport probe: lets residential/unblocked clients load

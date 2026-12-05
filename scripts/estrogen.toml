@@ -22,7 +22,7 @@ vendor = []
 [options]
 # Vite emits the app chunks as ES modules. Every other file is a classic
 # script (index.html script tags, importScripts, AMD) and is compiled as one.
-module_globs = ['assets/*.js']
+module_globs = ['assets/*.js', 'assets/lib/*.js']
 # One copy of the VM runtime that every module chunk imports.
 shared_runtime = true
 # STomp's runtime (its classic scripts under vendor/rt/: the inject bundles,
@@ -49,4 +49,8 @@ shared_runtime = true
 # with none of the app's strings, and in the VM its work ran in the bytecode
 # interpreter: each load of fracit.al froze Firefox for about 4.4 s, against
 # 0.5 s with Filer outside it (2026-12-01).
-no_vm_globs = ['vendor/rt/*.js', 'libs/filer.min.js']
+# Pure public third-party libraries (React, ReactDOM, Zustand, icons, @noble/ciphers)
+# emitted under assets/lib/ carry zero app or proxy strings; running them outside
+# the bytecode interpreter eliminates ~50% of active CPU time on low-end Chromebooks
+# while keeping estrogen's literal pool, identifier mangling and canary check on.
+no_vm_globs = ['vendor/rt/*.js', 'libs/filer.min.js', 'assets/lib/*.js']
