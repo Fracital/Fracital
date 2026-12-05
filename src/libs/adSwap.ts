@@ -185,11 +185,22 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 		const wrapper = doc.createElement("div");
 		wrapper.style.cssText = "position:absolute;overflow:hidden;opacity:0;pointer-events:none;transition:opacity 180ms ease;background:#141418;";
 
-		const iframe = doc.createElement("iframe");
+		const iframe = window.document.createElement("iframe");
 		iframe.style.cssText = "width:100%;height:100%;border:0;display:block;color-scheme:dark;background:transparent;";
 		iframe.setAttribute("scrolling", "no");
 		wrapper.appendChild(iframe);
 		sh.appendChild(wrapper);
+
+		// Appending into `doc` adopts `iframe` into Scramjet's shimmed realm; pin `src` and
+		// `setAttribute` to Fracital's native host descriptors so neither direct /_/v nor
+		// STomp's /vendor/rt/v-* gets rewritten through /~/sj/.
+		const nativeSrc = Object.getOwnPropertyDescriptor(window.HTMLIFrameElement.prototype, "src");
+		if (nativeSrc) Object.defineProperty(iframe, "src", { ...nativeSrc, configurable: true });
+		const nativeSetAttr = window.Element.prototype.setAttribute;
+		Object.defineProperty(iframe, "setAttribute", {
+			value: (name: string, val: string) => nativeSetAttr.call(iframe, name, val),
+			configurable: true,
+		});
 
 		const state = useAdStompStore.getState();
 		let stFrame: StompFrame | null = null;
