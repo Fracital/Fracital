@@ -73,6 +73,17 @@ export const BULLSHIT_BLOCK_PATTERNS: readonly string[] = [
 	hostGlob("aniview.com"),
 	hostGlob("brid.tv"),
 	hostGlob("imasdk.googleapis.com"),
+	// YouTube first-party video-ad endpoints & tracking
+	hostGlob("youtube.com", "/pagead/*"),
+	hostGlob("youtube.com", "/ptracking*"),
+	hostGlob("youtube.com", "/api/stats/ads*"),
+	hostGlob("youtube.com", "/get_midroll_info*"),
+	hostGlob("youtube.com", "/pcs/activeview*"),
+	hostGlob("youtube.com", "/youtubei/v1/ad_break*"),
+	hostGlob("googleads.g.doubleclick.net"),
+	hostGlob("static.doubleclick.net"),
+	hostGlob("pagead2.googlesyndication.com", "/pagead/gen_204*"),
+	hostGlob("pagead2.googlesyndication.com", "/pcs/*"),
 	// Ad-auction / bid / viewability / telemetry bloat
 	hostGlob("doubleclick.net", "/gampad/*"),
 	hostGlob("doubleclick.net", "/pcs/*"),
@@ -166,12 +177,8 @@ function markEl(el,size){
 	if(!el||!el.setAttribute)return;
 	var sz=size||[300,250];
 	el.setAttribute("data-rs",sz[0]+"x"+sz[1]);
-	try{
-		var r=el.getBoundingClientRect();
-		if(r.width<100)el.style.minWidth=sz[0]+"px";
-		if(r.height<40)el.style.minHeight=sz[1]+"px";
-		if(getComputedStyle(el).display==="inline")el.style.display="inline-block";
-	}catch(e){}
+	// Do NOT force display/minHeight here: attachAdSwap checks adblock/premium live and only
+	// reveals slots it actually fills with a RevIQ creative, preventing blank empty holes.
 	try{w.dispatchEvent(new CustomEvent("__rs",{detail:{w:sz[0],h:sz[1]}}));}catch(e){}
 }
 
@@ -325,5 +332,129 @@ aps.fetchBids=function(opts,cb){
 aps.setDisplayBids=function(){};
 aps.targetingKeys=function(){return [];};
 w.apstag=aps;
+
+// 5. YouTube video-ad blocker + sidebar/banner RevIQ display slot replacer
+var host="";
+try{host=(ctx.origin?new URL(ctx.origin).hostname:"")||(w.location&&w.location.hostname)||"";}catch(e){}
+if(/(^|\.)youtube\.com$/i.test(host)){
+	var stripYt=function(o){
+		if(!o||typeof o!=="object")return o;
+		try{
+			if(o.adPlacements)o.adPlacements=[];
+			if(o.playerAds)o.playerAds=[];
+			if(o.adSlots)o.adSlots=[];
+			if(o.adBreakHeartbeatParams)delete o.adBreakHeartbeatParams;
+			if(o.auxiliaryUi&&o.auxiliaryUi.messageRenderers&&o.auxiliaryUi.messageRenderers.enforcementMessageViewModel){
+				delete o.auxiliaryUi.messageRenderers.enforcementMessageViewModel;
+			}
+		}catch(e){}
+		return o;
+	};
+	var _ytpr=stripYt(w.ytInitialPlayerResponse);
+	try{
+		Object.defineProperty(w,"ytInitialPlayerResponse",{
+			configurable:true,
+			get:function(){return _ytpr;},
+			set:function(v){_ytpr=stripYt(v);}
+		});
+	}catch(e){}
+
+	// Strip adPlacements/playerAds/adSlots from SPA /youtubei/v1/player and /next responses
+	if(typeof w.fetch==="function"){
+		var origFetch=w.fetch;
+		w.fetch=function(input,init){
+			var url=typeof input==="string"?input:(input&&input.url)||"";
+			var p=origFetch.apply(this,arguments);
+			if(url.indexOf("/youtubei/v1/player")===-1&&url.indexOf("/youtubei/v1/next")===-1)return p;
+			return p.then(function(res){
+				try{
+					var ct=(res.headers&&res.headers.get("content-type"))||"";
+					if(ct.indexOf("json")===-1)return res;
+					return res.clone().json().then(function(data){
+						stripYt(data);
+						if(data&&data.playerResponse)stripYt(data.playerResponse);
+						var hdrs=new Headers(res.headers);
+						hdrs.delete("content-length");
+						return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:hdrs});
+					}).catch(function(){return res;});
+				}catch(e){return res;}
+			});
+		};
+	}
+
+	// Safety net: instantly skip/mute any stitched ad that slips past player JSON stripping,
+	// restoring the user's mute state once the real video resumes. Uses a class-only
+	// MutationObserver on #movie_player instead of a permanent 400ms poll.
+	var savedMuted=null;
+	var adSkipTimer=0;
+	var kickYtAd=function(){
+		try{
+			var d=w.document;
+			if(!d)return;
+			var player=d.querySelector(".html5-video-player.ad-showing");
+			if(player){
+				var v=player.querySelector("video");
+				if(v){
+					if(savedMuted===null)savedMuted=v.muted;
+					v.muted=true;
+					if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.1){
+						v.currentTime=v.duration;
+					}
+				}
+				var btn=player.querySelector(".ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button");
+				if(btn&&typeof btn.click==="function")btn.click();
+				if(!adSkipTimer)adSkipTimer=w.setInterval(kickYtAd,250);
+			}else{
+				if(adSkipTimer){w.clearInterval(adSkipTimer);adSkipTimer=0;}
+				if(savedMuted!==null){
+					var mv=d.querySelector(".html5-video-player video");
+					if(mv)mv.muted=savedMuted;
+					savedMuted=null;
+				}
+			}
+		}catch(e){}
+	};
+	var markYtSlots=function(){
+		try{
+			var d=w.document;
+			if(!d)return;
+			var side=d.getElementById("player-ads");
+			if(side&&!side.getAttribute("data-rs")){
+				markEl(side,[300,250]);
+			}
+			var mast=d.getElementById("masthead-ad");
+			if(mast&&!mast.getAttribute("data-rs")){
+				markEl(mast,[728,90]);
+			}
+			var slots=d.querySelectorAll("ytd-ad-slot-renderer:not([data-rs]),ytd-companion-slot-renderer:not([data-rs])");
+			for(var i=0;i<slots.length&&i<2;i++){
+				markEl(slots[i],[300,250]);
+			}
+		}catch(e){}
+	};
+	var watchedPlayer=null;
+	var watchPlayer=function(){
+		try{
+			var d=w.document;
+			var mp=d&&(d.getElementById("movie_player")||d.querySelector(".html5-video-player"));
+			if(!mp||mp===watchedPlayer)return;
+			watchedPlayer=mp;
+			new w.MutationObserver(kickYtAd).observe(mp,{attributes:true,attributeFilter:["class"]});
+			kickYtAd();
+		}catch(e){}
+	};
+	var bootYtDom=function(){
+		watchPlayer();
+		markYtSlots();
+		w.setTimeout(function(){watchPlayer();markYtSlots();},1500);
+		w.setTimeout(function(){watchPlayer();markYtSlots();},4000);
+	};
+	if(w.document&&w.document.readyState==="loading"){
+		w.addEventListener("DOMContentLoaded",bootYtDom,{once:true});
+	}else{
+		setTimeout(bootYtDom,0);
+	}
+	w.addEventListener("yt-navigate-finish",function(){setTimeout(function(){watchPlayer();markYtSlots();},500);});
+}
 }catch(e){}
 `;

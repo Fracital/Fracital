@@ -252,10 +252,11 @@ export const bootStomp = (): Promise<StompController> => {
 				serviceworker: registration,
 				// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
 				...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
-				// Default (extension off): disable STomp's heavy WASM EasyList blocker and use our
-				// smart bullshit-blocker + stealth ad-SDK shims so replaceable slots render RevIQ ads.
-				// Extension on: enable STomp's full built-in adblocker and block replaceable SDKs too.
-				...(adblockOn ? {} : { adblock: false, hooks: { init: { post: { source: AD_SHIM_HOOK_SOURCE } } } }),
+				// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
+				// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
+				// extension is OFF (default), layer our stealth SDK shims so display slots render RevIQ ads.
+				// When the extension is ON, omit the shims so zero ads (not even ours) appear.
+				...(adblockOn ? {} : { hooks: { init: { post: { source: AD_SHIM_HOOK_SOURCE } } } }),
 				// A descriptor: the controller imports and constructs the transport
 				// in its own worker, off this thread, which is what lets a proxied
 				// page's synchronous XHR complete.

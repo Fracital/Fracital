@@ -92,6 +92,10 @@ interface SwappedSlot {
 	tag: string;
 	filled: boolean;
 	fixed: boolean;
+	/** Declared width/height from `data-rs="WxH"` when the target was hidden by uBlock cosmetic rules. */
+	declaredSize: readonly [number, number] | null;
+	/** True when we overrode display/min-size on `target` upon RevIQ `"playing"`. */
+	unhidTarget: boolean;
 }
 
 /**
@@ -167,7 +171,18 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 				continue;
 			}
 			if (rect.width < 100 || rect.height < 40) {
-				entry.wrapper.style.display = "none";
+				// While waiting for RevIQ fill on a uBlock-hidden slot, keep the invisible overlay iframe
+				// at its declared size so GPT/Prebid can bid without reserving any blank space in page layout.
+				if (!entry.filled && entry.declaredSize) {
+					entry.wrapper.style.display = "block";
+					entry.wrapper.style.position = "fixed";
+					entry.wrapper.style.left = "0px";
+					entry.wrapper.style.top = "0px";
+					entry.wrapper.style.width = `${entry.declaredSize[0]}px`;
+					entry.wrapper.style.height = `${entry.declaredSize[1]}px`;
+				} else {
+					entry.wrapper.style.display = "none";
+				}
 				continue;
 			}
 			const fixed = entry.fixed;
@@ -201,7 +216,46 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		return false;
 	};
 
-	const mountSwap = (doc: Document, target: HTMLElement, kind: RevSlotKind, rect: DOMRect) => {
+	const parseDeclaredSize = (el: HTMLElement): readonly [number, number] | null => {
+		const raw = el.getAttribute("data-rs");
+		if (!raw) return null;
+		const m = /^(\d+)x(\d+)$/.exec(raw);
+		if (!m) return null;
+		const w = Number(m[1]);
+		const h = Number(m[2]);
+		return w >= 100 && h >= 40 ? [w, h] : null;
+	};
+
+	const revealTarget = (entry: SwappedSlot) => {
+		if (!entry.declaredSize || entry.unhidTarget) return;
+		const [dw, dh] = entry.declaredSize;
+		try {
+			const cs = win.getComputedStyle(entry.target);
+			if (cs.display === "none") entry.target.style.setProperty("display", "block", "important");
+			entry.target.style.setProperty("visibility", "visible", "important");
+			const r = entry.target.getBoundingClientRect();
+			if (r.width < 100) entry.target.style.setProperty("min-width", `${dw}px`, "important");
+			if (r.height < 40) entry.target.style.setProperty("min-height", `${dh}px`, "important");
+			entry.unhidTarget = true;
+		} catch {
+			// ignore
+		}
+	};
+
+	const restoreTarget = (entry: SwappedSlot) => {
+		if (!entry.unhidTarget) return;
+		entry.unhidTarget = false;
+		try {
+			entry.target.style.removeProperty("display");
+			entry.target.style.removeProperty("visibility");
+			entry.target.style.removeProperty("min-width");
+			entry.target.style.removeProperty("min-height");
+		} catch {
+			// ignore
+		}
+	};
+
+	const mountSwap = (doc: Document, target: HTMLElement, kind: RevSlotKind, width: number, declaredSize: readonly [number, number] | null) => {
 		if (swaps.size >= MAX_SWAPS_PER_PAGE || isAlreadyCovered(target)) return;
 		const sh = ensureOverlay(doc);
 		if (!sh) return;
@@ -230,7 +284,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 
 		const state = useAdStompStore.getState();
 		let stFrame: StompFrame | null = null;
-		const mw = Math.round(rect.width);
+		const mw = Math.round(width);
 		if (state.mode === "stomp" && state.controller) {
 			stFrame = state.controller.createFrame(iframe);
 			const url = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
@@ -240,17 +294,23 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			iframe.src = `${window.location.origin}/_/v?${params.toString()}`;
 		}
 
-		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false, fixed: isFixedOrSticky(win, target) });
+		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false });
 		scheduleSync();
 	};
 
-	const scan = () => {
+	const scan = (fromShim = false) => {
 		scanTimer = 0;
-		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || scanCount >= MAX_SCANS || isAdFreeNow(pageUrl)) {
+		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || isAdFreeNow(pageUrl)) {
 			mo?.disconnect();
 			return;
 		}
-		scanCount++;
+		if (!fromShim) {
+			if (scanCount >= MAX_SCANS) {
+				mo?.disconnect();
+				return;
+			}
+			scanCount++;
+		}
 		let doc: Document;
 		try {
 			doc = win.document;
@@ -293,23 +353,33 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		for (const el of candidates) {
 			if (swaps.size >= MAX_SWAPS_PER_PAGE) break;
 			if (!el.isConnected || SKIP_TAGS.has(el.tagName) || isAlreadyCovered(el)) continue;
+			const declared = parseDeclaredSize(el);
 			const rect = el.getBoundingClientRect();
-			const kind = classifySlotSize(rect.width, rect.height);
+			const w = rect.width >= 100 ? rect.width : declared?.[0] ?? 0;
+			const h = rect.height >= 40 ? rect.height : declared?.[1] ?? 0;
+			const kind = classifySlotSize(w, h);
 			if (!kind) continue;
-			try {
-				const cs = win.getComputedStyle(el);
-				if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
-			} catch {
-				continue;
+			if (!declared) {
+				try {
+					const cs = win.getComputedStyle(el);
+					if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+				} catch {
+					continue;
+				}
 			}
-			mountSwap(doc, el, kind, rect);
+			mountSwap(doc, el, kind, w, declared);
 		}
 		if (swaps.size) scheduleSync();
 	};
 
 	const scheduleScan = () => {
 		if (destroyed || scanTimer || swaps.size >= MAX_SWAPS_PER_PAGE) return;
-		scanTimer = window.setTimeout(scan, SCAN_DEBOUNCE_MS);
+		scanTimer = window.setTimeout(() => scan(false), SCAN_DEBOUNCE_MS);
+	};
+	const scheduleShimScan = () => {
+		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE) return;
+		window.clearTimeout(scanTimer);
+		scanTimer = window.setTimeout(() => scan(true), 120);
 	};
 
 	// Listen for our RevIQ frames announcing "playing" or "open" (both direct postMessage and STomp __frAdBridge).
@@ -322,10 +392,14 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 				void openAdUrl(data.url);
 			} else if (data.state === "playing") {
 				entry.filled = true;
+				revealTarget(entry);
 				entry.wrapper.style.opacity = "1";
 				entry.wrapper.style.pointerEvents = "auto";
 				muteOriginalMedia(entry.target);
+				scheduleSync();
 			} else if (data.state === "empty" || data.state === "error") {
+				entry.filled = false;
+				restoreTarget(entry);
 				entry.wrapper.style.opacity = "0";
 				entry.wrapper.style.pointerEvents = "none";
 			}
@@ -336,7 +410,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 	window.addEventListener("message", onMessage);
 	try {
 		win.addEventListener("message", onMessage);
-		win.addEventListener("__rs", scheduleScan);
+		win.addEventListener("__rs", scheduleShimScan);
 		win.addEventListener("scroll", scheduleSync, { passive: true });
 		win.addEventListener("resize", scheduleResizeSync, { passive: true });
 	} catch {
@@ -380,13 +454,14 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			if (rafSync) win.cancelAnimationFrame(rafSync);
 			mo?.disconnect();
 			win.removeEventListener("message", onMessage);
-			win.removeEventListener("__rs", scheduleScan);
+			win.removeEventListener("__rs", scheduleShimScan);
 			win.removeEventListener("scroll", scheduleSync);
 			win.removeEventListener("resize", scheduleResizeSync);
 		} catch {
 			// ignore
 		}
 		window.removeEventListener("message", onMessage);
+		for (const entry of swaps.values()) restoreTarget(entry);
 		hostEl?.remove();
 		swaps.clear();
 	};

@@ -83,3 +83,25 @@ test("AD_SHIM_HOOK_SOURCE runs as a STomp hook body and installs googletag/adsby
 	assert.equal(fakeWin.pbjs.libLoaded, true);
 	assert.equal(typeof fakeWin.apstag.fetchBids, "function");
 });
+
+test("AD_SHIM_HOOK_SOURCE strips YouTube adPlacements/playerAds/adSlots from ytInitialPlayerResponse", () => {
+	const fn = new Function(AD_SHIM_HOOK_SOURCE);
+	const fakeWin: Record<string, any> = {
+		document: { readyState: "loading", getElementById: () => null, querySelectorAll: () => [] },
+		addEventListener: () => undefined,
+		dispatchEvent: () => true,
+		setInterval: () => 0,
+		setTimeout: () => 0,
+	};
+	fn.call(fakeWin, { isTop: true, nested: false, kind: "document", origin: "https://www.youtube.com", window: fakeWin });
+	fakeWin.ytInitialPlayerResponse = {
+		videoDetails: { title: "Demo" },
+		adPlacements: [{ adPlacementRenderer: {} }],
+		playerAds: [{ playerLegacyDesktopWatchAdsRenderer: {} }],
+		adSlots: [{ adSlotRenderer: {} }],
+	};
+	assert.deepEqual(fakeWin.ytInitialPlayerResponse.adPlacements, []);
+	assert.deepEqual(fakeWin.ytInitialPlayerResponse.playerAds, []);
+	assert.deepEqual(fakeWin.ytInitialPlayerResponse.adSlots, []);
+	assert.equal(fakeWin.ytInitialPlayerResponse.videoDetails.title, "Demo");
+});
