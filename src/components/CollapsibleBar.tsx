@@ -142,7 +142,7 @@ interface HoverRevealOptions {
 /** How long a revealed bar stays after the pointer leaves it, so brushing past its edge doesn't drop it. */
 const HIDE_DELAY_MS = 800;
 /** How often a revealed bar checks that the pointer is still on it, for the moves no event tells us about. */
-const HOVER_CHECK_MS = 100;
+const HOVER_CHECK_MS = 250;
 
 /** A touchscreen (no pointer that hovers): an auto-hidden bar can't come back by hovering, so it offers a handle to tap. */
 export const useNoHover = () => {
@@ -185,6 +185,7 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 		// The last place an event put the pointer, and whether it has since left the window. A finger (no hover) is
 		// left to taps.
 		let lastY = Number.NaN;
+		let lastMoveAt = 0;
 		let outside = false;
 		let touch = false;
 		const inZone = (y: number) => {
@@ -209,6 +210,7 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 		const at = (e: PointerEvent, y: number) => {
 			const { edge, bar, setRevealed } = opts.current;
 			lastY = y;
+			lastMoveAt = performance.now();
 			outside = false;
 			touch = e.pointerType === "touch";
 			if (inZone(y)) {
@@ -251,6 +253,11 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 		};
 		check.current = () => {
 			if (touch) return;
+			// Skip expensive :hover + getBoundingClientRect checks when a fresh pointermove just arrived.
+			if (!outside && performance.now() - lastMoveAt < 200 && inZone(lastY)) {
+				stay();
+				return;
+			}
 			// On the bar, or still at the edge that brought it out.
 			if (opts.current.bar()?.matches(":hover") || (!outside && inZone(lastY) && !lastYStale())) stay();
 			else hideSoon();
@@ -299,7 +306,6 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 		barEl?.addEventListener("pointerenter", stay);
 		barEl?.addEventListener("pointerleave", onBarLeave);
 		attachFrames();
-		const timer = window.setInterval(attachFrames, 1000);
 		return () => {
 			live = false;
 			check.current = null;
@@ -310,7 +316,6 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 			el.removeEventListener(el instanceof Document ? "pointerout" : "pointerleave", onLeave);
 			barEl?.removeEventListener("pointerenter", stay);
 			barEl?.removeEventListener("pointerleave", onBarLeave);
-			window.clearInterval(timer);
 		};
 	}, [enabled, threshold]);
 };

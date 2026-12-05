@@ -50,7 +50,7 @@ import type { linkProps } from "../views/Home";
 import { useModal } from "../components/Modal/ModalContext";
 import { QuickLinkEditor } from "../components/Modal/QuickLinkEditor";
 import { Modal } from "../components/Modal/Modal";
-import { changeProxy, EXPERIMENTAL_PROXIES_SETTING, TAB_VIEW_SETTING, getLogin, getProxy, isProxyEngine, type ProxyEngine } from "../types";
+import { changeProxy, TAB_VIEW_SETTING, getLogin, getProxy, isProxyEngine, type ProxyEngine } from "../types";
 import { useStompStore } from "../libs/stompEngine";
 import { getMe, signOut } from "../libs/auth";
 import { useEngineVersions } from "../libs/proxyEngines";
@@ -328,14 +328,14 @@ const FracitalLogo = ({ className }: { className: string }) => (
 
 const Shell = () => {
 	const newTab = useTabsStore(state => state.newTab);
-	const tabs = useTabsStore(state => state.tabs);
-	const currentTab = tabs.find(tab => tab.current === true);
+	const currentTab = useTabsStore(state => state.tabs.find(tab => tab.current === true));
+	const tabCount = useTabsStore(state => state.tabs.length);
 	const updateTab = useTabsStore(state => state.updateTab);
 	const currentTabLoading = useTabLoadingStore(state => (currentTab ? Boolean(state.loading[currentTab.id]) : false));
 
 	const settings = useSettingsStore(state => state.settings);
 
-	const [proxy, setProxy] = useState<ProxyEngine>("sj");
+	const [proxy, setProxy] = useState<ProxyEngine>("st");
 	const proxyUserChangedRef = useRef(false);
 
 	const navButtonsRef = useRef<HTMLDivElement>(null);
@@ -370,10 +370,8 @@ const Shell = () => {
 
 	const versions = useEngineVersions();
 	const { uv: uvVersion, sj: sjVersion } = versions;
-	// The engines on offer: stomp only behind the experimental proxies setting.
-	const experimentalProxies = settings[EXPERIMENTAL_PROXIES_SETTING] === true;
-	const engines: ProxyEngine[] = experimentalProxies ? ["sj", "uv", "st"] : ["sj", "uv"];
-	const shownProxy: ProxyEngine = engines.includes(proxy) ? proxy : "sj";
+	const engines: ProxyEngine[] = ["st", "sj", "uv"];
+	const shownProxy: ProxyEngine = engines.includes(proxy) ? proxy : "st";
 	const stompStatus = useStompStore(state => state.status);
 	const stompStale = useStompStore(state => state.stale);
 	// The controller's build string (version plus commit), known once it booted.
@@ -505,13 +503,16 @@ const Shell = () => {
 	const openPage = (url: string, title: string, icon: React.ReactNode = null) => newTab({ id: createId(), url, displayUrl: url, title, icon, current: true });
 
 	const rowRef = useRef<HTMLDivElement>(null);
-	const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
-	const compact = width < COMPACT_WIDTH;
-	const tiny = width < TINY_WIDTH;
+	const [{ compact, tiny }, setBreakpoint] = useState({ compact: false, tiny: false });
 	useEffect(() => {
 		const el = rowRef.current;
 		if (!el) return;
-		const measure = () => setWidth(el.clientWidth);
+		const measure = () => {
+			const w = el.clientWidth;
+			const nextCompact = w < COMPACT_WIDTH;
+			const nextTiny = w < TINY_WIDTH;
+			setBreakpoint(prev => (prev.compact === nextCompact && prev.tiny === nextTiny ? prev : { compact: nextCompact, tiny: nextTiny }));
+		};
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(el);
@@ -546,7 +547,7 @@ const Shell = () => {
 	});
 
 	const goHistory = (step: -1 | 1) => {
-		const currTab = tabs.find(tab => tab.current);
+		const currTab = currentTab;
 		if (!currTab) return;
 		const currTabId = currTab.id;
 		const history = useTabsStore.getState().getHistory(currTabId);
@@ -573,7 +574,7 @@ const Shell = () => {
 					<HomeIcon className="size-4.5 text-(--text-tertiary) cursor-pointer group-hover:text-(--text-primary) duration-300" />
 				</button>
 			)}
-			<button className={navButtonClass} title="Refresh Page" onClick={() => window.dispatchEvent(new CustomEvent("reload-tab", { detail: { tab: tabs.find(tab => tab.current)?.id ?? null } }))}>
+			<button className={navButtonClass} title="Refresh Page" onClick={() => window.dispatchEvent(new CustomEvent("reload-tab", { detail: { tab: currentTab?.id ?? null } }))}>
 				<ArrowPathIcon className={"size-4.5 stroke-current stroke-1 text-(--text-tertiary) cursor-pointer group-hover:text-(--text-primary) group-hover:rotate-180 duration-300" + (currentTabLoading ? " view-load-spin" : "")} />
 			</button>
 			<button className={navButtonClass} title="Go back" onClick={() => goHistory(-1)}>
@@ -686,7 +687,7 @@ const Shell = () => {
 	const { ref: tabViewRef, placeholder: tabViewAttrs } = useHolyAttr({ title: tabViewOpen ? "Close tabs" : "Show tabs", "aria-label": tabViewOpen ? "Close tabs" : "Show tabs" });
 	const tabViewButton = tabView && (
 		<ShellButton ref={tabViewRef} {...tabViewAttrs} aria-pressed={tabViewOpen} onClick={() => setTabViewOpen(!tabViewOpen)}>
-			<TabCountIcon count={tabs.length} className="size-8" />
+			<TabCountIcon count={tabCount} className="size-8" />
 		</ShellButton>
 	);
 	const openCompactMenu = (e: React.MouseEvent<HTMLElement>) => {
@@ -730,7 +731,9 @@ const Shell = () => {
 						</button>
 						{navPill(true)}
 					</div>
-					<div className="relative flex flex-1 min-w-0 items-center">{tabs && tabs.length > 0 ? tabs.map((tab, index) => <Search tab={tab} key={index} />) : <Search />}</div>
+					<div className="relative flex flex-1 min-w-0 items-center">
+						<Search tab={currentTab} />
+					</div>
 				</div>
 				<div className="flex shrink-0 items-center justify-end gap-2.5">
 					{compact ? (
@@ -881,23 +884,21 @@ const Shell = () => {
 												{sjVersion}
 											</span>
 										</div>
-										{experimentalProxies && (
-											<div
-												className={
-													"flex items-center justify-center gap-2 duration-150" +
-													" " +
-													`
+										<div
+											className={
+												"flex items-center justify-center gap-2 duration-150" +
+												" " +
+												`
                                 ${shownProxy === "st" ? "" : "absolute opacity-0 pointer-events-none"}
                             `
-												}
-											>
-												<HolyText as="span" className="text-(--text-secondary) group-hover:text-(--text-primary) font-bold text-lg duration-150" text="Stomp" />
-												<span className="max-w-16 truncate text-(--text-tertiary) group-hover:text-(--text-primary) font-semibold duration-150" title={stompBuild}>
-													{stompBuild}
-												</span>
-												{stompState && <HolyText as="span" className="text-(--text-tertiary) group-hover:text-(--text-primary) font-medium text-sm duration-150" text={stompState} />}
-											</div>
-										)}
+											}
+										>
+											<HolyText as="span" className="text-(--text-secondary) group-hover:text-(--text-primary) font-bold text-lg duration-150" text="Stomp" />
+											<span className="max-w-16 truncate text-(--text-tertiary) group-hover:text-(--text-primary) font-semibold duration-150" title={stompBuild}>
+												{stompBuild}
+											</span>
+											{stompState && <HolyText as="span" className="text-(--text-tertiary) group-hover:text-(--text-primary) font-medium text-sm duration-150" text={stompState} />}
+										</div>
 									</div>
 								</div>
 								<ChevronUpDownIcon className="size-5 text-(--text-tertiary) group-hover:text-(--text-secondary) stroke-current stroke-1 cursor-pointer duration-150" />

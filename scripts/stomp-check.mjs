@@ -86,8 +86,7 @@ const selectStomp = async () => {
 				try {
 					data = JSON.parse(await fs.readFile(path, "utf8"));
 				} catch {}
-				if (data["experimental-proxies"] === true && data.proxy === "st") return true;
-				data["experimental-proxies"] = true;
+				if (data.proxy === "st") return true;
 				data.proxy = "st";
 				await fs.writeFile(path, JSON.stringify(data, null, 2), "utf8");
 				await new Promise(r => setTimeout(r, 250));
@@ -99,7 +98,7 @@ const selectStomp = async () => {
 		const selected = await page.evaluate(async () => {
 			try {
 				const data = JSON.parse(await window.fr.fs.promises.readFile("/settings.json", "utf8"));
-				return data["experimental-proxies"] === true && data.proxy === "st";
+				return data.proxy === "st";
 			} catch {
 				return false;
 			}
@@ -109,41 +108,16 @@ const selectStomp = async () => {
 	throw new Error("could not keep the stomp engine selected in settings.json");
 };
 
-// --- boot on the default engine: stomp must not have started ---
+// --- boot on the default engine (stomp): Scramjet must not have started ---
 await page.goto(base, { waitUntil: "load", timeout: 30000 });
 await appReady();
-await sleep(1500);
-const idle = await page.evaluate(async dir => {
-	const registrations = await navigator.serviceWorker.getRegistrations();
-	return { controller: !!window.stompController, registered: registrations.some(r => new URL(r.scope).pathname === dir) };
-}, ENGINE_DIR);
-check("lazy boot: nothing of stomp runs while Scramjet is selected", !idle.controller && !idle.registered, JSON.stringify(idle));
-
-// --- opt in, select stomp, reload so the app reads the setting ---
 await selectStomp();
 
-// Like the live site, the host page must be a client of Fracital's root service
-// worker (sw.js at scope /) before stomp boots: stomp's worker is registered
-// under its own scope next to it, and the controller must only ever adopt its
-// own worker, never the root one.
-const rootWorker = await page.evaluate(async () => {
-	const origin = location.origin;
-	const regs = await navigator.serviceWorker.getRegistrations();
-	const root = regs.find(r => r.scope === `${origin}/`);
-	return {
-		controller: navigator.serviceWorker.controller?.scriptURL ?? null,
-		rootScope: root?.scope ?? null,
-		rootActive: root?.active?.scriptURL ?? null,
-		expected: `${origin}/sw.js`,
-	};
-});
-check("host page is controlled by the root service worker before stomp boots", rootWorker.controller === rootWorker.expected && rootWorker.rootActive === rootWorker.expected, JSON.stringify(rootWorker));
-
-// Selecting the engine boots it (one controller for this browser tab).
-await waitFor(() => page.evaluate(() => !!window.stompController), "the engine to boot once selected", 60000);
-const stillRoot = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null);
-check("host page stays with the root worker after stomp boots", stillRoot === rootWorker.expected, stillRoot);
-check("engine boots once selected", true);
+// STomp boots automatically as the default engine without starting Scramjet's root worker.
+await waitFor(() => page.evaluate(() => !!window.stompController), "the default stomp engine to boot", 60000);
+const lazyScramjet = await page.evaluate(() => ({ scramjetReady: !!window.scramjetReady, scramjetController: !!window.scramjetController }));
+check("lazy Scramjet: Scramjet stays unloaded while stomp is selected", !lazyScramjet.scramjetReady && !lazyScramjet.scramjetController, JSON.stringify(lazyScramjet));
+check("engine boots as default", true);
 
 // --- navigate the current tab through the address bar ---
 // One address bar per tab; the current tab's is the one not parked under pointer-events-none.

@@ -196,6 +196,32 @@ export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
 	});
 };
 
+const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+
+let registrationPromise: Promise<{ StompController: StompModule["default"]; registration: ServiceWorkerRegistration }> | undefined;
+
+/**
+ * Shared module import + SW registration + build-match check for both browsing STomp
+ * and the ad-fallback STomp controller so neither duplicates the handshake.
+ */
+export const ensureStompRegistration = () => {
+	registrationPromise ??= (async () => {
+		if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
+		// The default export is the controller class. The named export carries
+		// the engine's name, which the build's proxy transform renames in
+		// vendor files (scripts/obfuscate-build.mjs); the default has no name.
+		const { default: StompController } = (await import(/* @vite-ignore */ CONTROLLER_MODULE)) as StompModule;
+		// Scope: the directory; resolves once the worker is activated (30 s cap).
+		const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+		await thisBuildsWorker(registration);
+		return { StompController, registration };
+	})().catch(error => {
+		registrationPromise = undefined;
+		throw error;
+	});
+	return registrationPromise;
+};
+
 /**
  * Boot the engine once (idempotent; a failed boot can be retried by the next
  * call). Resolves with the controller once the service worker has a server
@@ -205,17 +231,12 @@ export const bootStomp = (): Promise<StompController> => {
 	bootPromise ??= (async () => {
 		useStompStore.setState({ status: "booting", error: null });
 		try {
-			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
 			if (!wispURL) throw new Error("No relay URL");
-			// The default export is the controller class. The named export carries
-			// the engine's name, which the build's proxy transform renames in
-			// vendor files (scripts/obfuscate-build.mjs); the default has no name.
-			const { default: StompController } = (await import(/* @vite-ignore */ CONTROLLER_MODULE)) as StompModule;
-			// Scope: the directory; resolves once the worker is activated (30 s cap).
-			const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
-			await thisBuildsWorker(registration);
+			const { StompController, registration } = await ensureStompRegistration();
 			const controller = new StompController({
 				serviceworker: registration,
+				// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
+				...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
 				// A descriptor: the controller imports and constructs the transport
 				// in its own worker, off this thread, which is what lets a proxied
 				// page's synchronous XHR complete.

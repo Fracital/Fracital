@@ -1,14 +1,32 @@
+import { wispURL } from "../types";
+
 const toBlob = async (body: BodyInit, contentType: string | undefined) => new Response(body, { headers: contentType ? { "content-type": contentType } : {} }).blob();
 
 let transportInit: Promise<void> | undefined;
+let standaloneTransportPromise: Promise<any> | undefined;
+
+const getProxyTransport = async () => {
+	if (window.scramjetReady) {
+		await window.scramjetReady.catch(() => undefined);
+	}
+	if (window.scramjetController?.transport) return window.scramjetController.transport;
+	if (!wispURL) return null;
+	// On STomp (default), Scramjet is not booted; spin up a lightweight transport on demand for CORS-blocked favicons/lyrics.
+	standaloneTransportPromise ??= import("./resilientTransport")
+		.then(({ ResilientTransport }) => new ResilientTransport({ wisp: wispURL }))
+		.catch(error => {
+			standaloneTransportPromise = undefined;
+			throw error;
+		});
+	return standaloneTransportPromise;
+};
 
 // Remote resources (favicons, lyrics APIs) usually lack CORS headers, so fetch them through the proxy transport instead of directly.
 export const fetchRemote = async (src: string): Promise<Blob> => {
 	const url = new URL(src);
 	if (url.origin !== window.location.origin) {
 		try {
-			await window.scramjetReady;
-			const transport = window.scramjetController?.transport;
+			const transport = await getProxyTransport();
 			if (transport) {
 				// The transport is only initialized lazily once a proxied page uses it.
 				if (!transport.ready) {
@@ -20,7 +38,7 @@ export const fetchRemote = async (src: string): Promise<Blob> => {
 				}
 				const resp = await transport.request(url, "GET", null, [], undefined);
 				if (resp.status >= 400) throw new Error(`Request failed with ${resp.status}`);
-				const contentType = resp.headers.find(([name]) => name.toLowerCase() === "content-type")?.[1];
+				const contentType = resp.headers.find(([name]: [string, string]) => name.toLowerCase() === "content-type")?.[1];
 				return await toBlob(resp.body as BodyInit, contentType);
 			}
 		} catch (error) {

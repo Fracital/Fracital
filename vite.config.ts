@@ -43,8 +43,6 @@ const stamped = (name: string) => name.replace(/\.(?=[^.]+$)/, `.${buildStamp}.`
 // src/server/asset-names.ts): `npm run protect` rewrites them after Vite has
 // hashed them, so a plain content hash kept a name whose bytes changed.
 const assetNaming = assetNames(buildStamp);
-// The two engine scripts the app shell (index.html) loads.
-const SHELL_SCRIPTS = ["/vendor/core.js", "/vendor/ctl.js"];
 // Every file the engine serves (its Assets, node_modules/@sysce/stomp/dist/
 // types/config.d.ts) plus the controller module the app imports. Since the
 // rewriter is wasm only, the core module and the light rewriter library are
@@ -168,16 +166,6 @@ export default defineConfig({
 		// generateBundle.
 		buildObfuscatorPlugin(),
 		assetNaming.plugin,
-		!isWebOS && {
-			name: "stamp-shell-scripts",
-			transformIndexHtml(html: string) {
-				for (const src of SHELL_SCRIPTS) {
-					if (!html.includes(`"${src}"`)) throw new Error(`index.html no longer loads ${src}`);
-					html = html.split(`"${src}"`).join(`"${stamped(src)}"`);
-				}
-				return html;
-			},
-		},
 		!isWebOS
 			? viteStaticCopy({
 					targets: [

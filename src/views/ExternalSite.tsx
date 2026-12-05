@@ -134,6 +134,8 @@ const useTabAudio = (frameRef: React.RefObject<HTMLIFrameElement | null>, id: st
 
 const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: ExternalSiteProps) => {
 	const frameRef = useRef<HTMLIFrameElement>(null);
+	const currentRef = useRef(current);
+	currentRef.current = current;
 	const sjFrameRef = useRef<Frame | null>(null);
 	const engineFrameRef = useRef<EngineFrame | null>(null);
 	const navigatedUrlRef = useRef<string | undefined>(undefined);
@@ -355,6 +357,7 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 
 		// Titles change after a single-page navigation, and some URL changes (location.hash) make no history call.
 		const poll = window.setInterval(() => {
+			if (!currentRef.current) return;
 			try {
 				const href = iframe.contentWindow?.location?.href;
 				if (href && href !== shownHref) sync("push");

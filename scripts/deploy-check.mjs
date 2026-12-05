@@ -181,7 +181,9 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 	};
 	await page.goto(base, { waitUntil: "load", timeout: 30000 });
 	await appReady();
-	// Scramjet boots with the app whichever engine is selected (scripts/proxy-check.mjs).
+	// Scramjet boots lazily only when selected; switch to "sj" to test it.
+	await page.evaluate(() => window.dispatchEvent(new CustomEvent("proxy-change", { detail: { proxy: "sj" } })));
+	await waitFor(() => page.evaluate(() => !!window.scramjetReady), BOOT_LIMIT_MS);
 	const scramjetLoad = (code, persistMs = 0) =>
 		page
 			.evaluate(
@@ -211,12 +213,12 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 	const scramjet = await scramjetLoad(siteStorage(write, token), write ? PERSIST_MS : 0);
 	check(`${label}: a page loads through Scramjet`, scramjet.error === "", scramjet.error);
 	if (!write) storageChecks(label, "Scramjet", scramjet.kept);
-	// Opt in to the experimental engines and select stomp (scripts/stomp-check.mjs selectStomp).
+	// Select stomp (the default engine; ensure settings.json reflects it even if an earlier step switched).
 	const selected = () =>
 		page.evaluate(async () => {
 			try {
 				const data = JSON.parse(await window.fr.fs.promises.readFile("/settings.json", "utf8"));
-				return data["experimental-proxies"] === true && data.proxy === "st";
+				return data.proxy === "st";
 			} catch {
 				return false;
 			}
@@ -229,8 +231,7 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 				try {
 					data = JSON.parse(await fs.readFile("/settings.json", "utf8"));
 				} catch {}
-				if (data["experimental-proxies"] === true && data.proxy === "st") return;
-				data["experimental-proxies"] = true;
+				if (data.proxy === "st") return;
 				data.proxy = "st";
 				await fs.writeFile("/settings.json", JSON.stringify(data, null, 2), "utf8");
 				await new Promise(r => setTimeout(r, 250));

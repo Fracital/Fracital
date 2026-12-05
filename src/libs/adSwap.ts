@@ -23,6 +23,7 @@ import type { StompFrame } from "./stompEngine";
 const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
 const MAX_SWAPS_PER_PAGE = IS_LOW_SPEC ? 3 : 4;
 const SCAN_DEBOUNCE_MS = 500;
+const MAX_SCANS = 12;
 
 /** Semantic content containers we never mistake for an ad slot. */
 const SKIP_TAGS = new Set(["HTML", "BODY", "HEAD", "HEADER", "NAV", "MAIN", "ARTICLE", "FORM", "TABLE", "UL", "OL", "SCRIPT", "STYLE", "NOSCRIPT"]);
@@ -125,6 +126,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 	const swaps = new Map<HTMLElement, SwappedSlot>();
 	const counts: Record<RevSlotKind, number> = { leaderboard: 0, skyscraper: 0, box: 0 };
 	let scanTimer = 0;
+	let scanCount = 0;
 	let rafSync = 0;
 
 	const ensureOverlay = (doc: Document): ShadowRoot | null => {
@@ -243,7 +245,11 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 
 	const scan = () => {
 		scanTimer = 0;
-		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || isAdFreeNow(pageUrl)) return;
+		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || scanCount >= MAX_SCANS || isAdFreeNow(pageUrl)) {
+			mo?.disconnect();
+			return;
+		}
+		scanCount++;
 		let doc: Document;
 		try {
 			doc = win.document;

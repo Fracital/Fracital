@@ -78,8 +78,7 @@ const selectStomp = async () => {
 				try {
 					data = JSON.parse(await fs.readFile(path, "utf8"));
 				} catch {}
-				if (data["experimental-proxies"] === true && data.proxy === "st") return true;
-				data["experimental-proxies"] = true;
+				if (data.proxy === "st") return true;
 				data.proxy = "st";
 				await fs.writeFile(path, JSON.stringify(data, null, 2), "utf8");
 				await new Promise(r => setTimeout(r, 250));
@@ -91,7 +90,7 @@ const selectStomp = async () => {
 		const selected = await page.evaluate(async () => {
 			try {
 				const data = JSON.parse(await window.fr.fs.promises.readFile("/settings.json", "utf8"));
-				return data["experimental-proxies"] === true && data.proxy === "st";
+				return data.proxy === "st";
 			} catch {
 				return false;
 			}

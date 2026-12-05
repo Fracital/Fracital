@@ -38,10 +38,9 @@ export const clearLogin = async (): Promise<void> => {
 	}
 };
 
-/** The proxy engines a tab can run on: Scramjet (default), UV, and stomp ("st", behind the experimental proxies setting). */
-export type ProxyEngine = "sj" | "uv" | "st";
-export const PROXY_ENGINES: readonly ProxyEngine[] = ["sj", "uv", "st"];
-export const EXPERIMENTAL_PROXIES_SETTING = "experimental-proxies";
+/** The proxy engines a tab can run on: STomp (default), Scramjet, and UV. */
+export type ProxyEngine = "st" | "sj" | "uv";
+export const PROXY_ENGINES: readonly ProxyEngine[] = ["st", "sj", "uv"];
 /** Renders the tabs in the tab view instead of the side panel. */
 export const TAB_VIEW_SETTING = "tab-view";
 /** Closing a group also closes its tabs. Off (the default), they stay open, out of any group. */
@@ -62,11 +61,11 @@ export const isProxyEngine = (value: unknown): value is ProxyEngine => typeof va
 
 export const getProxy = async (): Promise<ProxyEngine> => {
 	try {
-		if (!window.fr?.fs) return "sj";
+		if (!window.fr?.fs) return "st";
 		const data = JSON.parse(await window.fr.fs.promises.readFile(SettingsPath, "utf8"));
-		return isProxyEngine(data.proxy) ? data.proxy : "sj";
+		return isProxyEngine(data.proxy) ? data.proxy : "st";
 	} catch {
-		return "sj";
+		return "st";
 	}
 };
 

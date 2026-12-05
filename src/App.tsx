@@ -25,7 +25,7 @@ const ExternalSite = lazy(() => import("./views/ExternalSite"));
 const StompSite = lazy(() => import("./views/StompSite"));
 const TabView = lazy(() => import("./gui/TabView").then(module => ({ default: module.TabView })));
 
-import { Controller } from "@mercuryworkshop/scramjet-controller";
+import type { Controller } from "@mercuryworkshop/scramjet-controller";
 import { ModalProvider } from "./components/Modal/ModalContext";
 import { SpinnerLoader } from "./components/SsrLoader";
 import TabGroup from "./components/TabGroup";
@@ -42,7 +42,7 @@ import { bootStomp, useStompStore } from "./libs/stompEngine";
 import { initTheme } from "./libs/theme";
 import { startTabSleep } from "./libs/tabSleep";
 import { groupKey, tabKey, tabsInOrder, topLevel, useMusicStore, usePanelsStore, useSettingsStore, useTabSleepStore, useTabsStore } from "./store";
-import { EXPERIMENTAL_PROXIES_SETTING, getProxy, isProxyEngine, isWebOS, type ProxyEngine, SettingsPath, TAB_VIEW_SETTING, wispURL } from "./types";
+import { getProxy, isProxyEngine, isWebOS, type ProxyEngine, SettingsPath, TAB_VIEW_SETTING, wispURL } from "./types";
 import { watchForAdFree } from "./libs/music-ads";
 import { prepareRewardedAd, useRewardedAd } from "./libs/rewarded-ad";
 
@@ -173,10 +173,31 @@ const waitForServiceWorker = async (scope: string, scriptURL: string): Promise<S
 	return worker;
 };
 
+declare const __BUILD_STAMP__: string;
+
+const loadClassicScript = (src: string) =>
+	new Promise<void>((resolve, reject) => {
+		if (document.querySelector(`script[src="${src}"]`)) {
+			resolve();
+			return;
+		}
+		const script = document.createElement("script");
+		script.src = src;
+		script.async = false;
+		script.onload = () => resolve();
+		script.onerror = () => reject(new Error(`Failed to load ${src}`));
+		document.head.appendChild(script);
+	});
+
 const regSw = async () => {
 	if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
-	const [serviceWorker, { ResilientTransport }] = await Promise.all([
+	const coreUrl = import.meta.env.DEV ? "/vendor/core.js" : `/vendor/core.${__BUILD_STAMP__}.js`;
+	const ctlUrl = import.meta.env.DEV ? "/vendor/ctl.js" : `/vendor/ctl.${__BUILD_STAMP__}.js`;
+	const [, , serviceWorker, { Controller }, { ResilientTransport }] = await Promise.all([
+		loadClassicScript(coreUrl),
+		loadClassicScript(ctlUrl),
 		waitForServiceWorker("./", "./sw.js"),
+		import("@mercuryworkshop/scramjet-controller"),
 		import("./libs/resilientTransport"),
 	]);
 	const scramjet = new Controller({
@@ -201,13 +222,18 @@ const regSw = async () => {
 	window.scramjetController = scramjet;
 };
 
-if (!isWebOS) {
-	serviceWorkerInit = regSw().catch(error => {
-		console.error("Proxy service worker initialization failed:", error);
-		throw error;
-	});
-	window.scramjetReady = serviceWorkerInit;
-}
+const bootScramjet = () => {
+	if (isWebOS) return Promise.resolve();
+	if (!serviceWorkerInit) {
+		serviceWorkerInit = regSw().catch(error => {
+			serviceWorkerInit = undefined;
+			console.error("Proxy service worker initialization failed:", error);
+			throw error;
+		});
+		window.scramjetReady = serviceWorkerInit;
+	}
+	return serviceWorkerInit;
+};
 
 let bootstrapPromise: Promise<void> | undefined;
 
@@ -256,7 +282,7 @@ const App = () => {
 	const updateTab = useTabsStore(state => state.updateTab);
 
 	const [platform, setPlatform] = useState<string>("");
-	const [proxy, setProxy] = useState<ProxyEngine>("sj");
+	const [proxy, setProxy] = useState<ProxyEngine>("st");
 	const [proxyReady, setProxyReady] = useState(false);
 	const proxyUserChangedRef = useRef(false);
 
@@ -314,12 +340,6 @@ const App = () => {
 	}, []);
 
 	useEffect(() => {
-		if (serviceWorkerInit) {
-			void serviceWorkerInit.then(() => setProxyReady(true)).catch(() => setProxyReady(false));
-		} else {
-			setProxyReady(true);
-		}
-
 		const getProx = async () => {
 			if (window.appReady) await window.appReady.catch(() => undefined);
 			const savedProxy = await getProxy();
@@ -337,9 +357,14 @@ const App = () => {
 		return () => window.removeEventListener("proxy-change", handleProxyChange);
 	}, []);
 
-	// stomp is opt-in (the experimental proxies setting) and boots only once it
-	// is the selected engine; Scramjet keeps booting at startup as before.
-	const stompActive = proxy === "st" && settings[EXPERIMENTAL_PROXIES_SETTING] === true;
+	const stompActive = proxy === "st";
+	// Scramjet (core.js + ctl.js + sw.js + libcurl-transport) boots lazily only when SJ or UV is selected.
+	useEffect(() => {
+		if (stompActive || proxyReady) return;
+		void bootScramjet()
+			.then(() => setProxyReady(true))
+			.catch(() => setProxyReady(false));
+	}, [stompActive, proxyReady]);
 	// UV boots its transport the first time it's chosen; its tabs wait for that.
 	const [uvReady, setUvReady] = useState(false);
 	useEffect(() => {
@@ -403,7 +428,7 @@ const App = () => {
 				console.error("Error reading settings.json:", error);
 				setManySettings({
 					theme: "default",
-					proxy: "sj",
+					proxy: "st",
 					quicklinks: quickLinks,
 					"compact-tabs": false,
 				});

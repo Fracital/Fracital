@@ -31,7 +31,7 @@ export const DEFAULT_QUICK_LINKS = [
 
 export const DEFAULT_SETTINGS: Record<string, unknown> = {
 	theme: "default",
-	proxy: "sj",
+	proxy: "st",
 	quicklinks: JSON.stringify(DEFAULT_QUICK_LINKS),
 	// Compact mode: the collapsed side panel becomes an icon rail. Off: the floating panel that peeks past the edge.
 	"compact-tabs": false,
@@ -54,8 +54,6 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
 	"tracks-visualizer": true,
 	"big-player-visualizer": true,
 	"big-player-default": true,
-	// Off: stomp is not offered in the engine selector until the user opts in.
-	"experimental-proxies": false,
 };
 
 interface ThemeMeta {
@@ -137,6 +135,26 @@ const syncQuickLinks = (state: UpdaterState) => {
 };
 
 const MIGRATIONS: { id: string; run: () => void | Promise<void> }[] = [
+	{
+		// STomp is now the default proxy engine and no longer gated behind experimental-proxies.
+		id: "default-proxy-stomp",
+		run: async () => {
+			if (!(await fileExists(SettingsPath))) return;
+			const settings = JSON.parse(await window.fr.fs.promises.readFile(SettingsPath, "utf8"));
+			let changed = false;
+			if ("experimental-proxies" in settings) {
+				delete settings["experimental-proxies"];
+				changed = true;
+			}
+			if (!settings.proxy || settings.proxy === "sj") {
+				settings.proxy = "st";
+				changed = true;
+			}
+			if (changed) {
+				await window.fr.fs.promises.writeFile(SettingsPath, JSON.stringify(settings, null, 4), "utf-8");
+			}
+		},
+	},
 	{
 		// The ad blocker got uBlock's filters (video ads on YouTube and the like): on for settings saved before.
 		id: "adblock-ublock-list",

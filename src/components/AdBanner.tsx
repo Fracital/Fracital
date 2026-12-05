@@ -234,7 +234,9 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 			setScale(null);
 			return;
 		}
+		let raf = 0;
 		const measure = () => {
+			raf = 0;
 			const fit = Math.min(MAX_TABS_AD_SCALE, (list.clientWidth - 16) / TABS_AD_WIDTH);
 			let tabsEnd = 0;
 			for (const child of list.children) {
@@ -243,12 +245,17 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 			const room = list.clientHeight - tabsEnd - 16;
 			setScale(fit >= 0.65 && room >= TABS_AD_HEIGHT * fit ? fit : null);
 		};
+		const schedule = () => {
+			if (!raf) raf = window.requestAnimationFrame(measure);
+		};
 		measure();
-		const resize = new ResizeObserver(measure);
+		const resize = new ResizeObserver(schedule);
 		resize.observe(list);
-		const mutation = new MutationObserver(measure);
-		mutation.observe(list, { childList: true, subtree: true });
+		// Watch direct tab children only (not subtree mutations inside tabs or the ad iframe).
+		const mutation = new MutationObserver(schedule);
+		mutation.observe(list, { childList: true });
 		return () => {
+			if (raf) window.cancelAnimationFrame(raf);
 			resize.disconnect();
 			mutation.disconnect();
 		};

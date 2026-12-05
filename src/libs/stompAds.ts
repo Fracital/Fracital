@@ -15,11 +15,9 @@ import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
-import { CONTROLLER_MODULE, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
+import { ensureStompRegistration, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
-
-type StompModule = typeof import("@sysce/stomp");
 
 /** Neutral path served by backend.ts for the proxied corner ad frame. */
 export const AD_FRAME_PATH = "/_/v";
@@ -289,16 +287,17 @@ export function bootAdStomp(): Promise<StompController> {
 			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported");
 			if (!wispURL) throw new Error("No relay URL");
 
-			const [{ default: StompController }, config] = await Promise.all([import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<StompModule>, fetchAdConfig()]);
-
-			const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
-			await thisBuildsWorker(registration);
+			const [{ StompController, registration }, config] = await Promise.all([ensureStompRegistration(), fetchAdConfig()]);
 
 			const id = `v-${createId().slice(0, 12)}`;
 			const rules = buildAdRequestRules(config.ip);
 
 			const controller = new StompController({
 				serviceworker: registration,
+				// Ad frames don't need dedicated rewrite workers, emulated SWs, or window membranes.
+				rewriteWorkers: 0,
+				serviceWorkers: false,
+				membrane: false,
 				transport: {
 					module: TRANSPORT_MODULE,
 					options: [{ wisp: wispURL }],
@@ -323,7 +322,6 @@ export function bootAdStomp(): Promise<StompController> {
 				onOpen: url => {
 					void openAdUrl(url);
 				},
-				onRequest: logAdRequest,
 			});
 
 			await controller.wait();
