@@ -88,3 +88,26 @@ export function isAdIframeSrc(src: string): boolean {
 export function hasAdToken(id: string, className: string): boolean {
 	return (Boolean(id) && AD_TOKEN_RE.test(id)) || (Boolean(className) && AD_TOKEN_RE.test(className));
 }
+
+const DEST_PARAMS = ["adurl", "url", "dest", "destination", "redirect", "u", "r"] as const;
+
+/**
+ * Unwraps the final advertiser landing URL from an ad click-tracker URL
+ * (e.g. googleadservices.com/pagead/aclk?...&adurl=https%3A%2F%2F...), returning null if none.
+ */
+export function extractAdDestination(rawUrl: string): string | null {
+	try {
+		const parsed = new URL(rawUrl);
+		for (const key of DEST_PARAMS) {
+			const val = parsed.searchParams.get(key);
+			if (!val) continue;
+			const candidate = /^https?:\/\//i.test(val) ? val : null;
+			if (!candidate) continue;
+			const target = new URL(candidate);
+			if (target.hostname !== parsed.hostname) return target.href;
+		}
+	} catch {
+		// malformed URL
+	}
+	return null;
+}

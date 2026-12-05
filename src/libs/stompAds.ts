@@ -13,6 +13,7 @@ import type { HelperNames, RequestEvent, RequestRule, StompController } from "@s
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
+import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { CONTROLLER_MODULE, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, thisBuildsWorker, TRANSPORT_MODULE } from "./stompEngine";
 
@@ -133,29 +134,50 @@ export const useAdStompStore = create<AdStompState>()(() => ({
 	error: null,
 }));
 
+const canReachDirectly = async (target: string): Promise<boolean> => {
+	try {
+		await fetch(target, { mode: "no-cors", redirect: "manual", signal: AbortSignal.timeout(900) });
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 /**
  * Opens a clicked ad landing URL in the full browser/proxy experience:
- * - In STomp ad mode (adblocker or school filter active), opens directly in a new Fracital proxy tab
- *   so ad click trackers and advertiser domains are never blocked by the client or filter.
- * - In direct mode, runs a fast `no-cors` probe (ignores CORS, only rejects on real DNS/filter/adblock
- *   failure): opens in a new browser window if reachable, or a Fracital proxy tab if blocked/popup-blocked.
+ * 1. Probes the click URL directly with `no-cors` (ignores CORS, only fails on DNS/filter/adblock).
+ *    If reachable, opens in a real browser tab/window (full attribution + landing page).
+ * 2. If blocked (e.g. uBlock blocking `googleadservices.com` / `doubleclick.net`), unwraps any
+ *    embedded advertiser destination (`adurl=` etc.) and probes that directly.
+ * 3. Only falls back to a Fracital proxy tab (using the unwrapped destination, never a blocked
+ *    click tracker that would hit holyWisp ServerStreamBlockedAddress) when direct access or
+ *    `window.open` is blocked.
  */
 export async function openAdUrl(url: string): Promise<void> {
 	if (!/^https?:\/\//i.test(url)) return;
-	const openInProxy = () => {
-		useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title: hostOf(url), icon: null, current: true });
+	const openInProxy = (target: string) => {
+		useTabsStore.getState().newTab({ id: createId(), url: target, displayUrl: target, title: hostOf(target), icon: null, current: true });
 	};
-	if (useAdStompStore.getState().mode === "stomp") {
-		openInProxy();
+	const tryOpenWindow = (target: string): boolean => {
+		try {
+			return Boolean(window.open(target, "_blank", "noopener,noreferrer"));
+		} catch {
+			return false;
+		}
+	};
+
+	if (await canReachDirectly(url)) {
+		if (!tryOpenWindow(url)) openInProxy(extractAdDestination(url) || url);
 		return;
 	}
-	try {
-		await fetch(url, { mode: "no-cors", redirect: "manual", signal: AbortSignal.timeout(900) });
-		const opened = window.open(url, "_blank", "noopener,noreferrer");
-		if (!opened) openInProxy();
-	} catch {
-		openInProxy();
+
+	const dest = extractAdDestination(url);
+	if (dest && (await canReachDirectly(dest))) {
+		if (!tryOpenWindow(dest)) openInProxy(dest);
+		return;
 	}
+
+	openInProxy(dest || url);
 }
 
 /** Switch all ad placements to STomp fallback and boot the dedicated ad controller. */

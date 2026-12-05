@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifySlotSize, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName } from "../libs/adSwapMatch";
+import { classifySlotSize, extractAdDestination, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName } from "../libs/adSwapMatch";
 
 test("classifySlotSize maps standard IAB dimensions to RevIQ slot families", () => {
 	assert.equal(classifySlotSize(728, 90), "leaderboard");
@@ -39,4 +39,9 @@ test("hasAdToken matches ad-slot names without matching common UI words", () => 
 	assert.equal(hasAdToken("div-gpt-ad-1234", ""), true);
 	assert.equal(hasAdToken("", "sidebar-banner-1"), true);
 	assert.equal(hasAdToken("", "shadow-box loading header download"), false);
+});
+
+test("extractAdDestination unwraps advertiser landing URLs from click trackers", () => {
+	assert.equal(extractAdDestination("https://www.googleadservices.com/pagead/aclk?sa=L&adurl=https%3A%2F%2Fexample.com%2Fpromo"), "https://example.com/promo");
+	assert.equal(extractAdDestination("https://example.com/landing"), null);
 });
