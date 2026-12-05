@@ -175,10 +175,7 @@ const waitForServiceWorker = async (scope: string, scriptURL: string): Promise<S
 
 const regSw = async () => {
 	if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
-	const [serviceWorker, { ResilientTransport }] = await Promise.all([
-		waitForServiceWorker("./", "./sw.js"),
-		import("./libs/resilientTransport"),
-	]);
+	const [serviceWorker, { ResilientTransport }] = await Promise.all([waitForServiceWorker("./", "./sw.js"), import("./libs/resilientTransport")]);
 	const scramjet = new Controller({
 		serviceworker: serviceWorker,
 		transport: new ResilientTransport({
