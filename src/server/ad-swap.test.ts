@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { classifySlotSize, extractAdDestination, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName } from "../libs/adSwapMatch";
+import { AD_SHIM_HOOK_SOURCE, BULLSHIT_BLOCK_PATTERNS, buildStompAdRules, REPLACEABLE_SDK_PATTERNS } from "../libs/stompAdReplace";
 
 test("classifySlotSize maps standard IAB dimensions to RevIQ slot families", () => {
 	assert.equal(classifySlotSize(728, 90), "leaderboard");
@@ -44,4 +45,42 @@ test("hasAdToken matches ad-slot names without matching common UI words", () => 
 test("extractAdDestination unwraps advertiser landing URLs from click trackers", () => {
 	assert.equal(extractAdDestination("https://www.googleadservices.com/pagead/aclk?sa=L&adurl=https%3A%2F%2Fexample.com%2Fpromo"), "https://example.com/promo");
 	assert.equal(extractAdDestination("https://example.com/landing"), null);
+});
+
+
+test("buildStompAdRules 200-shims replaceable SDKs and blocks non-replaceable junk by default, blocks all when adblock is on", () => {
+	const replaceRules = buildStompAdRules(false);
+	assert.equal(replaceRules.length, REPLACEABLE_SDK_PATTERNS.length + BULLSHIT_BLOCK_PATTERNS.length);
+	// Replaceable SDKs (GPT, AdSense, APS, Prebid) get empty 200 OK in replace mode
+	for (let i = 0; i < REPLACEABLE_SDK_PATTERNS.length; i++) {
+		assert.deepEqual(replaceRules[i].action, { status: 200 });
+	}
+	// Non-replaceable junk (Admiral, popunders, Taboola, trackers) is always blocked
+	for (let i = REPLACEABLE_SDK_PATTERNS.length; i < replaceRules.length; i++) {
+		assert.equal(replaceRules[i].action, "block");
+	}
+	// When Fracital Ad Blocker extension is enabled, replaceable SDKs switch to block too
+	const fullBlockRules = buildStompAdRules(true);
+	assert.ok(fullBlockRules.every(r => r.action === "block"));
+	// Every rule URL must compile cleanly as a URLPattern
+	for (const r of replaceRules) {
+		assert.ok(r.match.url);
+		new URLPattern(r.match.url);
+	}
+});
+
+test("AD_SHIM_HOOK_SOURCE runs as a STomp hook body and installs googletag/adsbygoogle/pbjs/apstag shims", () => {
+	const fn = new Function(AD_SHIM_HOOK_SOURCE);
+	const fakeWin: Record<string, any> = {
+		document: { getElementById: () => null, querySelectorAll: () => [] },
+		dispatchEvent: () => true,
+	};
+	fn.call(fakeWin, { isTop: true, nested: false, kind: "document", window: fakeWin });
+	assert.equal(fakeWin.__rsInit, 1);
+	assert.equal(fakeWin.canRunAds, true);
+	assert.equal(fakeWin.isAdBlockActive, false);
+	assert.equal(fakeWin.googletag.pubadsReady, true);
+	assert.equal(fakeWin.adsbygoogle.loaded, true);
+	assert.equal(fakeWin.pbjs.libLoaded, true);
+	assert.equal(typeof fakeWin.apstag.fetchBids, "function");
 });

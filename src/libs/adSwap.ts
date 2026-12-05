@@ -98,14 +98,15 @@ interface SwappedSlot {
  * Attaches the stealth ad-slot replacer to a proxied top-level tab window.
  * Idempotent per `Window` instance. Returns a cleanup function.
  */
-export function attachAdSwap(win: Window | null | undefined, pageUrl: string): () => void {
+export function attachAdSwap(win: Window | null | undefined, pageUrl: string, trustedTop = false): () => void {
 	if (!win || typeof window === "undefined") return () => undefined;
 	if (attachedWindows.has(win)) return () => undefined;
 	if (isAdFreeNow(pageUrl)) return () => undefined;
 
 	// Only attach to top-level proxied tab documents (not nested sub-iframes or our own app).
+	// STomp virtualizes `win.parent` to `win`, so callers holding the tab's own iframe pass `trustedTop = true`.
 	try {
-		if (win === window || win.parent !== window) return () => undefined;
+		if (win === window || (!trustedTop && win.parent !== window)) return () => undefined;
 	} catch {
 		return () => undefined;
 	}
@@ -335,6 +336,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 	window.addEventListener("message", onMessage);
 	try {
 		win.addEventListener("message", onMessage);
+		win.addEventListener("__rs", scheduleScan);
 		win.addEventListener("scroll", scheduleSync, { passive: true });
 		win.addEventListener("resize", scheduleResizeSync, { passive: true });
 	} catch {
@@ -378,6 +380,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string): (
 			if (rafSync) win.cancelAnimationFrame(rafSync);
 			mo?.disconnect();
 			win.removeEventListener("message", onMessage);
+			win.removeEventListener("__rs", scheduleScan);
 			win.removeEventListener("scroll", scheduleSync);
 			win.removeEventListener("resize", scheduleResizeSync);
 		} catch {

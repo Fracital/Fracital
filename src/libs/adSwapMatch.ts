@@ -5,6 +5,7 @@
 
 /** Known ad framework selectors (high confidence). */
 export const AD_SLOT_SELECTOR = [
+	"[data-rs]",
 	"ins.adsbygoogle",
 	'[id^="div-gpt-ad"]',
 	'[id^="google_ads_iframe_"]',

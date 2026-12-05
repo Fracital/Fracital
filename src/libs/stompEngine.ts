@@ -14,8 +14,11 @@
 import { create } from "zustand";
 import { createId } from "@paralleldrive/cuid2";
 import type { Assets, Frame, HelperNames, NavigateInfo, RequestEvent, RequestRule, StaleInfo, StompController } from "@sysce/stomp";
-import { useTabsStore } from "../store";
+import { useSettingsStore, useTabsStore } from "../store";
 import { wispURL } from "../types";
+import { adblock } from "../extensions/adblock";
+import { extensionSettings } from "../extensions/state";
+import { AD_SHIM_HOOK_SOURCE, buildStompAdRules } from "./stompAdReplace";
 
 // Minted per build in vite.config.ts (define); `error` is also written into err.html there.
 declare const __STOMP_NAMES__: HelperNames;
@@ -222,6 +225,14 @@ export const ensureStompRegistration = () => {
 	return registrationPromise;
 };
 
+const isAdblockEnabled = () => {
+	try {
+		return extensionSettings(adblock).enabled === true;
+	} catch {
+		return false;
+	}
+};
+
 /**
  * Boot the engine once (idempotent; a failed boot can be retried by the next
  * call). Resolves with the controller once the service worker has a server
@@ -233,10 +244,15 @@ export const bootStomp = (): Promise<StompController> => {
 		try {
 			if (!wispURL) throw new Error("No relay URL");
 			const { StompController, registration } = await ensureStompRegistration();
+			const adblockOn = isAdblockEnabled();
 			const controller = new StompController({
 				serviceworker: registration,
 				// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
 				...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
+				// Default (extension off): disable STomp's heavy WASM EasyList blocker and use our
+				// smart bullshit-blocker + stealth ad-SDK shims so replaceable slots render RevIQ ads.
+				// Extension on: enable STomp's full built-in adblocker and block replaceable SDKs too.
+				...(adblockOn ? {} : { adblock: false, hooks: { init: { post: { source: AD_SHIM_HOOK_SOURCE } } } }),
 				// A descriptor: the controller imports and constructs the transport
 				// in its own worker, off this thread, which is what lets a proxied
 				// page's synchronous XHR complete.
@@ -261,13 +277,21 @@ export const bootStomp = (): Promise<StompController> => {
 				cache: true,
 				errorPage: ERROR_PAGE,
 				names: __STOMP_NAMES__,
-				rules: STOMP_RULES,
+				// Keep STOMP_RULES first (indices 0-2) so Last.fm rule indices stay unchanged.
+				rules: [...STOMP_RULES, ...buildStompAdRules(adblockOn)],
 				onOpen: openTab,
 				// One report per proxied request; also dispatched as the controller's
 				// `request` event, which the Last.fm flow listens to.
 				onRequest: logRequest,
 			});
 			await controller.wait();
+			let lastAdblock = adblockOn;
+			useSettingsStore.subscribe(() => {
+				const next = isAdblockEnabled();
+				if (next === lastAdblock) return;
+				lastAdblock = next;
+				void controller.setRules([...STOMP_RULES, ...buildStompAdRules(next)]).catch(() => undefined);
+			});
 			const syncStale = () => useStompStore.setState({ stale: controller.stale });
 			controller.addEventListener("stale", syncStale);
 			controller.addEventListener("rebind", syncStale);
