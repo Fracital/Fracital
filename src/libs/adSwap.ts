@@ -355,8 +355,8 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			if (!el.isConnected || SKIP_TAGS.has(el.tagName) || isAlreadyCovered(el)) continue;
 			const declared = parseDeclaredSize(el);
 			const rect = el.getBoundingClientRect();
-			const w = rect.width >= 100 ? rect.width : declared?.[0] ?? 0;
-			const h = rect.height >= 40 ? rect.height : declared?.[1] ?? 0;
+			const w = rect.width >= 100 ? rect.width : (declared?.[0] ?? 0);
+			const h = rect.height >= 40 ? rect.height : (declared?.[1] ?? 0);
 			const kind = classifySlotSize(w, h);
 			if (!kind) continue;
 			if (!declared) {
