@@ -110,7 +110,10 @@ const LASTFM_CALLBACK_PATH = "/api/auth/lastfm/callback";
  * for before it calls the callback first-party.
  */
 export const STOMP_RULES: RequestRule[] = [
-	{ match: { url: "https://www.last.fm/api/auth*" }, action: { requestHeaders: firstParty } },
+	// Only GET navigations to /api/auth carry Fracital's Referer (never Origin, which browsers omit on GET
+	// and Last.fm's WAF flags with 406). POST /api/auth ("Yes, allow access") must keep Last.fm's own
+	// same-origin Origin/Referer so Django's CSRF check succeeds.
+	{ match: { url: "https://www.last.fm/api/auth*", method: ["GET"] }, action: { requestHeaders: { Referer: `${FIRST_PARTY_ORIGIN}/` } } },
 	{ match: { url: "https://ws.audioscrobbler.com/*" }, action: { requestHeaders: firstParty } },
 	// The callback carries the sign-in's nonce after the path (/callback/<nonce>?token=…).
 	{ match: { url: `${location.origin}${LASTFM_CALLBACK_PATH}*` }, action: "block" },
