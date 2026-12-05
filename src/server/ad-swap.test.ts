@@ -47,7 +47,6 @@ test("extractAdDestination unwraps advertiser landing URLs from click trackers",
 	assert.equal(extractAdDestination("https://example.com/landing"), null);
 });
 
-
 test("buildStompAdRules 200-shims replaceable SDKs and blocks non-replaceable junk by default, blocks all when adblock is on", () => {
 	const replaceRules = buildStompAdRules(false);
 	assert.equal(replaceRules.length, REPLACEABLE_SDK_PATTERNS.length + BULLSHIT_BLOCK_PATTERNS.length);
