@@ -16,7 +16,7 @@ import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
-import { ensureStompRegistration, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE } from "./stompEngine";
+import { ensureStompRegistration, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE, waitForController } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
@@ -325,7 +325,7 @@ export function bootAdStomp(): Promise<StompController> {
 				},
 			});
 
-			await controller.wait();
+			await waitForController(controller);
 			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost });
 			return controller;
 		} catch (error) {

@@ -177,28 +177,38 @@ export const hostOf = (url: string): string => {
 
 let bootPromise: Promise<StompController> | undefined;
 
-/** How long the first visit after a deploy waits for this build's worker before going on with the one there is. */
-const NEW_WORKER_WAIT_MS = 10000;
+/** How long the first visit after a deploy waits for this build's worker before forcing a clean re-register. */
+const NEW_WORKER_WAIT_MS = 5000;
+/** Hard cap on the controller-to-SW handshake so a stale worker can never hang boot forever. */
+const HANDSHAKE_WAIT_MS = 15000;
+
+const isThisBuildsSw = (worker: ServiceWorker | null | undefined): boolean => Boolean(worker?.scriptURL && worker.scriptURL.endsWith(`/${STOMP_ASSETS.serviceWorker}`));
+
 /**
  * On the first visit after a deploy, register() resolves while this build's
  * worker is still installing and the build before's is active, and the
  * controller would shake hands with the active one. When the handshake came
  * first, it woke the worker of the build before (which speaks another
  * dialect: the proxy transform renames per build), this build's worker stayed
- * waiting behind it, and the engine did not start for minutes. Wait for this
- * build's worker first: while the old one is idle it activates at once.
+ * waiting behind it, and the engine hung forever on `controller.wait()`.
+ * Wait for this build's worker to activate first; if the old build's worker
+ * refuses to yield (e.g. stuck on an old fetch), unregister and re-register cleanly.
  */
 export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
 	const incoming = registration.installing ?? registration.waiting;
 	if (!incoming) return Promise.resolve();
 	return new Promise<void>(resolve => {
+		const timer = setTimeout(() => {
+			incoming.removeEventListener("statechange", done);
+			resolve();
+		}, NEW_WORKER_WAIT_MS);
 		const done = () => {
 			if (incoming.state !== "activated" && incoming.state !== "redundant") return;
+			clearTimeout(timer);
 			incoming.removeEventListener("statechange", done);
 			resolve();
 		};
 		incoming.addEventListener("statechange", done);
-		setTimeout(resolve, NEW_WORKER_WAIT_MS);
 		done();
 	});
 };
@@ -219,14 +229,49 @@ export const ensureStompRegistration = () => {
 		// vendor files (scripts/obfuscate-build.mjs); the default has no name.
 		const { default: StompController } = (await import(/* @vite-ignore */ CONTROLLER_MODULE)) as StompModule;
 		// Scope: the directory; resolves once the worker is activated (30 s cap).
-		const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+		let registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
 		await thisBuildsWorker(registration);
+		// If an older build's SW is still active (incompatible per-build obfuscation dialect),
+		// unregister the stuck scope and register this build's SW fresh so controller.wait() never hangs.
+		if (!isThisBuildsSw(registration.active)) {
+			await registration.unregister().catch(() => undefined);
+			registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+			await thisBuildsWorker(registration);
+		}
 		return { StompController, registration };
 	})().catch(error => {
 		registrationPromise = undefined;
 		throw error;
 	});
 	return registrationPromise;
+};
+
+/** Resets cached SW registration so a failed or timed-out handshake can re-register cleanly. */
+export const resetStompRegistration = () => {
+	registrationPromise = undefined;
+};
+
+/** Races controller.wait() against HANDSHAKE_WAIT_MS so a stale SW can never deadlock boot. */
+export const waitForController = async (controller: StompController): Promise<void> => {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			controller.wait(),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error("STomp handshake timed out (stale service worker)")), HANDSHAKE_WAIT_MS);
+			}),
+		]);
+	} catch (error) {
+		try {
+			controller.close();
+		} catch {
+			// ignore
+		}
+		resetStompRegistration();
+		throw error;
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+	}
 };
 
 const isAdblockEnabled = () => {
@@ -290,7 +335,7 @@ export const bootStomp = (): Promise<StompController> => {
 				// `request` event, which the Last.fm flow listens to.
 				onRequest: logRequest,
 			});
-			await controller.wait();
+			await waitForController(controller);
 			let lastAdblock = adblockOn;
 			useSettingsStore.subscribe(() => {
 				const next = isAdblockEnabled();
