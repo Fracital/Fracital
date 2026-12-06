@@ -198,7 +198,5 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 		}, delayMs);
 	};
 
-	void import("./stompAds")
-		.then(({ useAdStompStore }) => scheduleMount(useAdStompStore.getState().mode === "stomp"))
-		.catch(() => scheduleMount(false));
+	void import("./stompAds").then(({ useAdStompStore }) => scheduleMount(useAdStompStore.getState().mode === "stomp")).catch(() => scheduleMount(false));
 }
