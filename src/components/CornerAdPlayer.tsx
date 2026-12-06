@@ -68,17 +68,26 @@ export function CornerAdPlayer() {
 		if (!showAds || dismissed || mode !== "direct") return;
 		const el = directSlotRef.current;
 		if (!el) return;
+		let timer = 0;
+		let mo: MutationObserver | null = null;
 		const check = () => {
+			timer = 0;
 			const media = el.querySelector<HTMLElement>("video, iframe");
 			if (media && media.offsetWidth > 40 && media.offsetHeight > 40) {
 				if (media instanceof HTMLVideoElement) media.muted = true;
 				setPlaying(true);
+				mo?.disconnect();
 			}
 		};
 		check();
-		const mo = new MutationObserver(check);
+		mo = new MutationObserver(() => {
+			if (!timer) timer = window.setTimeout(check, 200);
+		});
 		mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "height", "style"] });
-		return () => mo.disconnect();
+		return () => {
+			if (timer) window.clearTimeout(timer);
+			mo?.disconnect();
+		};
 	}, [showAds, dismissed, mode, cycle]);
 
 	// STomp fallback mode: navigate the STomp frame to /_/v?t=corner.

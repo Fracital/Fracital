@@ -50,11 +50,15 @@ export const GROUPS_ON_TOP_SETTING = "groups-on-top";
 /** Minutes a web tab can stay in the background before it sleeps (its page unloads until it's opened again); 0 is off. */
 export const TAB_SLEEP_SETTING = "tab-sleep-minutes";
 export const TAB_SLEEP_DEFAULT_MINUTES = 30;
+export const TAB_SLEEP_LOW_SPEC_DEFAULT_MINUTES = 5;
 export const TAB_SLEEP_MAX_MINUTES = 24 * 60;
-/** The sleep timer in minutes, 0 when off; the default when it was never set. */
+const isLowSpecDevice = () =>
+	typeof navigator !== "undefined" &&
+	((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+/** The sleep timer in minutes, 0 when off; adapts to 5 min on low-spec Chromebooks when unset. */
 export const tabSleepMinutes = (settings: Record<string, unknown>): number => {
 	const value = settings[TAB_SLEEP_SETTING];
-	if (typeof value !== "number" || !Number.isFinite(value)) return TAB_SLEEP_DEFAULT_MINUTES;
+	if (typeof value !== "number" || !Number.isFinite(value)) return isLowSpecDevice() ? TAB_SLEEP_LOW_SPEC_DEFAULT_MINUTES : TAB_SLEEP_DEFAULT_MINUTES;
 	return Math.min(TAB_SLEEP_MAX_MINUTES, Math.max(0, Math.round(value)));
 };
 export const isProxyEngine = (value: unknown): value is ProxyEngine => typeof value === "string" && (PROXY_ENGINES as readonly string[]).includes(value);

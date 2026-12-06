@@ -370,14 +370,16 @@ a.setAttribute("target","_blank");
 a.setAttribute("rel","noopener");
 },true);
 document.addEventListener("DOMContentLoaded",function(){
-var mo=new MutationObserver(function(){
-muteMedia(document);
 var host=document.getElementById("v-wrap");
 if(!host)return;
+var moTimer=0,mo=null;
+var scan=function(){
+moTimer=0;
+muteMedia(host);
 var frames=host.querySelectorAll("iframe");
 if(MAX_W>0&&SLOT){
 for(var i=0;i<frames.length;i++){
-if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});return;}
+if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});if(mo)mo.disconnect();return;}
 }
 }
 if(!notifiedPlay){
@@ -388,12 +390,16 @@ try{
 var txt=(f.contentDocument&&f.contentDocument.body&&f.contentDocument.body.innerText)||"";
 if(/anonymous proxy/i.test(txt))blocked=true;
 }catch(e){}
-if(blocked){emit("empty",{reason:"proxy-detected"});return;}
+if(blocked){emit("empty",{reason:"proxy-detected"});if(mo)mo.disconnect();return;}
 markPlaying(SLOT?"slot":"video");
+if(mo&&!(MAX_W>0&&SLOT))mo.disconnect();
 }
 }
+};
+mo=new MutationObserver(function(){
+if(!moTimer)moTimer=setTimeout(scan,250);
 });
-mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
+mo.observe(host,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
 });
 })();</script>
 ${revScript}

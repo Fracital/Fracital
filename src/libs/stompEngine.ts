@@ -233,7 +233,7 @@ export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
 
 const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
 const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
-const REPLACE_MAX_SLOTS = IS_FIREFOX ? 1 : 2;
+const REPLACE_MAX_SLOTS = IS_FIREFOX ? 2 : IS_LOW_SPEC ? 3 : 4;
 
 let registrationPromise: Promise<{ StompController: StompModule["default"]; registration: ServiceWorkerRegistration }> | undefined;
 

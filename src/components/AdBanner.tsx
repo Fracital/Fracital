@@ -100,12 +100,18 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 			else if (!e.isEmpty) onFilled?.();
 		};
 		gt?.cmd.push(() => gt.pubads().addEventListener("slotRenderEnded", onRender));
+		let watchRaf = 0;
 		const watch = new MutationObserver(() => {
-			if (tooWide()) dropOversized();
-			else if (frames().length) onFilled?.();
+			if (watchRaf) return;
+			watchRaf = window.requestAnimationFrame(() => {
+				watchRaf = 0;
+				if (tooWide()) dropOversized();
+				else if (frames().length) onFilled?.();
+			});
 		});
 		watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "style"] });
 		return () => {
+			if (watchRaf) window.cancelAnimationFrame(watchRaf);
 			watch.disconnect();
 			gt?.cmd.push(() => gt.pubads().removeEventListener("slotRenderEnded", onRender));
 			dropOversized();

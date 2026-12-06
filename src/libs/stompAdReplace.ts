@@ -8,6 +8,7 @@ import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
 import { pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
+import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
 import { buildStompAdRules, mapStompSlotKind } from "./stompAdRules";
 
 export { buildStompAdRules, mapStompSlotKind };
@@ -57,16 +58,20 @@ let listenerAttached = false;
 
 const SLOT_TTL_MS = 120_000;
 const MAX_TRACKED_SLOTS = 64;
-const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
-// Every /_/v replacement iframe is same-origin with Fracital and STomp's proxied tab,
-// so browsers (including Firefox Fission) run all of them in ONE shared content process.
-// Spawning 4 full RevIQ+Prebid+GPT instances inside that single process crashes/hangs
-// Firefox and stalls Chromium; cap to 1 slot on Firefox and 2 on Chromium, staggered.
-const MAX_SLOTS_DIRECT = IS_FIREFOX ? 1 : 2;
-const MAX_SLOTS_STOMP = IS_FIREFOX ? 1 : 2;
-const STOMP_STAGGER_MS = 2500;
-const DIRECT_STAGGER_MS = 1500;
+// Keep full replacement ad slots for revenue, but stagger each slot mount through
+// requestIdleCallback so only one Prebid+GPT boot hits the shared main thread at a time
+// (prevents "Page Unresponsive" on Chromebooks and content-process hangs on Firefox).
+const MAX_SLOTS_DIRECT = IS_FIREFOX ? 2 : IS_LOW_SPEC ? 3 : 4;
+const MAX_SLOTS_STOMP = IS_FIREFOX ? 2 : IS_LOW_SPEC ? 3 : 4;
+const STOMP_STAGGER_MS = 3500;
+const DIRECT_STAGGER_MS = 2500;
 const pageMountedCount = new Map<string, number>();
+
+const runWhenIdle = (fn: () => void) => {
+	const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+	if (typeof ric === "function") ric(fn, { timeout: 1500 });
+	else window.setTimeout(fn, 0);
+};
 
 function pruneStaleSlots(): void {
 	const now = Date.now();
@@ -154,10 +159,11 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 			slot.collapse();
 			return;
 		}
-		// Delay and stagger mounts so SSR frameworks (Next.js/React on fox11online.com, ign.com)
-		// finish hydrating and multiple heavy ad frames never stampede the main thread at once.
+		// Delay and stagger mounts via requestIdleCallback so SSR frameworks (Next.js/React
+		// on fox11online.com, ign.com) finish hydrating and only one Prebid+GPT instance boots
+		// on the main thread at a time while still filling every slot for full revenue.
 		const delayMs = 1500 + slotOrder * (isStompMode ? STOMP_STAGGER_MS : DIRECT_STAGGER_MS);
-		window.setTimeout(() => {
+		window.setTimeout(() => runWhenIdle(() => {
 			if (!activeSlotsByTag.has(tag) || isAdFreeNow(slot.url)) {
 				activeSlotsByTag.delete(tag);
 				slot.collapse();
@@ -203,7 +209,7 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 					activeSlotsByTag.delete(tag);
 					slot.collapse();
 				});
-		}, delayMs);
+		}), delayMs);
 	};
 
 	void import("./stompAds").then(({ useAdStompStore }) => scheduleMount(useAdStompStore.getState().mode === "stomp")).catch(() => scheduleMount(false));
