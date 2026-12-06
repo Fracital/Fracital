@@ -52,9 +52,7 @@ export const TAB_SLEEP_SETTING = "tab-sleep-minutes";
 export const TAB_SLEEP_DEFAULT_MINUTES = 30;
 export const TAB_SLEEP_LOW_SPEC_DEFAULT_MINUTES = 5;
 export const TAB_SLEEP_MAX_MINUTES = 24 * 60;
-const isLowSpecDevice = () =>
-	typeof navigator !== "undefined" &&
-	((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const isLowSpecDevice = () => typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
 /** The sleep timer in minutes, 0 when off; adapts to 5 min on low-spec Chromebooks when unset. */
 export const tabSleepMinutes = (settings: Record<string, unknown>): number => {
 	const value = settings[TAB_SLEEP_SETTING];

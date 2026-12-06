@@ -163,53 +163,57 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 		// on fox11online.com, ign.com) finish hydrating and only one Prebid+GPT instance boots
 		// on the main thread at a time while still filling every slot for full revenue.
 		const delayMs = 1500 + slotOrder * (isStompMode ? STOMP_STAGGER_MS : DIRECT_STAGGER_MS);
-		window.setTimeout(() => runWhenIdle(() => {
-			if (!activeSlotsByTag.has(tag) || isAdFreeNow(slot.url)) {
-				activeSlotsByTag.delete(tag);
-				slot.collapse();
-				return;
-			}
-			const mountCreative = (url: string) => {
-				if (!activeSlotsByTag.has(tag)) return;
-				// Do NOT pass waitForReady: true because STomp keeps waitForReady hosts at
-				// position:fixed; left:-9999px until reveal(), which prevents RevIQ's
-				// IntersectionObserver from ever firing a Prebid/GPT auction. Revealing
-				// on iframe load places the host in normal flow so RevIQ fills on view,
-				// while explicit "empty"/"error" signals still collapse the slot cleanly.
-				slot.mount(url, { width: slot.width, height: slot.height });
-			};
-			void import("./stompAds")
-				.then(({ buildAdFrameUrl, useAdStompStore }) => {
-					if (!activeSlotsByTag.has(tag)) return;
-					const state = useAdStompStore.getState();
-					if (state.mode === "stomp") {
-						if (slotOrder >= MAX_SLOTS_STOMP || !state.controller) {
-							activeSlotsByTag.delete(tag);
-							slot.collapse();
-							return;
-						}
-						const adUrl = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
-						return state.controller
-							.route(adUrl)
-							.then(mountCreative)
-							.catch(() => {
-								activeSlotsByTag.delete(tag);
-								slot.collapse();
-							});
-					}
-					if (slotOrder >= MAX_SLOTS_DIRECT) {
+		window.setTimeout(
+			() =>
+				runWhenIdle(() => {
+					if (!activeSlotsByTag.has(tag) || isAdFreeNow(slot.url)) {
 						activeSlotsByTag.delete(tag);
 						slot.collapse();
 						return;
 					}
-					const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
-					mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
-				})
-				.catch(() => {
-					activeSlotsByTag.delete(tag);
-					slot.collapse();
-				});
-		}), delayMs);
+					const mountCreative = (url: string) => {
+						if (!activeSlotsByTag.has(tag)) return;
+						// Do NOT pass waitForReady: true because STomp keeps waitForReady hosts at
+						// position:fixed; left:-9999px until reveal(), which prevents RevIQ's
+						// IntersectionObserver from ever firing a Prebid/GPT auction. Revealing
+						// on iframe load places the host in normal flow so RevIQ fills on view,
+						// while explicit "empty"/"error" signals still collapse the slot cleanly.
+						slot.mount(url, { width: slot.width, height: slot.height });
+					};
+					void import("./stompAds")
+						.then(({ buildAdFrameUrl, useAdStompStore }) => {
+							if (!activeSlotsByTag.has(tag)) return;
+							const state = useAdStompStore.getState();
+							if (state.mode === "stomp") {
+								if (slotOrder >= MAX_SLOTS_STOMP || !state.controller) {
+									activeSlotsByTag.delete(tag);
+									slot.collapse();
+									return;
+								}
+								const adUrl = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
+								return state.controller
+									.route(adUrl)
+									.then(mountCreative)
+									.catch(() => {
+										activeSlotsByTag.delete(tag);
+										slot.collapse();
+									});
+							}
+							if (slotOrder >= MAX_SLOTS_DIRECT) {
+								activeSlotsByTag.delete(tag);
+								slot.collapse();
+								return;
+							}
+							const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
+							mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
+						})
+						.catch(() => {
+							activeSlotsByTag.delete(tag);
+							slot.collapse();
+						});
+				}),
+			delayMs,
+		);
 	};
 
 	void import("./stompAds").then(({ useAdStompStore }) => scheduleMount(useAdStompStore.getState().mode === "stomp")).catch(() => scheduleMount(false));

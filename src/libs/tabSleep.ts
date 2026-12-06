@@ -39,9 +39,7 @@ export const startTabSleep = () => {
 		const store = useTabsStore.getState();
 		const { asleep } = useTabSleepStore.getState();
 		const { audible } = useTabAudioStore.getState();
-		const awakeBg = store.tabs
-			.filter(tab => !tab.current && !asleep[tab.id] && !audible[tab.id] && isWebTab(tab.url))
-			.sort((a, b) => (hiddenSince.get(a.id) ?? 0) - (hiddenSince.get(b.id) ?? 0));
+		const awakeBg = store.tabs.filter(tab => !tab.current && !asleep[tab.id] && !audible[tab.id] && isWebTab(tab.url)).sort((a, b) => (hiddenSince.get(a.id) ?? 0) - (hiddenSince.get(b.id) ?? 0));
 		while (awakeBg.length > MAX_AWAKE_BG_TABS_LOW_SPEC) {
 			const oldest = awakeBg.shift();
 			if (oldest) sleepTab(oldest);
