@@ -7,9 +7,10 @@
  * rule that attaches `X-Real-IP` to every outgoing ad network request for
  * transparent proxying.
  */
-import { create } from "zustand";
+
 import { createId } from "@paralleldrive/cuid2";
 import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
@@ -30,7 +31,7 @@ export const AD_FRAME_PATH = "/_/v";
 const AD_BRIDGE_PRE_HOOK = `
 var ctx = arguments[0];
 if (!ctx || !ctx.isTop) return;
-var host = this.parent;
+var host = (this.top && this.top !== this) ? this.top : this.parent;
 var send = host && typeof host.postMessage === "function" ? host.postMessage.bind(host) : null;
 if (!send) return;
 var fid = ctx.frameId || "";

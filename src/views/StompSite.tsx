@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useRef } from "react";
+import { hostOf, type StompFrame, type StompNavigateInfo, useStompStore } from "../libs/stompEngine";
 import { useTabsStore } from "../store";
-import { attachAdSwap } from "../libs/adSwap";
-import { hostOf, useStompStore, type StompFrame, type StompNavigateInfo } from "../libs/stompEngine";
 
 // A tab on the stomp engine: the counterpart of ExternalSite (Scramjet). The
 // same props and the same tab-store writes, so the shell drives both alike;
@@ -33,7 +32,6 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	const stFrameRef = useRef<StompFrame | null>(null);
 	// The last navigation request run (nonce and url), not the page's current URL.
 	const navigatedRef = useRef<string | undefined>(undefined);
-	const liveUrlRef = useRef<string | undefined>(url);
 	const updateTab = useTabsStore(state => state.updateTab);
 	const controller = useStompStore(state => state.controller);
 
@@ -79,10 +77,6 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 			const currentEntry = store.getHistory(id)?.[store.getHistoryIndex(id)];
 			if (currentEntry?.url !== info.url) store.pushHistory(id, { url: info.url, title, icon: icon ?? undefined });
 			window.dispatchEvent(new CustomEvent("updatedTab", { detail: JSON.stringify({ id, title, icon }) }));
-			liveUrlRef.current = info.url;
-			// Attach stealth RevIQ ad-slot replacer to the proxied document (no-op when adblock extension is enabled).
-			const win = frameRef.current?.contentWindow;
-			if (win) attachAdSwap(win, info.url, true);
 		};
 
 		const reloadTab = (e: Event) => {
@@ -98,14 +92,8 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		};
 	}, [updateTab, id, getFrame]);
 
-	const handleLoad = useCallback(() => {
-		const win = frameRef.current?.contentWindow;
-		const pageUrl = liveUrlRef.current || url;
-		if (win && pageUrl) attachAdSwap(win, pageUrl, true);
-	}, [url]);
-
 	// The sandbox attribute is stomp's to set (createFrame applies its default).
-	return <>{url !== undefined ? <iframe ref={frameRef} onLoad={handleLoad} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
+	return <>{url !== undefined ? <iframe ref={frameRef} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
 };
 
 // Memoized: its props are plain values, and App renders again on every change to any tab.

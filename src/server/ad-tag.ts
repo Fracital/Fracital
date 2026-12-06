@@ -276,7 +276,7 @@ var CORNER=${JSON.stringify(cornerMode)};
 var emit=function(state,extra){
 var payload=Object.assign({__frAd:true,state:state,tag:TAG},extra||{});
 try{if(typeof window.__frAdBridge==="function"){window.__frAdBridge(payload);return;}}catch(e){}
-try{if(window.parent&&window.parent!==window)window.parent.postMessage(payload,window.location.origin);}catch(e){}
+try{var target=window.top&&window.top!==window?window.top:window.parent;if(target&&target!==window)target.postMessage(payload,window.location.origin);}catch(e){}
 };
 var add=EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener=function(type,fn,opts){

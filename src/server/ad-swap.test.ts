@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { classifySlotSize, extractAdDestination, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName } from "../libs/adSwapMatch";
-import { AD_SHIM_HOOK_SOURCE, BULLSHIT_BLOCK_PATTERNS, buildStompAdRules, REPLACEABLE_SDK_PATTERNS } from "../libs/stompAdReplace";
+import { ADSENSE_SHIM_JS, APSTAG_SHIM_JS, buildStompAdRules, GPT_SHIM_JS, mapStompSlotKind, PREBID_SHIM_JS, REPLACEABLE_SDK_RULES } from "../libs/stompAdRules";
 
 test("classifySlotSize maps standard IAB dimensions to RevIQ slot families", () => {
 	assert.equal(classifySlotSize(728, 90), "leaderboard");
@@ -14,6 +14,16 @@ test("classifySlotSize maps standard IAB dimensions to RevIQ slot families", () 
 	// Too small or full-page containers are ignored.
 	assert.equal(classifySlotSize(50, 50), null);
 	assert.equal(classifySlotSize(1400, 900), null);
+});
+
+test("mapStompSlotKind maps STomp IAB slot kinds to RevIQ families", () => {
+	assert.equal(mapStompSlotKind("leaderboard"), "leaderboard");
+	assert.equal(mapStompSlotKind("billboard"), "leaderboard");
+	assert.equal(mapStompSlotKind("mobile-banner"), "leaderboard");
+	assert.equal(mapStompSlotKind("half-page"), "skyscraper");
+	assert.equal(mapStompSlotKind("skyscraper"), "skyscraper");
+	assert.equal(mapStompSlotKind("medium-rect"), "box");
+	assert.equal(mapStompSlotKind("large-rect"), "box");
 });
 
 test("matchesIabSize accepts exact and near-exact IAB sizes only", () => {
@@ -47,61 +57,33 @@ test("extractAdDestination unwraps advertiser landing URLs from click trackers",
 	assert.equal(extractAdDestination("https://example.com/landing"), null);
 });
 
-test("buildStompAdRules 200-shims replaceable SDKs and blocks non-replaceable junk by default, blocks all when adblock is on", () => {
+test("buildStompAdRules serves synthetic JS shims in replace mode and returns empty in full adblock mode", () => {
 	const replaceRules = buildStompAdRules(false);
-	assert.equal(replaceRules.length, REPLACEABLE_SDK_PATTERNS.length + BULLSHIT_BLOCK_PATTERNS.length);
-	// Replaceable SDKs (GPT, AdSense, APS, Prebid) get empty 200 OK in replace mode
-	for (let i = 0; i < REPLACEABLE_SDK_PATTERNS.length; i++) {
-		assert.deepEqual(replaceRules[i].action, { status: 200 });
-	}
-	// Non-replaceable junk (Admiral, popunders, Taboola, trackers) is always blocked
-	for (let i = REPLACEABLE_SDK_PATTERNS.length; i < replaceRules.length; i++) {
-		assert.equal(replaceRules[i].action, "block");
-	}
-	// When Fracital Ad Blocker extension is enabled, replaceable SDKs switch to block too
-	const fullBlockRules = buildStompAdRules(true);
-	assert.ok(fullBlockRules.every(r => r.action === "block"));
-	// Every rule URL must compile cleanly as a URLPattern
+	assert.equal(replaceRules.length, REPLACEABLE_SDK_RULES.length);
 	for (const r of replaceRules) {
 		assert.ok(r.match.url);
 		new URLPattern(r.match.url);
+		assert.equal(typeof r.action, "object");
+		assert.equal((r.action as { status?: number }).status, 200);
+		assert.equal((r.action as { contentType?: string }).contentType, "application/javascript; charset=utf-8");
+		assert.ok(typeof (r.action as { body?: string }).body === "string" && (r.action as { body: string }).body.length > 50);
 	}
+	// When Fracital Ad Blocker extension is enabled, no SDK shims are served so uBlock blocks everything.
+	assert.deepEqual(buildStompAdRules(true), []);
 });
 
-test("AD_SHIM_HOOK_SOURCE runs as a STomp hook body and installs googletag/adsbygoogle/pbjs/apstag shims", () => {
-	const fn = new Function(AD_SHIM_HOOK_SOURCE);
-	const fakeWin: Record<string, any> = {
-		document: { getElementById: () => null, querySelectorAll: () => [] },
-		dispatchEvent: () => true,
-	};
-	fn.call(fakeWin, { isTop: true, nested: false, kind: "document", window: fakeWin });
-	assert.equal(fakeWin.__rsInit, 1);
+test("synthetic SDK shims execute cleanly and satisfy googletag/adsbygoogle/pbjs/apstag", () => {
+	const fakeWin: Record<string, any> = {};
+	const fakeDoc = { querySelectorAll: () => [] };
+	new Function("window", "document", GPT_SHIM_JS)(fakeWin, fakeDoc);
+	new Function("window", "document", ADSENSE_SHIM_JS)(fakeWin, fakeDoc);
+	new Function("window", "document", PREBID_SHIM_JS)(fakeWin, fakeDoc);
+	new Function("window", "document", APSTAG_SHIM_JS)(fakeWin, fakeDoc);
+
 	assert.equal(fakeWin.canRunAds, true);
 	assert.equal(fakeWin.isAdBlockActive, false);
 	assert.equal(fakeWin.googletag.pubadsReady, true);
 	assert.equal(fakeWin.adsbygoogle.loaded, true);
 	assert.equal(fakeWin.pbjs.libLoaded, true);
 	assert.equal(typeof fakeWin.apstag.fetchBids, "function");
-});
-
-test("AD_SHIM_HOOK_SOURCE strips YouTube adPlacements/playerAds/adSlots from ytInitialPlayerResponse", () => {
-	const fn = new Function(AD_SHIM_HOOK_SOURCE);
-	const fakeWin: Record<string, any> = {
-		document: { readyState: "loading", getElementById: () => null, querySelectorAll: () => [] },
-		addEventListener: () => undefined,
-		dispatchEvent: () => true,
-		setInterval: () => 0,
-		setTimeout: () => 0,
-	};
-	fn.call(fakeWin, { isTop: true, nested: false, kind: "document", origin: "https://www.youtube.com", window: fakeWin });
-	fakeWin.ytInitialPlayerResponse = {
-		videoDetails: { title: "Demo" },
-		adPlacements: [{ adPlacementRenderer: {} }],
-		playerAds: [{ playerLegacyDesktopWatchAdsRenderer: {} }],
-		adSlots: [{ adSlotRenderer: {} }],
-	};
-	assert.deepEqual(fakeWin.ytInitialPlayerResponse.adPlacements, []);
-	assert.deepEqual(fakeWin.ytInitialPlayerResponse.playerAds, []);
-	assert.deepEqual(fakeWin.ytInitialPlayerResponse.adSlots, []);
-	assert.equal(fakeWin.ytInitialPlayerResponse.videoDetails.title, "Demo");
 });

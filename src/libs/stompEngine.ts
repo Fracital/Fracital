@@ -11,14 +11,15 @@
  * there at boot, like Scramjet's controller script, so it stays out of the
  * app bundle and in the vendor set of the obfuscation pipeline.
  */
-import { create } from "zustand";
+
 import { createId } from "@paralleldrive/cuid2";
 import type { Assets, Frame, HelperNames, NavigateInfo, RequestEvent, RequestRule, StaleInfo, StompController } from "@sysce/stomp";
-import { useSettingsStore, useTabsStore } from "../store";
-import { wispURL } from "../types";
+import { create } from "zustand";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
-import { AD_SHIM_HOOK_SOURCE, buildStompAdRules } from "./stompAdReplace";
+import { useSettingsStore, useTabsStore } from "../store";
+import { wispURL } from "../types";
+import { buildStompAdRules, collapseAllStompAdSlots, handleStompAdSlot } from "./stompAdReplace";
 
 // Minted per build in vite.config.ts (define); `error` is also written into err.html there.
 declare const __STOMP_NAMES__: HelperNames;
@@ -254,9 +255,10 @@ export const bootStomp = (): Promise<StompController> => {
 				...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
 				// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
 				// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
-				// extension is OFF (default), layer our stealth SDK shims so display slots render RevIQ ads.
-				// When the extension is ON, omit the shims so zero ads (not even ours) appear.
-				...(adblockOn ? {} : { hooks: { init: { post: { source: AD_SHIM_HOOK_SOURCE } } } }),
+				// extension is OFF (default), run in native `replace` mode so IAB display slots are surfaced
+				// via `onAdSlot` and filled with RevIQ creatives; when ON, switch to pure `block` mode.
+				adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 },
+				onAdSlot: handleStompAdSlot,
 				// A descriptor: the controller imports and constructs the transport
 				// in its own worker, off this thread, which is what lets a proxied
 				// page's synchronous XHR complete.
@@ -294,6 +296,8 @@ export const bootStomp = (): Promise<StompController> => {
 				const next = isAdblockEnabled();
 				if (next === lastAdblock) return;
 				lastAdblock = next;
+				if (next) collapseAllStompAdSlots();
+				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 }).catch(() => undefined);
 				void controller.setRules([...STOMP_RULES, ...buildStompAdRules(next)]).catch(() => undefined);
 			});
 			const syncStale = () => useStompStore.setState({ stale: controller.stale });
