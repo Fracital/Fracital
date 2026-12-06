@@ -232,6 +232,8 @@ export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
 };
 
 const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
+const REPLACE_MAX_SLOTS = IS_FIREFOX ? 1 : 2;
 
 let registrationPromise: Promise<{ StompController: StompModule["default"]; registration: ServiceWorkerRegistration }> | undefined;
 
@@ -320,13 +322,14 @@ export const bootStomp = (): Promise<StompController> => {
 				const { StompController, registration } = await ensureStompRegistration();
 				const c = new StompController({
 					serviceworker: registration,
-					// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
-					...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
+					// Cap rewrite workers on Firefox (avoids multiplying 4 GiB SpiderMonkey WASM guard regions)
+					// and 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
+					...(IS_LOW_SPEC || IS_FIREFOX ? { rewriteWorkers: 1 } : {}),
 					// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
 					// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
 					// extension is OFF (default), run in native `replace` mode so IAB display slots are surfaced
 					// via `onAdSlot` and filled with RevIQ creatives; when ON, switch to pure `block` mode.
-					adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 },
+					adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS },
 					onAdSlot: handleStompAdSlot,
 					// A descriptor: the controller imports and constructs the transport
 					// in its own worker, off this thread, which is what lets a proxied
@@ -376,7 +379,7 @@ export const bootStomp = (): Promise<StompController> => {
 				if (next === lastAdblock) return;
 				lastAdblock = next;
 				if (next) collapseAllStompAdSlots();
-				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 }).catch(() => undefined);
+				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS }).catch(() => undefined);
 				void controller.setRules([...STOMP_RULES, ...buildStompAdRules(next)]).catch(() => undefined);
 			});
 			const syncStale = () => useStompStore.setState({ stale: controller.stale });

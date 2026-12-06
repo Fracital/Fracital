@@ -57,13 +57,15 @@ let listenerAttached = false;
 
 const SLOT_TTL_MS = 120_000;
 const MAX_TRACKED_SLOTS = 64;
-// In STomp ad-fallback mode, each replacement slot runs a full proxied v-* document
-// (doc.js + obfuscateDom + RevIQ/Prebid/GPT) on the shared renderer thread alongside
-// Fracital's own sidebar/corner ads. Cap per-page STomp replacement slots and stagger
-// mounts so heavy news pages (fox11online, ign) never stall the main thread.
-const MAX_STOMP_SLOTS_PER_PAGE = 2;
+const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
+// Every /_/v replacement iframe is same-origin with Fracital and STomp's proxied tab,
+// so browsers (including Firefox Fission) run all of them in ONE shared content process.
+// Spawning 4 full RevIQ+Prebid+GPT instances inside that single process crashes/hangs
+// Firefox and stalls Chromium; cap to 1 slot on Firefox and 2 on Chromium, staggered.
+const MAX_SLOTS_DIRECT = IS_FIREFOX ? 1 : 2;
+const MAX_SLOTS_STOMP = IS_FIREFOX ? 1 : 2;
 const STOMP_STAGGER_MS = 2500;
-const DIRECT_STAGGER_MS = 600;
+const DIRECT_STAGGER_MS = 1500;
 const pageMountedCount = new Map<string, number>();
 
 function pruneStaleSlots(): void {
@@ -146,7 +148,8 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 	activeSlotsByTag.set(tag, { slot, createdAt: Date.now(), revealed: false });
 
 	const scheduleMount = (isStompMode: boolean) => {
-		if (isStompMode && slotOrder >= MAX_STOMP_SLOTS_PER_PAGE) {
+		const cap = isStompMode ? MAX_SLOTS_STOMP : MAX_SLOTS_DIRECT;
+		if (slotOrder >= cap) {
 			activeSlotsByTag.delete(tag);
 			slot.collapse();
 			return;
@@ -174,7 +177,7 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 					if (!activeSlotsByTag.has(tag)) return;
 					const state = useAdStompStore.getState();
 					if (state.mode === "stomp") {
-						if (slotOrder >= MAX_STOMP_SLOTS_PER_PAGE || !state.controller) {
+						if (slotOrder >= MAX_SLOTS_STOMP || !state.controller) {
 							activeSlotsByTag.delete(tag);
 							slot.collapse();
 							return;
@@ -187,6 +190,11 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 								activeSlotsByTag.delete(tag);
 								slot.collapse();
 							});
+					}
+					if (slotOrder >= MAX_SLOTS_DIRECT) {
+						activeSlotsByTag.delete(tag);
+						slot.collapse();
+						return;
 					}
 					const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
 					mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
