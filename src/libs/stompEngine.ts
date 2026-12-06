@@ -177,39 +177,57 @@ export const hostOf = (url: string): string => {
 
 let bootPromise: Promise<StompController> | undefined;
 
-/** How long the first visit after a deploy waits for this build's worker before forcing a clean re-register. */
-const NEW_WORKER_WAIT_MS = 5000;
+/** How long the first visit after a deploy waits for this build's worker to activate. */
+const NEW_WORKER_WAIT_MS = 15000;
 /** Hard cap on the controller-to-SW handshake so a stale worker can never hang boot forever. */
 const HANDSHAKE_WAIT_MS = 15000;
 
 const isThisBuildsSw = (worker: ServiceWorker | null | undefined): boolean => Boolean(worker?.scriptURL && worker.scriptURL.endsWith(`/${STOMP_ASSETS.serviceWorker}`));
 
 /**
- * On the first visit after a deploy, register() resolves while this build's
- * worker is still installing and the build before's is active, and the
- * controller would shake hands with the active one. When the handshake came
- * first, it woke the worker of the build before (which speaks another
- * dialect: the proxy transform renames per build), this build's worker stayed
- * waiting behind it, and the engine hung forever on `controller.wait()`.
- * Wait for this build's worker to activate first; if the old build's worker
- * refuses to yield (e.g. stuck on an old fetch), unregister and re-register cleanly.
+ * On the first visit after a deploy, register() can resolve while this build's
+ * worker is still installing/activating and the previous build's worker is still
+ * active. Calling unregister() while the new worker is already installing aborts
+ * the install and resurrects the old registration in Chromium; instead, wait for
+ * this build's worker (watching installing, waiting, and updatefound) to reach
+ * `activated` so the controller never shakes hands with an incompatible dialect.
  */
 export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
-	const incoming = registration.installing ?? registration.waiting;
-	if (!incoming) return Promise.resolve();
+	if (isThisBuildsSw(registration.active)) return Promise.resolve();
 	return new Promise<void>(resolve => {
-		const timer = setTimeout(() => {
-			incoming.removeEventListener("statechange", done);
-			resolve();
-		}, NEW_WORKER_WAIT_MS);
-		const done = () => {
-			if (incoming.state !== "activated" && incoming.state !== "redundant") return;
+		let settled = false;
+		const watched = new Set<ServiceWorker>();
+		const finish = () => {
+			if (settled) return;
+			settled = true;
 			clearTimeout(timer);
-			incoming.removeEventListener("statechange", done);
+			registration.removeEventListener("updatefound", attach);
+			for (const w of watched) w.removeEventListener("statechange", check);
+			watched.clear();
 			resolve();
 		};
-		incoming.addEventListener("statechange", done);
-		done();
+		const check = () => {
+			if (isThisBuildsSw(registration.active)) {
+				finish();
+				return;
+			}
+			const incoming = registration.installing ?? registration.waiting;
+			if (incoming && isThisBuildsSw(incoming) && (incoming.state === "activated" || incoming.state === "redundant")) {
+				finish();
+			}
+		};
+		const attach = () => {
+			for (const w of [registration.installing, registration.waiting]) {
+				if (w && !watched.has(w)) {
+					watched.add(w);
+					w.addEventListener("statechange", check);
+				}
+			}
+			check();
+		};
+		const timer = setTimeout(finish, NEW_WORKER_WAIT_MS);
+		registration.addEventListener("updatefound", attach);
+		attach();
 	});
 };
 
@@ -231,12 +249,17 @@ export const ensureStompRegistration = () => {
 		// Scope: the directory; resolves once the worker is activated (30 s cap).
 		let registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
 		await thisBuildsWorker(registration);
-		// If an older build's SW is still active (incompatible per-build obfuscation dialect),
-		// unregister the stuck scope and register this build's SW fresh so controller.wait() never hangs.
-		if (!isThisBuildsSw(registration.active)) {
-			await registration.unregister().catch(() => undefined);
-			registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+		// Only re-register if neither active, waiting, nor installing is this build's worker.
+		// Never unregister while this build's SW is already installing/waiting, because Chromium
+		// cancels the install and resurrects the old active registration on immediate re-register.
+		if (!isThisBuildsSw(registration.active) && !isThisBuildsSw(registration.installing) && !isThisBuildsSw(registration.waiting)) {
+			await registration.update().catch(() => undefined);
 			await thisBuildsWorker(registration);
+			if (!isThisBuildsSw(registration.active)) {
+				await registration.unregister().catch(() => undefined);
+				registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
+				await thisBuildsWorker(registration);
+			}
 		}
 		return { StompController, registration };
 	})().catch(error => {
@@ -292,50 +315,61 @@ export const bootStomp = (): Promise<StompController> => {
 		useStompStore.setState({ status: "booting", error: null });
 		try {
 			if (!wispURL) throw new Error("No relay URL");
-			const { StompController, registration } = await ensureStompRegistration();
 			const adblockOn = isAdblockEnabled();
-			const controller = new StompController({
-				serviceworker: registration,
-				// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
-				...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
-				// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
-				// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
-				// extension is OFF (default), run in native `replace` mode so IAB display slots are surfaced
-				// via `onAdSlot` and filled with RevIQ creatives; when ON, switch to pure `block` mode.
-				adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 },
-				onAdSlot: handleStompAdSlot,
-				// A descriptor: the controller imports and constructs the transport
-				// in its own worker, off this thread, which is what lets a proxied
-				// page's synchronous XHR complete.
-				transport: {
-					module: TRANSPORT_MODULE,
-					options: [{ wisp: wispURL }],
-					http3: { module: H3_MODULE },
-					// Wisp over the relay's WebTransport session (QUIC, UDP) to
-					// https://<host>/pipe/<key>/, the same host and gated path as the
-					// WebSocket, and the WebSocket otherwise. A relay the engine has not
-					// met is used over the WebSocket while a session is tried beside it;
-					// what worked is remembered in stomp-wisp-carrier for the next start.
-					// It was off while holyWisp's session was slow (fixed with BBR) and a
-					// first visit to GitHub over it stalled (holyWisp's PMTU handling,
-					// fixed). `false` builds no carrier and always takes the WebSocket.
-					webTransport: true,
-				},
-				directory: STOMP_DIRECTORY,
-				assets: STOMP_ASSETS,
-				id: controllerId(),
-				codec: "xor",
-				cache: true,
-				errorPage: ERROR_PAGE,
-				names: __STOMP_NAMES__,
-				// Keep STOMP_RULES first (indices 0-2) so Last.fm rule indices stay unchanged.
-				rules: [...STOMP_RULES, ...buildStompAdRules(adblockOn)],
-				onOpen: openTab,
-				// One report per proxied request; also dispatched as the controller's
-				// `request` event, which the Last.fm flow listens to.
-				onRequest: logRequest,
-			});
-			await waitForController(controller);
+			const createController = async () => {
+				const { StompController, registration } = await ensureStompRegistration();
+				const c = new StompController({
+					serviceworker: registration,
+					// Cap rewrite workers on 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
+					...(IS_LOW_SPEC ? { rewriteWorkers: 1 } : {}),
+					// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
+					// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
+					// extension is OFF (default), run in native `replace` mode so IAB display slots are surfaced
+					// via `onAdSlot` and filled with RevIQ creatives; when ON, switch to pure `block` mode.
+					adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: IS_LOW_SPEC ? 3 : 4 },
+					onAdSlot: handleStompAdSlot,
+					// A descriptor: the controller imports and constructs the transport
+					// in its own worker, off this thread, which is what lets a proxied
+					// page's synchronous XHR complete.
+					transport: {
+						module: TRANSPORT_MODULE,
+						options: [{ wisp: wispURL }],
+						http3: { module: H3_MODULE },
+						// Wisp over the relay's WebTransport session (QUIC, UDP) to
+						// https://<host>/pipe/<key>/, the same host and gated path as the
+						// WebSocket, and the WebSocket otherwise. A relay the engine has not
+						// met is used over the WebSocket while a session is tried beside it;
+						// what worked is remembered in stomp-wisp-carrier for the next start.
+						// It was off while holyWisp's session was slow (fixed with BBR) and a
+						// first visit to GitHub over it stalled (holyWisp's PMTU handling,
+						// fixed). `false` builds no carrier and always takes the WebSocket.
+						webTransport: true,
+					},
+					directory: STOMP_DIRECTORY,
+					assets: STOMP_ASSETS,
+					id: controllerId(),
+					codec: "xor",
+					cache: true,
+					errorPage: ERROR_PAGE,
+					names: __STOMP_NAMES__,
+					// Keep STOMP_RULES first (indices 0-2) so Last.fm rule indices stay unchanged.
+					rules: [...STOMP_RULES, ...buildStompAdRules(adblockOn)],
+					onOpen: openTab,
+					// One report per proxied request; also dispatched as the controller's
+					// `request` event, which the Last.fm flow listens to.
+					onRequest: logRequest,
+				});
+				await waitForController(c);
+				return c;
+			};
+			let controller: StompController;
+			try {
+				controller = await createController();
+			} catch {
+				// One automatic retry after resetStompRegistration() in case the previous
+				// build's SW finished yielding to this build's SW during the first attempt.
+				controller = await createController();
+			}
 			let lastAdblock = adblockOn;
 			useSettingsStore.subscribe(() => {
 				const next = isAdblockEnabled();
