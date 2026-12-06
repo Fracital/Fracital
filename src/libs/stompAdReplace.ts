@@ -57,6 +57,14 @@ let listenerAttached = false;
 
 const SLOT_TTL_MS = 120_000;
 const MAX_TRACKED_SLOTS = 64;
+// In STomp ad-fallback mode, each replacement slot runs a full proxied v-* document
+// (doc.js + obfuscateDom + RevIQ/Prebid/GPT) on the shared renderer thread alongside
+// Fracital's own sidebar/corner ads. Cap per-page STomp replacement slots and stagger
+// mounts so heavy news pages (fox11online, ign) never stall the main thread.
+const MAX_STOMP_SLOTS_PER_PAGE = 2;
+const STOMP_STAGGER_MS = 2500;
+const DIRECT_STAGGER_MS = 600;
+const pageMountedCount = new Map<string, number>();
 
 function pruneStaleSlots(): void {
 	const now = Date.now();
@@ -73,6 +81,10 @@ function pruneStaleSlots(): void {
 	if (pageSlotCounts.size > 32) {
 		const oldest = pageSlotCounts.keys().next().value;
 		if (oldest) pageSlotCounts.delete(oldest);
+	}
+	if (pageMountedCount.size > 32) {
+		const oldest = pageMountedCount.keys().next().value;
+		if (oldest) pageMountedCount.delete(oldest);
 	}
 }
 
@@ -124,6 +136,8 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 		counts = { leaderboard: 0, skyscraper: 0, box: 0 };
 		pageSlotCounts.set(pageKey, counts);
 	}
+	const slotOrder = pageMountedCount.get(pageKey) ?? 0;
+	pageMountedCount.set(pageKey, slotOrder + 1);
 	const revKind = mapStompSlotKind(slot.kind);
 	const revSlot = pickRevSlotName(revKind, counts[revKind]++);
 	const tag = `st-${Math.random().toString(36).slice(2, 10)}`;
@@ -131,46 +145,60 @@ export function handleStompAdSlot(slot: AdSlotHandle): void {
 
 	activeSlotsByTag.set(tag, { slot, createdAt: Date.now(), revealed: false });
 
-	// Delay mount slightly so SSR frameworks (Next.js/React on fox11online.com, ign.com)
-	// finish hydrating before STomp inserts the shadow host sibling into the DOM.
-	window.setTimeout(() => {
-		if (!activeSlotsByTag.has(tag) || isAdFreeNow(slot.url)) {
+	const scheduleMount = (isStompMode: boolean) => {
+		if (isStompMode && slotOrder >= MAX_STOMP_SLOTS_PER_PAGE) {
 			activeSlotsByTag.delete(tag);
 			slot.collapse();
 			return;
 		}
-		const mountCreative = (url: string) => {
-			if (!activeSlotsByTag.has(tag)) return;
-			slot.mount(url, { width: slot.width, height: slot.height, waitForReady: true });
-			// Collapse if RevIQ never confirms fill so unfilled slots leave no blank hole.
-			window.setTimeout(() => {
-				const entry = activeSlotsByTag.get(tag);
-				if (entry && !entry.revealed) {
-					entry.slot.collapse();
-					activeSlotsByTag.delete(tag);
-				}
-			}, 12_000);
-		};
-		void import("./stompAds")
-			.then(({ buildAdFrameUrl, useAdStompStore }) => {
-				if (!activeSlotsByTag.has(tag)) return;
-				const state = useAdStompStore.getState();
-				if (state.mode === "stomp" && state.controller) {
-					const adUrl = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
-					return state.controller
-						.route(adUrl)
-						.then(mountCreative)
-						.catch(() => {
-							activeSlotsByTag.delete(tag);
-							slot.collapse();
-						});
-				}
-				const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
-				mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
-			})
-			.catch(() => {
+		// Delay and stagger mounts so SSR frameworks (Next.js/React on fox11online.com, ign.com)
+		// finish hydrating and multiple heavy ad frames never stampede the main thread at once.
+		const delayMs = 1500 + slotOrder * (isStompMode ? STOMP_STAGGER_MS : DIRECT_STAGGER_MS);
+		window.setTimeout(() => {
+			if (!activeSlotsByTag.has(tag) || isAdFreeNow(slot.url)) {
 				activeSlotsByTag.delete(tag);
 				slot.collapse();
-			});
-	}, 1500);
+				return;
+			}
+			const mountCreative = (url: string) => {
+				if (!activeSlotsByTag.has(tag)) return;
+				// Do NOT pass waitForReady: true because STomp keeps waitForReady hosts at
+				// position:fixed; left:-9999px until reveal(), which prevents RevIQ's
+				// IntersectionObserver from ever firing a Prebid/GPT auction. Revealing
+				// on iframe load places the host in normal flow so RevIQ fills on view,
+				// while explicit "empty"/"error" signals still collapse the slot cleanly.
+				slot.mount(url, { width: slot.width, height: slot.height });
+			};
+			void import("./stompAds")
+				.then(({ buildAdFrameUrl, useAdStompStore }) => {
+					if (!activeSlotsByTag.has(tag)) return;
+					const state = useAdStompStore.getState();
+					if (state.mode === "stomp") {
+						if (slotOrder >= MAX_STOMP_SLOTS_PER_PAGE || !state.controller) {
+							activeSlotsByTag.delete(tag);
+							slot.collapse();
+							return;
+						}
+						const adUrl = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
+						return state.controller
+							.route(adUrl)
+							.then(mountCreative)
+							.catch(() => {
+								activeSlotsByTag.delete(tag);
+								slot.collapse();
+							});
+					}
+					const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
+					mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
+				})
+				.catch(() => {
+					activeSlotsByTag.delete(tag);
+					slot.collapse();
+				});
+		}, delayMs);
+	};
+
+	void import("./stompAds")
+		.then(({ useAdStompStore }) => scheduleMount(useAdStompStore.getState().mode === "stomp"))
+		.catch(() => scheduleMount(false));
 }

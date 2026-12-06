@@ -26,8 +26,8 @@ export const AD_FRAME_PATH = "/_/v";
 /**
  * Runs inside the ad frame before STomp virtualizes `window.parent` / `window.top`,
  * capturing the real host window so `/_/v` can report lifecycle events (`ready`,
- * `playing`, `granted`, `closed`, `open`) back to Fracital — both when `/_/v` is
- * a top-level AdBanner/CornerAd frame AND when it is mounted inside a proxied tab
+ * `playing`, `granted`, `closed`, `open`) back to Fracital, both when `/_/v` is
+ * a top-level AdBanner/CornerAd frame and when it is mounted inside a proxied tab
  * via `slot.mount()` (where `ctx.isTop` is false).
  */
 const AD_BRIDGE_PRE_HOOK = `
@@ -299,8 +299,9 @@ export function bootAdStomp(): Promise<StompController> {
 
 			const controller = new StompController({
 				serviceworker: registration,
-				// Ad frames don't need dedicated rewrite workers, emulated SWs, or window membranes.
-				rewriteWorkers: 0,
+				// Offload JS rewriting of js.rev.iq / pubads_impl / Prebid to 1 worker on capable devices
+				// so multiple ad frames never block the SW or renderer main thread.
+				rewriteWorkers: IS_LOW_SPEC ? 0 : 1,
 				serviceWorkers: false,
 				membrane: false,
 				transport: {
