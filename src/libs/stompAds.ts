@@ -24,13 +24,17 @@ declare const __STOMP_NAMES__: HelperNames;
 export const AD_FRAME_PATH = "/_/v";
 
 /**
- * Runs inside the ad frame before STomp virtualizes `window.parent`, capturing
- * the real host window so the ad page can report lifecycle events (`ready`,
- * `playing`, `granted`, `closed`) back to the corner widget.
+ * Runs inside the ad frame before STomp virtualizes `window.parent` / `window.top`,
+ * capturing the real host window so `/_/v` can report lifecycle events (`ready`,
+ * `playing`, `granted`, `closed`, `open`) back to Fracital — both when `/_/v` is
+ * a top-level AdBanner/CornerAd frame AND when it is mounted inside a proxied tab
+ * via `slot.mount()` (where `ctx.isTop` is false).
  */
 const AD_BRIDGE_PRE_HOOK = `
 var ctx = arguments[0];
-if (!ctx || !ctx.isTop) return;
+if (!ctx || ctx.kind !== "document") return;
+var u = String(ctx.url || "");
+if (!ctx.isTop && u.indexOf("/_/v") === -1) return;
 var host = (this.top && this.top !== this) ? this.top : this.parent;
 var send = host && typeof host.postMessage === "function" ? host.postMessage.bind(host) : null;
 if (!send) return;

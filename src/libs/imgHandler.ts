@@ -6,12 +6,13 @@ let transportInit: Promise<void> | undefined;
 let standaloneTransportPromise: Promise<any> | undefined;
 
 const getProxyTransport = async () => {
+	if (window.stompController?.transport) return window.stompController.transport;
 	if (window.scramjetReady) {
 		await window.scramjetReady.catch(() => undefined);
 	}
 	if (window.scramjetController?.transport) return window.scramjetController.transport;
 	if (!wispURL) return null;
-	// On STomp (default), Scramjet is not booted; spin up a lightweight transport on demand for CORS-blocked favicons/lyrics.
+	// Fallback when neither STomp nor Scramjet is booted yet (e.g. lyrics on home screen).
 	standaloneTransportPromise ??= import("./resilientTransport")
 		.then(({ ResilientTransport }) => new ResilientTransport({ wisp: wispURL }))
 		.catch(error => {
@@ -37,12 +38,15 @@ export const fetchRemote = async (src: string): Promise<Blob> => {
 					await transportInit;
 				}
 				const resp = await transport.request(url, "GET", null, [], undefined);
-				if (resp.status >= 400) throw new Error(`Request failed with ${resp.status}`);
+				if (resp.status >= 400) {
+					// Origin answered with an HTTP error (e.g. missing favicon): do not fall back to a CORS-failing direct fetch.
+					throw Object.assign(new Error(`Request failed with ${resp.status}`), { httpStatus: resp.status });
+				}
 				const contentType = resp.headers.find(([name]: [string, string]) => name.toLowerCase() === "content-type")?.[1];
 				return await toBlob(resp.body as BodyInit, contentType);
 			}
 		} catch (error) {
-			console.warn("Proxy fetch failed, falling back to direct fetch:", src, error);
+			if (typeof (error as { httpStatus?: number })?.httpStatus === "number") throw error;
 		}
 	}
 	const response = await fetch(src);
