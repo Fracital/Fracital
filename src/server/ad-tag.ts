@@ -276,7 +276,7 @@ var CORNER=${JSON.stringify(cornerMode)};
 var emit=function(state,extra){
 var payload=Object.assign({__frAd:true,state:state,tag:TAG},extra||{});
 try{if(typeof window.__frAdBridge==="function"){window.__frAdBridge(payload);return;}}catch(e){}
-try{var target=window.top&&window.top!==window?window.top:window.parent;if(target&&target!==window)target.postMessage(payload,window.location.origin);}catch(e){}
+try{var target=window.top&&window.top!==window?window.top:window.parent;if(target&&target!==window)target.postMessage(payload,"*");}catch(e){}
 };
 var add=EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener=function(type,fn,opts){
@@ -291,7 +291,7 @@ if(!els[i].dataset.frUserAudio){els[i].muted=true;els[i].setAttribute("muted",""
 }
 }catch(e){}
 };
-var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false;
+var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false,emptyCount=0;
 var markPlaying=function(kind){
 if(notifiedPlay)return;
 notifiedPlay=true;
@@ -339,12 +339,16 @@ emit("closed",{seconds:earned});
 on.call(p,"slotRenderEnded",function(e){
 if(!e)return;
 var w=Array.isArray(e.size)?e.size[0]:0;
-if(e.isEmpty||(MAX_W>0&&w>MAX_W)){
+var tooWide=MAX_W>0&&w>MAX_W+40;
+if(e.isEmpty||tooWide){
 if(!notifiedPlay&&SLOT&&TAG.indexOf("st-")===0){
+if(tooWide||++emptyCount>=2){
 emit("empty",{reason:e.isEmpty?"unfilled":"too-wide"});
+}
 }
 return;
 }
+emptyCount=0;
 markPlaying("slot");
 muteMedia(document);
 });
@@ -387,7 +391,7 @@ var checkTooWide=function(){
 if(!(MAX_W>0&&SLOT))return false;
 var frames=host.querySelectorAll("iframe");
 for(var i=0;i<frames.length;i++){
-if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});stopObserver();return true;}
+if(frames[i].offsetWidth>MAX_W+40){emit("empty",{reason:"too-wide"});stopObserver();return true;}
 }
 return false;
 };
