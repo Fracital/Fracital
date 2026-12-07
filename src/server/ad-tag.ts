@@ -339,7 +339,12 @@ emit("closed",{seconds:earned});
 on.call(p,"slotRenderEnded",function(e){
 if(!e)return;
 var w=Array.isArray(e.size)?e.size[0]:0;
-if(e.isEmpty||(MAX_W>0&&w>MAX_W))return;
+if(e.isEmpty||(MAX_W>0&&w>MAX_W)){
+if(!notifiedPlay&&SLOT&&TAG.indexOf("st-")===0){
+emit("empty",{reason:e.isEmpty?"unfilled":"too-wide"});
+}
+return;
+}
 markPlaying("slot");
 muteMedia(document);
 });
