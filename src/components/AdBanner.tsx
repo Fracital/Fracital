@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
+import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { useAdFreeNow } from "../libs/rewarded-ad";
 import { buildAdFrameUrl, startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
@@ -50,6 +51,13 @@ const slotDimensions = (name: string, maxWidth?: number) => {
 	if (name === "video") return { width: maxWidth ?? 360, height: 210 };
 	return { width: maxWidth ? Math.min(maxWidth, 300) : 300, height: 250 };
 };
+
+// Stagger STomp ad iframe navigations so multiple RevSlot instances never boot
+// df.js + js.rev.iq + Prebid + GPT + obfuscateCSS() on the main thread at once
+// (prevents multi-second UI freezes on Firefox's single content process).
+let stompSlotQueueIndex = 0;
+const STOMP_SLOT_FIRST_DELAY_MS = IS_FIREFOX || IS_LOW_SPEC ? 600 : 150;
+const STOMP_SLOT_STEP_MS = IS_FIREFOX || IS_LOW_SPEC ? 1800 : 900;
 
 export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: string; className?: string; maxWidth?: number; onFilled?: () => void }) => {
 	const show = useShowAds();
@@ -120,7 +128,9 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 
 	// STomp fallback mode: keep the iframe at full slot size (never 0x0) so RevIQ/GPT
 	// IntersectionObserver triggers bids, while keeping opacity-0 until a creative renders
-	// so Chromium never flashes a white box during iframe navigation.
+	// so Chromium never flashes a white box during iframe navigation. Stagger each slot
+	// so multiple STomp ad frames never freeze the main thread on initial open.
+	const staggerIndexRef = useRef<number | null>(null);
 	useEffect(() => {
 		if (!show || mode !== "stomp" || !controller || stompDead) return;
 		const iframe = iframeRef.current;
@@ -128,9 +138,16 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
+		if (staggerIndexRef.current === null) {
+			staggerIndexRef.current = stompSlotQueueIndex++;
+		}
 		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: name, maxWidth, tag });
-		void stFrameRef.current.go(target).catch(() => setStompDead(true));
+		const delay = STOMP_SLOT_FIRST_DELAY_MS + Math.min(staggerIndexRef.current, 4) * STOMP_SLOT_STEP_MS;
+		const timer = window.setTimeout(() => {
+			void stFrameRef.current?.go(target).catch(() => setStompDead(true));
+		}, delay);
+		return () => window.clearTimeout(timer);
 	}, [show, mode, controller, name, maxWidth, tag, stompDead]);
 
 	useEffect(() => {

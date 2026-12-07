@@ -32,6 +32,7 @@ import TabGroup from "./components/TabGroup";
 import { startExtensions } from "./extensions/runtime";
 import { View } from "./gui/View";
 import { aboutPages, getPageFromUrl, getQueryFromUrl, openLibraryPage } from "./libs/aboutPages";
+import { IS_FIREFOX } from "./libs/device";
 import { startGameSaveSync } from "./libs/gameSaves";
 import { startHistoryBackup } from "./libs/historyBackup";
 import { init, quickLinks } from "./libs/init";
@@ -387,7 +388,14 @@ const App = () => {
 
 	useEffect(() => {
 		useStompStore.setState({ active: stompActive });
-		if (stompActive && !isWebOS) void bootStomp().catch(() => undefined);
+		if (!stompActive || isWebOS) return;
+		// Defer background STomp pre-boot slightly so React + Filer finish first paint
+		// before SW activation, WASM compilation, and uBO snapshot loading hit Firefox's
+		// shared content process. (Opening a web tab calls bootStomp() immediately.)
+		const timer = window.setTimeout(() => {
+			void bootStomp().catch(() => undefined);
+		}, IS_FIREFOX ? 500 : 100);
+		return () => window.clearTimeout(timer);
 	}, [stompActive]);
 
 	useEffect(() => {

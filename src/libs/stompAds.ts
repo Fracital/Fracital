@@ -14,7 +14,7 @@ import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
-import { IS_LOW_SPEC } from "./device";
+import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { ensureStompRegistration, H3_MODULE, hostOf, resetStompRegistration, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE } from "./stompEngine";
@@ -200,7 +200,10 @@ export function startAdTransportProbe(): void {
 	void fetchAdConfig();
 
 	if (!isOnCanonicalAdHost()) {
-		switchAdsToStomp();
+		// Wait past first paint before booting the second STomp ad controller so
+		// React + Filer + estrogen VM stay responsive on initial open (especially on
+		// Firefox where the SW shares the Isolated Web Content process).
+		window.setTimeout(switchAdsToStomp, IS_FIREFOX ? 900 : 200);
 		return;
 	}
 

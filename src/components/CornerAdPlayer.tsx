@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
+import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useMusicAds } from "../libs/music-ads";
 import { grantAdFreeHour } from "../libs/rewarded-ad";
@@ -101,7 +102,7 @@ export function CornerAdPlayer() {
 		}
 		setPlaying(false);
 		const target = buildAdFrameUrl({ tag: "corner" });
-		const delay = cycle === 0 ? 1500 : 0;
+		const delay = cycle === 0 ? (IS_FIREFOX || IS_LOW_SPEC ? 4500 : 2200) : 0;
 		const timer = window.setTimeout(() => {
 			void stFrameRef.current?.go(target).catch(() => undefined);
 		}, delay);

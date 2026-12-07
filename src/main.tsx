@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { SsrLoader } from "./components/SsrLoader";
 import { applyBootTheme } from "./libs/bootCache";
 import { getCloakShadowRoot } from "./libs/cloak";
+import { IS_FIREFOX } from "./libs/device";
 import { startAdTransportProbe } from "./libs/stompAds";
 import "./index.css";
 
@@ -20,13 +21,19 @@ function mount() {
 	}
 	// Last time's theme, before the first render: the theme itself loads from Filer only once the app has started.
 	applyBootTheme(shadowRoot ?? null);
-	// Start the ad transport probe before App.tsx finishes lazy-loading so /api/v/cfg,
-	// STomp controller import, SW registration, and WebTransport overlap with React boot.
-	try {
-		if (localStorage.getItem("fr:premium") !== "1") startAdTransportProbe();
-	} catch {
-		startAdTransportProbe();
-	}
+	// Defer the ad transport probe until after first paint so bootAdStomp() and
+	// STomp ad iframes never contend with React + Filer + estrogen VM on initial open
+	// (critical on Firefox where the SW shares the Isolated Web Content process).
+	const startProbe = () => {
+		try {
+			if (localStorage.getItem("fr:premium") !== "1") startAdTransportProbe();
+		} catch {
+			startAdTransportProbe();
+		}
+	};
+	requestAnimationFrame(() => {
+		window.setTimeout(startProbe, IS_FIREFOX ? 900 : 200);
+	});
 	const app = (
 		<BrowserRouter>
 			<Suspense fallback={<SsrLoader />}>
