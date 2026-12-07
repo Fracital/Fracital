@@ -392,9 +392,12 @@ const App = () => {
 		// Defer background STomp pre-boot slightly so React + Filer finish first paint
 		// before SW activation, WASM compilation, and uBO snapshot loading hit Firefox's
 		// shared content process. (Opening a web tab calls bootStomp() immediately.)
-		const timer = window.setTimeout(() => {
-			void bootStomp().catch(() => undefined);
-		}, IS_FIREFOX ? 500 : 100);
+		const timer = window.setTimeout(
+			() => {
+				void bootStomp().catch(() => undefined);
+			},
+			IS_FIREFOX ? 500 : 100,
+		);
 		return () => window.clearTimeout(timer);
 	}, [stompActive]);
 
