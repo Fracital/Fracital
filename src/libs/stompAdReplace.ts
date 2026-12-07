@@ -54,11 +54,12 @@ function isAdFreeNow(pageUrl: string): boolean {
 
 interface ActiveSlot {
 	tag: string;
+	pageKey: string;
 	slot: AdSlotHandle;
 	frame: StompFrame | null;
 	revSlot: string;
 	mw: number;
-	slotOrder: number;
+	staggerIndex: number;
 	createdAt: number;
 	mounted: boolean;
 	revealed: boolean;
@@ -70,7 +71,6 @@ interface ActiveSlot {
 const activeSlotsByTag = new Map<string, ActiveSlot>();
 const activeFrames = new Set<StompFrame>();
 const pageSlotCounts = new Map<string, Record<RevSlotKind, number>>();
-const pageMountedCount = new Map<string, number>();
 let listenerAttached = false;
 
 const SLOT_TTL_MS = 120_000;
@@ -147,10 +147,14 @@ function pruneStaleSlots(): void {
 		const oldest = pageSlotCounts.keys().next().value;
 		if (oldest) pageSlotCounts.delete(oldest);
 	}
-	if (pageMountedCount.size > 32) {
-		const oldest = pageMountedCount.keys().next().value;
-		if (oldest) pageMountedCount.delete(oldest);
+}
+
+function liveSlotsForPage(pageKey: string): ActiveSlot[] {
+	const out: ActiveSlot[] = [];
+	for (const entry of activeSlotsByTag.values()) {
+		if (!entry.dead && entry.pageKey === pageKey) out.push(entry);
 	}
+	return out;
 }
 
 function ensureMessageListener(): void {
@@ -192,11 +196,17 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 			if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
 			const isStompMode = useAdStompStore.getState().mode === "stomp";
 			const cap = isStompMode ? MAX_SLOTS_STOMP : MAX_SLOTS_DIRECT;
-			if (entry.slotOrder >= cap) {
-				disposeSlot(entry, true);
-				return;
+			const liveOnPage = liveSlotsForPage(entry.pageKey);
+			// If a page has more live slots than cap (e.g. after switching to STomp mode),
+			// keep the newest post-hydration slots and evict the oldest unrevealed ones first.
+			while (liveOnPage.length > cap) {
+				const victimIdx = liveOnPage.findIndex(e => e !== entry && !e.revealed);
+				const idx = victimIdx >= 0 ? victimIdx : liveOnPage.findIndex(e => e !== entry);
+				if (idx < 0) break;
+				const [victim] = liveOnPage.splice(idx, 1);
+				disposeSlot(victim, true);
 			}
-			const delayMs = 1500 + entry.slotOrder * (isStompMode ? STOMP_STAGGER_MS : DIRECT_STAGGER_MS);
+			const delayMs = 1500 + Math.min(entry.staggerIndex, cap - 1) * (isStompMode ? STOMP_STAGGER_MS : DIRECT_STAGGER_MS);
 			entry.timer = window.setTimeout(() => {
 				entry.timer = null;
 				if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
@@ -222,7 +232,7 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 					};
 					const state = useAdStompStore.getState();
 					if (state.mode === "stomp") {
-						if (entry.slotOrder >= MAX_SLOTS_STOMP || !state.controller) {
+						if (!state.controller) {
 							disposeSlot(entry, true);
 							return;
 						}
@@ -231,10 +241,6 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 							.route(adUrl)
 							.then(mountCreative)
 							.catch(() => disposeSlot(entry, true));
-						return;
-					}
-					if (entry.slotOrder >= MAX_SLOTS_DIRECT) {
-						disposeSlot(entry, true);
 						return;
 					}
 					const params = new URLSearchParams({ slot: entry.revSlot, mw: String(entry.mw), t: entry.tag });
@@ -303,9 +309,7 @@ export function setStompFrameActive(frame: StompFrame, active: boolean): void {
 export function clearStompFrameSlots(frame: StompFrame): void {
 	for (const entry of [...activeSlotsByTag.values()]) {
 		if (entry.frame !== frame) continue;
-		const pageKey = `${entry.slot.frameId}:${entry.slot.url}`;
-		pageSlotCounts.delete(pageKey);
-		pageMountedCount.delete(pageKey);
+		pageSlotCounts.delete(entry.pageKey);
 		disposeSlot(entry, Boolean(frame.element?.isConnected));
 	}
 	if (!frame.element?.isConnected) {
@@ -319,7 +323,6 @@ export function collapseAllStompAdSlots(): void {
 		disposeSlot(entry, true);
 	}
 	pageSlotCounts.clear();
-	pageMountedCount.clear();
 }
 
 export function handleStompAdSlot(slot: AdSlotHandle, frame?: StompFrame): void {
@@ -337,8 +340,17 @@ export function handleStompAdSlot(slot: AdSlotHandle, frame?: StompFrame): void 
 		counts = { leaderboard: 0, skyscraper: 0, box: 0 };
 		pageSlotCounts.set(pageKey, counts);
 	}
-	const slotOrder = pageMountedCount.get(pageKey) ?? 0;
-	pageMountedCount.set(pageKey, slotOrder + 1);
+	// STomp prunes disconnected SSR slots (e.g. Next.js/React #418 hydration on fox11online.com)
+	// and emits fresh post-hydration adslot events (stomp-slot-5..8). Count only currently live
+	// slots on this pageKey and evict the oldest unrevealed slot if at cap so fresh post-hydration
+	// slots always get mounted and revealed instead of being dropped by a monotonic counter.
+	const live = liveSlotsForPage(pageKey);
+	while (live.length >= MAX_SLOTS_DIRECT) {
+		const victimIdx = live.findIndex(e => !e.revealed);
+		const [victim] = live.splice(victimIdx >= 0 ? victimIdx : 0, 1);
+		if (victim) disposeSlot(victim, true);
+	}
+	const staggerIndex = live.length;
 	const revKind = mapStompSlotKind(slot.kind);
 	const revSlot = pickRevSlotName(revKind, counts[revKind]++);
 	const tag = `st-${Math.random().toString(36).slice(2, 10)}`;
@@ -346,11 +358,12 @@ export function handleStompAdSlot(slot: AdSlotHandle, frame?: StompFrame): void 
 
 	const entry: ActiveSlot = {
 		tag,
+		pageKey,
 		slot,
 		frame: frame ?? null,
 		revSlot,
 		mw,
-		slotOrder,
+		staggerIndex,
 		createdAt: Date.now(),
 		mounted: false,
 		revealed: false,
