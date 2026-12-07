@@ -19,7 +19,8 @@ import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
 import { useSettingsStore, useTabsStore } from "../store";
 import { wispURL } from "../types";
-import { buildStompAdRules, collapseAllStompAdSlots, handleStompAdSlot } from "./stompAdReplace";
+import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
+import { collapseAllStompAdSlots, handleStompAdSlot } from "./stompAdReplace";
 
 // Minted per build in vite.config.ts (define); `error` is also written into err.html there.
 declare const __STOMP_NAMES__: HelperNames;
@@ -177,69 +178,15 @@ export const hostOf = (url: string): string => {
 
 let bootPromise: Promise<StompController> | undefined;
 
-/** How long the first visit after a deploy waits for this build's worker to activate. */
-const NEW_WORKER_WAIT_MS = 15000;
-/** Hard cap on the controller-to-SW handshake so a stale worker can never hang boot forever. */
+/** Hard cap on SW activation and controller handshake so a stale worker can never hang boot forever. */
 const HANDSHAKE_WAIT_MS = 15000;
-
-const isThisBuildsSw = (worker: ServiceWorker | null | undefined): boolean => Boolean(worker?.scriptURL && worker.scriptURL.endsWith(`/${STOMP_ASSETS.serviceWorker}`));
-
-/**
- * On the first visit after a deploy, register() can resolve while this build's
- * worker is still installing/activating and the previous build's worker is still
- * active. Calling unregister() while the new worker is already installing aborts
- * the install and resurrects the old registration in Chromium; instead, wait for
- * this build's worker (watching installing, waiting, and updatefound) to reach
- * `activated` so the controller never shakes hands with an incompatible dialect.
- */
-export const thisBuildsWorker = (registration: ServiceWorkerRegistration) => {
-	if (isThisBuildsSw(registration.active)) return Promise.resolve();
-	return new Promise<void>(resolve => {
-		let settled = false;
-		const watched = new Set<ServiceWorker>();
-		const finish = () => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			registration.removeEventListener("updatefound", attach);
-			for (const w of watched) w.removeEventListener("statechange", check);
-			watched.clear();
-			resolve();
-		};
-		const check = () => {
-			if (isThisBuildsSw(registration.active)) {
-				finish();
-				return;
-			}
-			const incoming = registration.installing ?? registration.waiting;
-			if (incoming && isThisBuildsSw(incoming) && (incoming.state === "activated" || incoming.state === "redundant")) {
-				finish();
-			}
-		};
-		const attach = () => {
-			for (const w of [registration.installing, registration.waiting]) {
-				if (w && !watched.has(w)) {
-					watched.add(w);
-					w.addEventListener("statechange", check);
-				}
-			}
-			check();
-		};
-		const timer = setTimeout(finish, NEW_WORKER_WAIT_MS);
-		registration.addEventListener("updatefound", attach);
-		attach();
-	});
-};
-
-const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
-const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 const REPLACE_MAX_SLOTS = IS_LOW_SPEC || IS_FIREFOX ? 2 : 4;
 
 let registrationPromise: Promise<{ StompController: StompModule["default"]; registration: ServiceWorkerRegistration }> | undefined;
 
 /**
- * Shared module import + SW registration + build-match check for both browsing STomp
- * and the ad-fallback STomp controller so neither duplicates the handshake.
+ * Shared module import + SW registration for both browsing STomp and the
+ * ad-fallback STomp controller so neither duplicates the registration.
  */
 export const ensureStompRegistration = () => {
 	registrationPromise ??= (async () => {
@@ -248,21 +195,8 @@ export const ensureStompRegistration = () => {
 		// the engine's name, which the build's proxy transform renames in
 		// vendor files (scripts/obfuscate-build.mjs); the default has no name.
 		const { default: StompController } = (await import(/* @vite-ignore */ CONTROLLER_MODULE)) as StompModule;
-		// Scope: the directory; resolves once the worker is activated (30 s cap).
-		let registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
-		await thisBuildsWorker(registration);
-		// Only re-register if neither active, waiting, nor installing is this build's worker.
-		// Never unregister while this build's SW is already installing/waiting, because Chromium
-		// cancels the install and resurrects the old active registration on immediate re-register.
-		if (!isThisBuildsSw(registration.active) && !isThisBuildsSw(registration.installing) && !isThisBuildsSw(registration.waiting)) {
-			await registration.update().catch(() => undefined);
-			await thisBuildsWorker(registration);
-			if (!isThisBuildsSw(registration.active)) {
-				await registration.unregister().catch(() => undefined);
-				registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS });
-				await thisBuildsWorker(registration);
-			}
-		}
+		// STomp's register() waits for the requested stamped SW to activate without unregistering.
+		const registration = await StompController.register(STOMP_DIRECTORY, { assets: STOMP_ASSETS, timeoutMs: HANDSHAKE_WAIT_MS });
 		return { StompController, registration };
 	})().catch(error => {
 		registrationPromise = undefined;
@@ -274,29 +208,6 @@ export const ensureStompRegistration = () => {
 /** Resets cached SW registration so a failed or timed-out handshake can re-register cleanly. */
 export const resetStompRegistration = () => {
 	registrationPromise = undefined;
-};
-
-/** Races controller.wait() against HANDSHAKE_WAIT_MS so a stale SW can never deadlock boot. */
-export const waitForController = async (controller: StompController): Promise<void> => {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		await Promise.race([
-			controller.wait(),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(() => reject(new Error("STomp handshake timed out (stale service worker)")), HANDSHAKE_WAIT_MS);
-			}),
-		]);
-	} catch (error) {
-		try {
-			controller.close();
-		} catch {
-			// ignore
-		}
-		resetStompRegistration();
-		throw error;
-	} finally {
-		if (timer !== undefined) clearTimeout(timer);
-	}
 };
 
 const isAdblockEnabled = () => {
@@ -322,14 +233,11 @@ export const bootStomp = (): Promise<StompController> => {
 				const { StompController, registration } = await ensureStompRegistration();
 				const c = new StompController({
 					serviceworker: registration,
-					// Cap rewrite workers on Firefox (avoids multiplying 4 GiB SpiderMonkey WASM guard regions)
-					// and 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
-					...(IS_LOW_SPEC || IS_FIREFOX ? { rewriteWorkers: 1 } : {}),
-					// Omit `adblock` at boot so STomp sets `byDefault: true` and loads the
-					// masked `bs.<stamp>.bin` uBlock Origin snapshot in ~5 ms (blocking
-					// YouTube video ads and trackers from request #1 on cold starts).
-					// Right after handshake we switch to `replace` mode when Fracital's
-					// Ad Blocker extension is off, keeping the live snapshot engine active.
+					// STomp loads the masked bs.<stamp>.bin uBlock Origin snapshot in ~5 ms
+					// automatically for default lists in both `block` and `replace` modes,
+					// serves built-in display-ad SDK shims in `replace` mode, and auto-sizes
+					// rewriteWorkers to 1 on Firefox and <=4-core / <=4 GB devices.
+					adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS, lazyMount: true },
 					onAdSlot: handleStompAdSlot,
 					// A descriptor: the controller imports and constructs the transport
 					// in its own worker, off this thread, which is what lets a proxied
@@ -355,20 +263,17 @@ export const bootStomp = (): Promise<StompController> => {
 					cache: true,
 					errorPage: ERROR_PAGE,
 					names: __STOMP_NAMES__,
-					// Keep STOMP_RULES first (indices 0-2) so Last.fm rule indices stay unchanged.
-					rules: [...STOMP_RULES, ...buildStompAdRules(adblockOn)],
+					rules: STOMP_RULES,
 					onOpen: openTab,
 					// One report per proxied request; also dispatched as the controller's
 					// `request` event, which the Last.fm flow listens to.
 					onRequest: logRequest,
 				});
-				await waitForController(c);
-				// Switch from the 5 ms snapshot boot into native `replace` mode when
-				// Fracital's Ad Blocker extension is off: Blocker.reconfigure() sets
-				// `mode: "replace"` immediately while keeping the loaded snapshot engine
-				// serving YouTube video ad blocking and refreshing lists in the background.
-				if (!adblockOn) {
-					void c.setAdblock({ mode: "replace", maxSlots: REPLACE_MAX_SLOTS }).catch(() => undefined);
+				try {
+					await c.wait(HANDSHAKE_WAIT_MS);
+				} catch (error) {
+					resetStompRegistration();
+					throw error;
 				}
 				return c;
 			};
@@ -386,8 +291,7 @@ export const bootStomp = (): Promise<StompController> => {
 				if (next === lastAdblock) return;
 				lastAdblock = next;
 				if (next) collapseAllStompAdSlots();
-				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS }).catch(() => undefined);
-				void controller.setRules([...STOMP_RULES, ...buildStompAdRules(next)]).catch(() => undefined);
+				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS, lazyMount: true }).catch(() => undefined);
 			});
 			const syncStale = () => useStompStore.setState({ stale: controller.stale });
 			controller.addEventListener("stale", syncStale);

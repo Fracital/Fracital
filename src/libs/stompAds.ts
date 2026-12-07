@@ -17,39 +17,12 @@ import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
 import { IS_LOW_SPEC } from "./device";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
-import { ensureStompRegistration, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE, waitForController } from "./stompEngine";
+import { ensureStompRegistration, H3_MODULE, hostOf, resetStompRegistration, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
 /** Neutral path served by backend.ts for the proxied corner ad frame. */
 export const AD_FRAME_PATH = "/_/v";
-
-/**
- * Runs inside the ad frame before STomp virtualizes `window.parent` / `window.top`,
- * capturing the real host window so `/_/v` can report lifecycle events (`ready`,
- * `playing`, `granted`, `closed`, `open`) back to Fracital, both when `/_/v` is
- * a top-level AdBanner/CornerAd frame and when it is mounted inside a proxied tab
- * via `slot.mount()` (where `ctx.isTop` is false).
- */
-const AD_BRIDGE_PRE_HOOK = `
-var ctx = arguments[0];
-if (!ctx || ctx.kind !== "document") return;
-var u = String(ctx.url || "");
-if (!ctx.isTop && u.indexOf("/_/v") === -1) return;
-var host = (this.top && this.top !== this) ? this.top : this.parent;
-var send = host && typeof host.postMessage === "function" ? host.postMessage.bind(host) : null;
-if (!send) return;
-var fid = ctx.frameId || "";
-this.__frAdBridge = function (detail) {
-	try {
-		var payload = { __frAd: true, frameId: fid };
-		if (detail && typeof detail === "object") {
-			for (var k in detail) payload[k] = detail[k];
-		}
-		send(payload, "*");
-	} catch (_) {}
-};
-`;
 
 interface AdConfig {
 	rewarded: string | null;
@@ -300,19 +273,24 @@ export function bootAdStomp(): Promise<StompController> {
 				cache: true,
 				adblock: false,
 				obfuscateDom: true,
+				frameBridge: "__frAdBridge",
+				onFrameMessage: data => {
+					if (!data || typeof data !== "object") return;
+					window.postMessage({ ...(data as Record<string, unknown>), __frAd: true, frameId: id }, "*");
+				},
 				names: __STOMP_NAMES__,
 				rules,
-				hooks: {
-					init: {
-						pre: { source: AD_BRIDGE_PRE_HOOK },
-					},
-				},
 				onOpen: url => {
 					void openAdUrl(url);
 				},
 			});
 
-			await waitForController(controller);
+			try {
+				await controller.wait(15000);
+			} catch (error) {
+				resetStompRegistration();
+				throw error;
+			}
 			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost || CANONICAL_AD_HOST });
 			return controller;
 		} catch (error) {

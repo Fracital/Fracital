@@ -51,7 +51,25 @@ const IAB_SIZES: ReadonlyArray<readonly [number, number]> = [
 	[120, 600],
 ];
 
+import type { AdSlotKind } from "@sysce/stomp";
+
 export type RevSlotKind = "leaderboard" | "skyscraper" | "box";
+
+/** Maps a STomp IAB AdSlotKind to our configured RevIQ slot family. */
+export function mapStompSlotKind(kind: AdSlotKind): RevSlotKind {
+	switch (kind) {
+		case "leaderboard":
+		case "billboard":
+		case "mobile-banner":
+			return "leaderboard";
+		case "half-page":
+		case "skyscraper":
+			return "skyscraper";
+		case "medium-rect":
+		case "large-rect":
+			return "box";
+	}
+}
 
 /** True when (width, height) matches a standard IAB ad size within `tol` px. */
 export function matchesIabSize(width: number, height: number, tol = 8): boolean {

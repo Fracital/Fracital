@@ -13,11 +13,10 @@ import type { AdSlotHandle, Frame as StompFrame } from "@sysce/stomp";
 import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
-import { pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
+import { mapStompSlotKind, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
-import { buildStompAdRules, mapStompSlotKind } from "./stompAdRules";
 
-export { buildStompAdRules, mapStompSlotKind };
+export { mapStompSlotKind };
 
 function isAdblockActiveForPage(pageUrl: string): boolean {
 	try {
@@ -223,12 +222,10 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 						if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
 						if (!isFrameActive(entry.frame)) return;
 						entry.mounted = true;
-						// Do NOT pass waitForReady: true because STomp keeps waitForReady hosts at
-						// position:fixed; left:-9999px until reveal(), which prevents RevIQ's
-						// IntersectionObserver from ever firing a Prebid/GPT auction. Revealing
-						// on iframe load places the host in normal flow so RevIQ fills on view,
-						// while explicit "empty"/"error" signals still collapse the slot cleanly.
-						entry.slot.mount(url, { width: entry.slot.width, height: entry.slot.height });
+						// STomp keeps waitForReady: true hosts in normal flow (opacity: 0; pointer-events: none)
+						// at real slot dimensions so RevIQ's IntersectionObserver triggers bidding while hiding
+						// blank white flashes until the creative emits "playing" and calls slot.reveal().
+						entry.slot.mount(url, { width: entry.slot.width, height: entry.slot.height, waitForReady: true });
 					};
 					const state = useAdStompStore.getState();
 					if (state.mode === "stomp") {
