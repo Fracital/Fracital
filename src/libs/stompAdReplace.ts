@@ -192,7 +192,7 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 	if (!isFrameActive(entry.frame)) return;
 
 	void import("./stompAds")
-		.then(({ buildAdFrameUrl, useAdStompStore }) => {
+		.then(({ bootAdStomp, buildAdFrameUrl, useAdStompStore }) => {
 			if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
 			const isStompMode = useAdStompStore.getState().mode === "stomp";
 			const cap = isStompMode ? MAX_SLOTS_STOMP : MAX_SLOTS_DIRECT;
@@ -232,13 +232,10 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 					};
 					const state = useAdStompStore.getState();
 					if (state.mode === "stomp") {
-						if (!state.controller) {
-							disposeSlot(entry, true);
-							return;
-						}
 						const adUrl = buildAdFrameUrl({ slot: entry.revSlot, maxWidth: entry.mw, tag: entry.tag });
-						void state.controller
-							.route(adUrl)
+						const controllerPromise = state.controller ? Promise.resolve(state.controller) : bootAdStomp();
+						void controllerPromise
+							.then(controller => controller.route(adUrl))
 							.then(mountCreative)
 							.catch(() => disposeSlot(entry, true));
 						return;

@@ -122,56 +122,26 @@ export function fsrv() {
 	// iTunes marks singles and EPs with a title suffix.
 	const albumType = (title: string | undefined): "album" | "single" | "ep" => (/ - single$/i.test(title || "") ? "single" : / - ep$/i.test(title || "") ? "ep" : "album");
 
-	// Cache whether js.rev.iq/<host> is onboarded (200) so un-onboarded cloak domains
-	// load the STomp ad frame under fracit.al instead of hitting 404/ERR_FAILED.
-	const revHostCache = new Map<string, { ok: boolean; at: number; ttl: number }>();
-	const revHostInFlight = new Map<string, Promise<string>>();
-	const REV_HOST_TTL = 10 * 60_000;
-	const REV_HOST_ERR_TTL = 30_000;
-	const resolveRevHost = async (rawHost: string): Promise<string> => {
-		const host = adHostname(rawHost);
-		if (!host || host === "fracit.al") return "fracit.al";
-		const cached = revHostCache.get(host);
-		if (cached && Date.now() - cached.at < cached.ttl) return cached.ok ? host : "fracit.al";
-		const existing = revHostInFlight.get(host);
-		if (existing) return existing;
-		const run = (async () => {
-			try {
-				const res = await fetch(`https://js.rev.iq/${host}`, { method: "HEAD", signal: AbortSignal.timeout(3000) });
-				const ok = res.ok;
-				const ttl = res.status >= 500 ? REV_HOST_ERR_TTL : REV_HOST_TTL;
-				cacheSet(revHostCache, host, { ok, at: Date.now(), ttl }, 256);
-				return ok ? host : "fracit.al";
-			} catch {
-				cacheSet(revHostCache, host, { ok: false, at: Date.now(), ttl: REV_HOST_ERR_TTL }, 256);
-				return "fracit.al";
-			}
-		})().finally(() => revHostInFlight.delete(host));
-		revHostInFlight.set(host, run);
-		return run;
-	};
+	// Canonical ad host: all Fracital ad placements run as fracit.al regardless of the outer domain.
+	const CANONICAL_AD_HOST = "fracit.al";
 
-	// The GPT rewarded ad unit, the client's real IP, and the active RevIQ host for STomp ad frames.
+	// The GPT rewarded ad unit, the client's real IP, and the canonical RevIQ host for STomp ad frames.
 	// Served under both the neutral /api/v/cfg path (avoids EasyList /ads/ rules) and /api/ads/config.
 	const adsConfigHandler = async (c: Context) => {
 		c.header("Cache-Control", "no-store");
 		const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
 		const ip = clientRealIp(c.req.raw.headers, incoming?.socket?.remoteAddress) || null;
-		const rawHost = c.req.header("x-forwarded-host") || c.req.header("host") || "";
-		const adHost = await resolveRevHost(rawHost);
-		return c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip, adHost });
+		return c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip, adHost: CANONICAL_AD_HOST });
 	};
 	app.get("/api/v/cfg", adsConfigHandler);
 	app.get("/api/ads/config", adsConfigHandler);
 
 	// Minimal ad frame loaded inside the STomp ad controller (ahead of cloak routing so decoy hosts reach it too).
-	app.get(AD_FRAME_PATH, async c => {
+	app.get(AD_FRAME_PATH, c => {
 		c.header("Cache-Control", "private, max-age=300");
 		c.header("X-Robots-Tag", "noindex, nofollow");
-		const rawHost = c.req.header("x-forwarded-host") || c.req.header("host") || "";
-		const host = await resolveRevHost(rawHost);
 		return c.html(
-			renderAdFrameHtml(host, {
+			renderAdFrameHtml(CANONICAL_AD_HOST, {
 				rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
 				slot: c.req.query("slot") || null,
 				slots: c.req.query("slots")?.split(",").filter(Boolean) || null,

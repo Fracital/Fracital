@@ -76,17 +76,28 @@ export function fetchAdConfig(): Promise<AdConfig> {
 	return adConfigPromise;
 }
 
+/** Canonical domain every ad placement runs under so RevIQ/GPT always sees fracit.al. */
+export const CANONICAL_AD_HOST = "fracit.al";
+
 /** Public DNS hostname for the current site, falling back to fracit.al on localhost/IPs. */
 export function resolveAdHost(): string {
-	if (typeof window === "undefined") return "fracit.al";
+	if (typeof window === "undefined") return CANONICAL_AD_HOST;
 	const raw = window.location.hostname.toLowerCase().replace(/\.$/, "");
 	const host = raw.startsWith("www.") ? raw.slice(4) : raw;
-	if (!host || host.length > 253) return "fracit.al";
+	if (!host || host.length > 253) return CANONICAL_AD_HOST;
 	const labels = host.split(".");
-	if (labels.length < 2) return "fracit.al";
-	if (!labels.every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return "fracit.al";
-	if (/^\d+$/.test(labels[labels.length - 1])) return "fracit.al";
+	if (labels.length < 2) return CANONICAL_AD_HOST;
+	if (!labels.every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return CANONICAL_AD_HOST;
+	if (/^\d+$/.test(labels[labels.length - 1])) return CANONICAL_AD_HOST;
 	return host;
+}
+
+/** True only when the browser is actually on fracit.al (or www.fracit.al). */
+export function isOnCanonicalAdHost(): boolean {
+	if (typeof window === "undefined") return false;
+	const raw = window.location.hostname.toLowerCase().replace(/\.$/, "");
+	const host = raw.startsWith("www.") ? raw.slice(4) : raw;
+	return host === CANONICAL_AD_HOST;
 }
 
 export interface AdFrameUrlOptions {
@@ -96,9 +107,9 @@ export interface AdFrameUrlOptions {
 	tag?: string;
 }
 
-/** Target URL the STomp ad frame navigates to. */
+/** Target URL the STomp ad frame navigates to (always canonical fracit.al). */
 export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
-	const host = useAdStompStore.getState().adHost || resolveAdHost();
+	const host = useAdStompStore.getState().adHost || CANONICAL_AD_HOST;
 	const opts: AdFrameUrlOptions = typeof options === "string" ? { slot: options } : (options ?? {});
 	const params = new URLSearchParams();
 	if (opts.slots?.length) params.set("slots", opts.slots.join(","));
@@ -129,12 +140,15 @@ interface AdStompState {
 }
 
 export const useAdStompStore = create<AdStompState>()(() => ({
-	mode: "direct",
+	// On fracit.al itself, direct mode already runs on fracit.al (with STomp fallback if blocked).
+	// On any other domain (cloak domains, alt hosts), start directly in STomp mode so every ad
+	// placement runs inside https://fracit.al/_/v instead of the current hostname.
+	mode: isOnCanonicalAdHost() ? "direct" : "stomp",
 	status: "idle",
 	controller: null,
 	frameId: null,
 	clientIp: null,
-	adHost: null,
+	adHost: CANONICAL_AD_HOST,
 	error: null,
 }));
 
@@ -199,77 +213,43 @@ let probeStarted = false;
 const DIRECT_PROBE_MS = IS_LOW_SPEC ? 5000 : 2000;
 
 /**
- * Direct-first ad transport probe: lets residential/unblocked clients load
- * RevIQ directly (no datacenter/WARP egress), including un-onboarded cloak
- * domains after unlock (via /api/v/cfg adHost), and automatically switches to
- * the STomp + obfuscateDom fallback only when direct js.rev.iq is blocked.
+ * Direct-first on fracit.al, STomp-canonical on all other domains:
+ * - On fracit.al itself, lets unblocked clients load RevIQ directly on fracit.al
+ *   and switches to the STomp + obfuscateDom fallback only when blocked.
+ * - On any other domain (cloak domains, alt hosts), boots the STomp ad controller
+ *   immediately so every ad runs under https://fracit.al/_/v.
  */
 export function startAdTransportProbe(): void {
 	if (probeStarted || typeof window === "undefined") return;
 	probeStarted = true;
 
-	// Warm /api/v/cfg immediately so adHost + IP are ready with zero extra round-trip if fallback triggers.
-	const configPromise = fetchAdConfig();
+	// Warm /api/v/cfg immediately so client IP is ready with zero extra round-trip.
+	void fetchAdConfig();
+
+	if (!isOnCanonicalAdHost()) {
+		switchAdsToStomp();
+		return;
+	}
 
 	const directLoaded = () => {
 		const w = window as Window & { pbjs?: { installedModules?: unknown[] }; googletag?: { pubadsReady?: boolean } };
 		return Boolean(w.pbjs?.installedModules?.length || w.googletag?.pubadsReady);
 	};
 
-	let fallbackTried = false;
-	const tryDirectAdHostOrStomp = () => {
-		if (directLoaded()) return;
-		if (fallbackTried) {
-			switchAdsToStomp();
-			return;
-		}
-		fallbackTried = true;
-		// On fracit.al itself, adHost is already canonical: start STomp immediately so
-		// import(CONTROLLER_MODULE) and /api/v/cfg run in parallel instead of serially.
-		const currentHost = resolveAdHost();
-		if (currentHost === "fracit.al") {
-			switchAdsToStomp();
-			return;
-		}
-		void configPromise.then(config => {
-			if (directLoaded()) return;
-			const altHost = config.adHost;
-			// On un-onboarded cloak domains (e.g. coopsa.org where js.rev.iq/coopsa.org 404s),
-			// try loading the onboarded adHost (fracit.al) directly after unlock before falling back to STomp.
-			if (altHost && altHost !== currentHost) {
-				const s = document.createElement("script");
-				s.src = `https://js.rev.iq/${altHost}`;
-				s.async = true;
-				s.addEventListener("error", () => switchAdsToStomp(), { once: true });
-				document.head.appendChild(s);
-				window.setTimeout(() => {
-					if (!directLoaded()) switchAdsToStomp();
-				}, DIRECT_PROBE_MS);
-				return;
-			}
-			switchAdsToStomp();
-		});
+	const fallbackToStomp = () => {
+		if (!directLoaded()) switchAdsToStomp();
 	};
 
 	const revTag = document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]');
 	const earlyFailed = Boolean((window as Window & { __frRevFailed?: boolean }).__frRevFailed);
 	if (!revTag || earlyFailed) {
-		tryDirectAdHostOrStomp();
+		fallbackToStomp();
 		return;
 	}
-	revTag.addEventListener("error", () => tryDirectAdHostOrStomp(), { once: true });
-
-	// If /api/v/cfg already knows this cloak host isn't onboarded on RevIQ, don't sit idle waiting for the timeout.
-	void configPromise.then(config => {
-		if (!directLoaded() && config.adHost && config.adHost !== resolveAdHost()) {
-			tryDirectAdHostOrStomp();
-		}
-	});
+	revTag.addEventListener("error", fallbackToStomp, { once: true });
 
 	// Start the probe timer right away (do not wait for window.load, which stalls on slow subresources).
-	window.setTimeout(() => {
-		if (!directLoaded()) tryDirectAdHostOrStomp();
-	}, DIRECT_PROBE_MS);
+	window.setTimeout(fallbackToStomp, DIRECT_PROBE_MS);
 }
 
 const AD_LOG_SIZE = 100;
@@ -333,7 +313,7 @@ export function bootAdStomp(): Promise<StompController> {
 			});
 
 			await waitForController(controller);
-			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost });
+			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost || CANONICAL_AD_HOST });
 			return controller;
 		} catch (error) {
 			adBootPromise = undefined;
