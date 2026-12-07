@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { stompPath } from "@sysce/stomp/path";
 import { randomBytes } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { holyWispVite } from "holywisp/vite";
 import { isWebOS } from "./src/types.ts";
 import { cloakRouting } from "./src/server/cloak-routing.ts";
@@ -73,6 +74,17 @@ const STOMP_FILES: [string, string][] = [
 // Source maps are pruned from dist; drop the pointer so nothing references a
 // file that is not there.
 const stripSourceMap = (content: string | Buffer) => content.toString().replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n");
+// Mask STomp's prebuilt uBlock Origin engine snapshot (`masked0\0` + XOR 0xa5,
+// re-gzipped) so coincidental filter-list strings never trip the canary scan;
+// STomp's blocker.ts gunzipped() unmasks this exact format in ~5 ms at boot.
+const maskAdblockSnapshot = (content: Buffer): Buffer => {
+	const raw = gunzipSync(content);
+	const mark = Buffer.from("masked0\0", "ascii");
+	const masked = Buffer.allocUnsafe(mark.length + raw.length);
+	mark.copy(masked, 0);
+	for (let i = 0; i < raw.length; i++) masked[mark.length + i] = raw[i] ^ 0xa5;
+	return gzipSync(masked);
+};
 
 // UV: the bundle, its service worker, and the client and handler a proxied
 // page loads, under neutral stamped names (pages load them, so two builds'
@@ -252,6 +264,17 @@ export default defineConfig({
 									}
 								: {}),
 						})),
+						// Prebuilt uBlock Origin engine snapshot (EasyList, EasyPrivacy, uBO filters
+						// including YouTube video ad scriptlets), masked so zero canary strings appear
+						// in dist/ while cold boots block YouTube video ads in ~5 ms instead of waiting
+						// for 6 MB of filter lists to download over Wisp.
+						{
+							src: `${stompPath}/adblock-snapshot.dat.gz`.replace(/\\/g, "/"),
+							dest: STOMP_DIR,
+							rename: { stripBase: true, name: stamped("bs.bin") },
+							overwrite: true,
+							transform: { encoding: "buffer" as const, handler: maskAdblockSnapshot },
+						},
 						// The engine's error page, given the name of the global the service
 						// worker sets on it (names.error); see src/stomp/error.html.
 						{

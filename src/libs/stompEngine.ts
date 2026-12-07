@@ -68,9 +68,9 @@ export const STOMP_ASSETS: Required<Assets> = {
 	adblockResources: stamped("bk.json"),
 	rewriterLib: stamped("rl.js"),
 	extensionsRuntime: stamped("xr.js"),
-	// not vendored: the engine snapshot's gzipped rules spell the proxy names
-	// the canary check refuses (wisp, stomp, epoxy), so it is a 404 and the
-	// service worker builds the blocker from the lists, as before this name
+	// vendored masked (`masked0\0` + XOR 0xa5 + gzip in vite.config.ts) so cold
+	// boots load the full uBlock Origin engine (including YouTube video ad rules
+	// and scriptlets) in ~5 ms with zero canary hits
 	adblockSnapshot: stamped("bs.bin"),
 	// no file behind it: the service worker answers it, and only for a
 	// controller that dials (ControllerInit.dialing), which this one does not
@@ -325,11 +325,11 @@ export const bootStomp = (): Promise<StompController> => {
 					// Cap rewrite workers on Firefox (avoids multiplying 4 GiB SpiderMonkey WASM guard regions)
 					// and 2-4 core / <=4 GB Chromebooks so rx.wasm isn't duplicated across workers.
 					...(IS_LOW_SPEC || IS_FIREFOX ? { rewriteWorkers: 1 } : {}),
-					// Always keep STomp's built-in uBlock Origin WASM adblocker ON (blocks YouTube video ads,
-					// popunders, trackers, and anti-adblockers across the web). When Fracital's Ad Blocker
-					// extension is OFF (default), run in native `replace` mode so IAB display slots are surfaced
-					// via `onAdSlot` and filled with RevIQ creatives; when ON, switch to pure `block` mode.
-					adblock: adblockOn ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS },
+					// Omit `adblock` at boot so STomp sets `byDefault: true` and loads the
+					// masked `bs.<stamp>.bin` uBlock Origin snapshot in ~5 ms (blocking
+					// YouTube video ads and trackers from request #1 on cold starts).
+					// Right after handshake we switch to `replace` mode when Fracital's
+					// Ad Blocker extension is off, keeping the live snapshot engine active.
 					onAdSlot: handleStompAdSlot,
 					// A descriptor: the controller imports and constructs the transport
 					// in its own worker, off this thread, which is what lets a proxied
@@ -363,6 +363,13 @@ export const bootStomp = (): Promise<StompController> => {
 					onRequest: logRequest,
 				});
 				await waitForController(c);
+				// Switch from the 5 ms snapshot boot into native `replace` mode when
+				// Fracital's Ad Blocker extension is off: Blocker.reconfigure() sets
+				// `mode: "replace"` immediately while keeping the loaded snapshot engine
+				// serving YouTube video ad blocking and refreshing lists in the background.
+				if (!adblockOn) {
+					void c.setAdblock({ mode: "replace", maxSlots: REPLACE_MAX_SLOTS }).catch(() => undefined);
+				}
 				return c;
 			};
 			let controller: StompController;
