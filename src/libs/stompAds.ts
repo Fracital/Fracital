@@ -14,6 +14,7 @@ import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { AD_TRANSPARENT_DOMAINS } from "./ad-domains";
+import { IS_LOW_SPEC } from "./device";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { ensureStompRegistration, H3_MODULE, hostOf, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE, waitForController } from "./stompEngine";
@@ -192,11 +193,10 @@ export function switchAdsToStomp(): void {
 }
 
 let probeStarted = false;
-// Give 2-4 core Chromebooks extra headroom for direct js.rev.iq to boot before falling back to STomp.
+// Give 2-4 core Chromebooks extra headroom for direct js.rev.iq to boot before falling back to STomp
+// so a slow residential Chromebook does not falsely boot a second STomp controller with obfuscateDom.
 // Blocked networks still fail over immediately (0 ms) via the script error / __frRevFailed listener.
-const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
-const IS_FIREFOX = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
-const DIRECT_PROBE_MS = IS_LOW_SPEC ? 3500 : 1500;
+const DIRECT_PROBE_MS = IS_LOW_SPEC ? 5000 : 2000;
 
 /**
  * Direct-first ad transport probe: lets residential/unblocked clients load
@@ -300,9 +300,10 @@ export function bootAdStomp(): Promise<StompController> {
 
 			const controller = new StompController({
 				serviceworker: registration,
-				// Offload JS rewriting of js.rev.iq / pubads_impl / Prebid to 1 worker on capable Chromium devices;
-				// keep 0 on Firefox (avoids extra 4 GiB SpiderMonkey WASM guard regions) and low-spec machines.
-				rewriteWorkers: IS_LOW_SPEC || IS_FIREFOX ? 0 : 1,
+				// Always keep 1 rewrite worker on the ad controller: it shares the same Service Worker
+				// with browsing tabs, so rewriteWorkers: 0 dumps megabytes of Prebid/GPT/RevIQ JS rewriting
+				// and obfuscateCSS() onto the SW's single main thread and stalls every browsing tab.
+				rewriteWorkers: 1,
 				serviceWorkers: false,
 				membrane: false,
 				transport: {

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef } from "react";
+import { clearStompFrameSlots, setStompFrameActive } from "../libs/stompAdReplace";
 import { hostOf, type StompFrame, type StompNavigateInfo, useStompStore } from "../libs/stompEngine";
 import { useTabsStore } from "../store";
 
@@ -32,6 +33,7 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	const stFrameRef = useRef<StompFrame | null>(null);
 	// The last navigation request run (nonce and url), not the page's current URL.
 	const navigatedRef = useRef<string | undefined>(undefined);
+	const lastDocUrlRef = useRef<string | undefined>(undefined);
 	const updateTab = useTabsStore(state => state.updateTab);
 	const controller = useStompStore(state => state.controller);
 
@@ -39,11 +41,30 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		const iframe = frameRef.current;
 		if (!iframe || !controller) return null;
 		if (stFrameRef.current?.element !== iframe) {
+			if (stFrameRef.current) clearStompFrameSlots(stFrameRef.current);
 			stFrameRef.current = controller.createFrame(iframe);
 			navigatedRef.current = undefined;
+			lastDocUrlRef.current = undefined;
 		}
 		return stFrameRef.current;
 	}, [controller]);
+
+	// Keep replacement ad slots mounted only on the active tab (0 in background tabs).
+	useEffect(() => {
+		const frame = getFrame();
+		if (!frame) return;
+		setStompFrameActive(frame, Boolean(current));
+	}, [current, getFrame]);
+
+	// Release tracked replacement slots if this tab unmounts or sleeps.
+	useEffect(() => {
+		return () => {
+			if (stFrameRef.current) {
+				setStompFrameActive(stFrameRef.current, false);
+				clearStompFrameSlots(stFrameRef.current);
+			}
+		};
+	}, []);
 
 	// One go() per navigation request. Page-made navigations only update the
 	// display (handleNavigate below) and leave url and navNonce alone, so asking
@@ -55,6 +76,7 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		// StrictMode re-runs effects; skip the duplicate go() so the first load isn't aborted.
 		if (!frame || navigatedRef.current === request) return;
 		navigatedRef.current = request;
+		clearStompFrameSlots(frame);
 		frame.go(url).catch(error => console.warn("stomp navigation failed:", url, error));
 	}, [url, navNonce, getFrame]);
 
@@ -69,6 +91,11 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		const handleNavigate = (e: Event) => {
 			const info = (e as CustomEvent<StompNavigateInfo>).detail;
 			if (!info?.url) return;
+			const baseUrl = info.url.split("#")[0];
+			if (lastDocUrlRef.current && lastDocUrlRef.current !== baseUrl) {
+				clearStompFrameSlots(frame);
+			}
+			lastDocUrlRef.current = baseUrl;
 			const title = info.title || hostOf(info.url);
 			const icon = iconFor(info);
 			updateTab(id, { title, displayUrl: info.url, icon });
@@ -93,7 +120,7 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	}, [updateTab, id, getFrame]);
 
 	// The sandbox attribute is stomp's to set (createFrame applies its default).
-	return <>{url !== undefined ? <iframe ref={frameRef} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
+	return <>{url !== undefined ? <iframe ref={frameRef} data-active={current ? "1" : "0"} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
 };
 
 // Memoized: its props are plain values, and App renders again on every change to any tab.

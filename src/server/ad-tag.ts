@@ -372,16 +372,24 @@ a.setAttribute("rel","noopener");
 document.addEventListener("DOMContentLoaded",function(){
 var host=document.getElementById("v-wrap");
 if(!host)return;
-var moTimer=0,mo=null;
+var moTimer=0,mo=null,disconnectTimer=0;
+var stopObserver=function(){
+if(moTimer){clearTimeout(moTimer);moTimer=0;}
+if(disconnectTimer){clearTimeout(disconnectTimer);disconnectTimer=0;}
+if(mo){mo.disconnect();mo=null;}
+};
+var checkTooWide=function(){
+if(!(MAX_W>0&&SLOT))return false;
+var frames=host.querySelectorAll("iframe");
+for(var i=0;i<frames.length;i++){
+if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});stopObserver();return true;}
+}
+return false;
+};
 var scan=function(){
 moTimer=0;
 muteMedia(host);
-var frames=host.querySelectorAll("iframe");
-if(MAX_W>0&&SLOT){
-for(var i=0;i<frames.length;i++){
-if(frames[i].offsetWidth>MAX_W){emit("empty",{reason:"too-wide"});if(mo)mo.disconnect();return;}
-}
-}
+if(checkTooWide())return;
 if(!notifiedPlay){
 var f=host.querySelector("video,iframe");
 if(f&&f.offsetWidth>40&&f.offsetHeight>40){
@@ -390,9 +398,15 @@ try{
 var txt=(f.contentDocument&&f.contentDocument.body&&f.contentDocument.body.innerText)||"";
 if(/anonymous proxy/i.test(txt))blocked=true;
 }catch(e){}
-if(blocked){emit("empty",{reason:"proxy-detected"});if(mo)mo.disconnect();return;}
+if(blocked){emit("empty",{reason:"proxy-detected"});stopObserver();return;}
 markPlaying(SLOT?"slot":"video");
-if(mo&&!(MAX_W>0&&SLOT))mo.disconnect();
+// Always disconnect after fill + one bounded post-fill width check so animated
+// replacement slots never keep running 250ms forced-reflow scans forever.
+if(MAX_W>0&&SLOT){
+if(!disconnectTimer)disconnectTimer=setTimeout(function(){checkTooWide();stopObserver();},1500);
+}else{
+stopObserver();
+}
 }
 }
 };
@@ -400,6 +414,8 @@ mo=new MutationObserver(function(){
 if(!moTimer)moTimer=setTimeout(scan,250);
 });
 mo.observe(host,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
+// Hard upper bound: never keep observing indefinitely if a slot stays unfilled.
+setTimeout(stopObserver,20000);
 });
 })();</script>
 ${revScript}
