@@ -358,9 +358,7 @@ export const useTabsStore = create<{
 
 			let closedTabs = state.closedTabs;
 			if (closing) {
-				const history = Array.isArray((closing as any).history)
-					? ((closing as any).history as { url: string; title: string; icon?: string; displayUrl?: string }[])
-					: [];
+				const history = Array.isArray((closing as any).history) ? ((closing as any).history as { url: string; title: string; icon?: string; displayUrl?: string }[]) : [];
 				const isBlankNewTab = closing.url === "about:newtab" && history.length <= 1;
 				if (!isBlankNewTab) {
 					const layoutIndex = state.layout.indexOf(tabKey(id));
@@ -394,14 +392,8 @@ export const useTabsStore = create<{
 		const id = createId();
 		const url = normalizeAboutUrl(entry.url);
 		const displayUrl = normalizeAboutUrl(entry.displayUrl);
-		const restoredHistory =
-			entry.history && entry.history.length > 0
-				? entry.history
-				: [{ url, title: entry.title, icon: typeof entry.icon === "string" ? entry.icon : undefined, displayUrl }];
-		const restoredIndex =
-			typeof entry.historyIndex === "number" && entry.historyIndex >= 0 && entry.historyIndex < restoredHistory.length
-				? entry.historyIndex
-				: restoredHistory.length - 1;
+		const restoredHistory = entry.history && entry.history.length > 0 ? entry.history : [{ url, title: entry.title, icon: typeof entry.icon === "string" ? entry.icon : undefined, displayUrl }];
+		const restoredIndex = typeof entry.historyIndex === "number" && entry.historyIndex >= 0 && entry.historyIndex < restoredHistory.length ? entry.historyIndex : restoredHistory.length - 1;
 
 		set(state => {
 			const groupExists = Boolean(entry.groupId && state.groups.some(g => g.id === entry.groupId));
@@ -652,9 +644,7 @@ export const useTabsStore = create<{
 				} else {
 					const nextIds = [...existing.tabIds, tabIdB];
 					const nextPreset = preset ? normalizePreset(nextIds.length, preset) : defaultPresetForCount(nextIds.length);
-					nextSplits = cleaned.map((s, idx) =>
-						idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
-					);
+					nextSplits = cleaned.map((s, idx) => (idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s));
 				}
 			} else {
 				const nextIds = [tabIdA, tabIdB];
@@ -691,9 +681,7 @@ export const useTabsStore = create<{
 				const nextIds = [...existing.tabIds, openedSlotId];
 				const nextPreset = preset ? normalizePreset(nextIds.length, preset) : defaultPresetForCount(nextIds.length);
 				return {
-					splits: state.splits.map((s, idx) =>
-						idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
-					),
+					splits: state.splits.map((s, idx) => (idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s)),
 				};
 			}
 			openedSlotId = createEmptySplitSlot(createId());
@@ -748,7 +736,10 @@ export const useTabsStore = create<{
 		const state = get();
 		const target = state.splits.find(s => s.id === splitId);
 		if (!target || !target.tabIds.includes(slotId)) return;
-		const realMembers = target.tabIds.filter(id => !isEmptySplitSlot(id)).map(id => state.tabs.find(t => t.id === id)).filter(Boolean);
+		const realMembers = target.tabIds
+			.filter(id => !isEmptySplitSlot(id))
+			.map(id => state.tabs.find(t => t.id === id))
+			.filter(Boolean);
 		const sharedGroupId = realMembers.length > 0 && realMembers.every(t => t!.groupId && t!.groupId === realMembers[0]!.groupId) ? realMembers[0]!.groupId : undefined;
 		const url = init?.url || "about:newtab";
 		const title = init?.title || "New Tab";
@@ -860,7 +851,10 @@ export const useTabsStore = create<{
 		const state = get();
 		const target = state.splits.find(s => s.id === splitId);
 		if (!target || slotIndex < 0 || slotIndex >= target.tabIds.length) return;
-		const realMembers = target.tabIds.filter(id => !isEmptySplitSlot(id)).map(id => state.tabs.find(t => t.id === id)).filter(Boolean);
+		const realMembers = target.tabIds
+			.filter(id => !isEmptySplitSlot(id))
+			.map(id => state.tabs.find(t => t.id === id))
+			.filter(Boolean);
 		const sharedGroupId = realMembers.length > 0 && realMembers.every(t => t!.groupId && t!.groupId === realMembers[0]!.groupId) ? realMembers[0]!.groupId : undefined;
 		const url = init?.url || "about:newtab";
 		const title = init?.title || "New Tab";
@@ -909,9 +903,7 @@ export const useTabsStore = create<{
 		})),
 	setSplitPreset: (splitId: string, preset: SplitPreset) =>
 		set(state => ({
-			splits: state.splits.map(s =>
-				s.id === splitId ? { ...s, preset: normalizePreset(s.tabIds.length, preset), splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
-			),
+			splits: state.splits.map(s => (s.id === splitId ? { ...s, preset: normalizePreset(s.tabIds.length, preset), splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s)),
 		})),
 	setSplitRatios: (splitId: string, ratios: Partial<{ splitX: number; splitY: number; splitX2: number }>) =>
 		set(state => ({
@@ -1384,10 +1376,7 @@ if (typeof window !== "undefined") {
 		if (!persistOn()) return;
 		const state = useTabsStore.getState();
 		try {
-			localStorage.setItem(
-				PERSIST_TABS_KEY,
-				serialize({ tabs: state.tabs, closedTabs: state.closedTabs, groups: state.groups, groupsOrdered: state.groupsOrdered, layout: state.layout, splits: state.splits }),
-			);
+			localStorage.setItem(PERSIST_TABS_KEY, serialize({ tabs: state.tabs, closedTabs: state.closedTabs, groups: state.groups, groupsOrdered: state.groupsOrdered, layout: state.layout, splits: state.splits }));
 		} catch {
 			/* storage full/unavailable */
 		}

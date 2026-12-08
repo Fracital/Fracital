@@ -7,17 +7,7 @@ import { ChevronLeftIcon, ChevronRightIcon, XMarkIcon } from "@heroicons/react/2
 import { useMusicStore, useSettingsStore, useTabsStore } from "../store";
 import { getPageFromUrl, updatePageTab } from "../libs/aboutPages";
 import { ArrowTopRightOnSquareIcon, BarsArrowUpIcon, FilmIcon, PlayIcon, PlusIcon, QueueListIcon, MusicalNoteIcon, ChartBarIcon, RadioIcon, AdjustmentsHorizontalIcon, EllipsisHorizontalIcon, UserIcon } from "@heroicons/react/24/solid";
-import {
-	ArrowDownTrayIcon,
-	FireIcon,
-	HandThumbDownIcon as HandThumbDownOutlineIcon,
-	HandThumbUpIcon as HandThumbUpOutlineIcon,
-	HeartIcon as HeartOutlineIcon,
-	LinkIcon as LinkChainIcon,
-	MagnifyingGlassMinusIcon,
-	MagnifyingGlassPlusIcon,
-	Squares2X2Icon,
-} from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, FireIcon, HandThumbDownIcon as HandThumbDownOutlineIcon, HandThumbUpIcon as HandThumbUpOutlineIcon, HeartIcon as HeartOutlineIcon, LinkIcon as LinkChainIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
 import { createId } from "@paralleldrive/cuid2";
 import {
 	searchTracks,
@@ -239,9 +229,7 @@ const FitTitle = ({ children, className = "", style, max, min }: { children: Rea
 };
 
 /** Full-size album art over the page using the unified atmospheric lightbox; click backdrop or press Esc to close. */
-const ArtworkLightbox = ({ src, title, onClose }: { src: string; title: string; onClose: () => void }) => (
-	<MediaModal title={title} photos={[]} covers={[{ src, label: title }]} index={0} onIndex={() => onClose()} onClose={onClose} single />
-);
+const ArtworkLightbox = ({ src, title, onClose }: { src: string; title: string; onClose: () => void }) => <MediaModal title={title} photos={[]} covers={[{ src, label: title }]} index={0} onIndex={() => onClose()} onClose={onClose} single />;
 
 type MediaItem = { src: string; label: string };
 type MediaFilter = "all" | "photo" | "release";
@@ -251,25 +239,7 @@ type MediaFilter = "all" | "photo" | "release";
  * Lightbox supports artwork-tinted backdrop, click/key zoom + drag pan, copy/download,
  * ←/→ navigation, Esc to go back/close, and a clean borderless thumbnail filmstrip.
  */
-const MediaModal = ({
-	title,
-	titleFont,
-	photos,
-	covers,
-	index,
-	onIndex,
-	onClose,
-	single = false,
-}: {
-	title: string;
-	titleFont?: string;
-	photos: MediaItem[];
-	covers: MediaItem[];
-	index: number | null;
-	onIndex: (i: number | null) => void;
-	onClose: () => void;
-	single?: boolean;
-}) => {
+const MediaModal = ({ title, titleFont, photos, covers, index, onIndex, onClose, single = false }: { title: string; titleFont?: string; photos: MediaItem[]; covers: MediaItem[]; index: number | null; onIndex: (i: number | null) => void; onClose: () => void; single?: boolean }) => {
 	const all = [...photos, ...covers];
 	const current = index !== null ? all[index] : null;
 	const currentKind: "photo" | "release" = index !== null && index < photos.length ? "photo" : "release";
@@ -390,7 +360,11 @@ const MediaModal = ({
 
 	const downloadImage = async () => {
 		if (!current) return;
-		const slug = (current.label || title || "image").replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "image";
+		const slug =
+			(current.label || title || "image")
+				.replace(/[^a-z0-9-_]+/gi, "-")
+				.replace(/^-|-$/g, "")
+				.toLowerCase() || "image";
 		try {
 			const res = await fetch(current.src);
 			if (!res.ok) throw new Error("fetch failed");
@@ -471,18 +445,10 @@ const MediaModal = ({
 			{current ? (
 				<div className="relative z-10 flex flex-col h-full">
 					{/* Floating frosted top bar */}
-					<div
-						className={`flex items-center justify-between gap-3 px-4 sm:px-6 py-4 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"
-						}`}
-					>
+					<div className={`flex items-center justify-between gap-3 px-4 sm:px-6 py-4 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"}`}>
 						<div className="flex items-center gap-3 min-w-0">
 							{!single && (
-								<button
-									type="button"
-									className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/10 cursor-pointer duration-150 shrink-0"
-									onClick={() => stepTo(null, 0)}
-								>
+								<button type="button" className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/10 cursor-pointer duration-150 shrink-0" onClick={() => stepTo(null, 0)}>
 									<Squares2X2Icon className="size-3.5" />
 									<HolyText text="All Media" />
 								</button>
@@ -517,12 +483,7 @@ const MediaModal = ({
 						{/* Frosted action pill toolbar */}
 						<div className="flex items-center gap-1 p-1 rounded-full bg-white/10 backdrop-blur-md border border-white/10 shrink-0">
 							{/* Plain title: accessible shortcut hint for zoom toggle. */}
-							<button
-								type="button"
-								title={zoomed ? "Reset zoom (Z)" : "Zoom in (Z)"}
-								className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold hover:bg-white/15 cursor-pointer duration-150"
-								onClick={toggleZoom}
-							>
+							<button type="button" title={zoomed ? "Reset zoom (Z)" : "Zoom in (Z)"} className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold hover:bg-white/15 cursor-pointer duration-150" onClick={toggleZoom}>
 								{zoomed ? <MagnifyingGlassMinusIcon className="size-3.5" /> : <MagnifyingGlassPlusIcon className="size-3.5" />}
 								<span>{zoomed ? "2x" : "1x"}</span>
 							</button>
@@ -543,10 +504,7 @@ const MediaModal = ({
 					</div>
 
 					{/* Main image stage */}
-					<div
-						className="relative flex-1 min-h-0 flex items-center justify-center px-14 sm:px-20 pb-3 overflow-hidden"
-						onMouseDown={e => e.target === e.currentTarget && (single ? requestClose() : stepTo(null, 0))}
-					>
+					<div className="relative flex-1 min-h-0 flex items-center justify-center px-14 sm:px-20 pb-3 overflow-hidden" onMouseDown={e => e.target === e.currentTarget && (single ? requestClose() : stepTo(null, 0))}>
 						{!single && all.length > 1 && (
 							<>
 								{/* Plain title: the icon button's only accessible name. */}
@@ -607,11 +565,7 @@ const MediaModal = ({
 
 					{/* Bottom filmstrip selector (clean floating thumbnails — no background or border) */}
 					{!single && all.length > 1 && (
-						<div
-							className={`shrink-0 flex justify-center px-4 pb-5 transition-all duration-300 delay-75 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-								visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
-							}`}
-						>
+						<div className={`shrink-0 flex justify-center px-4 pb-5 transition-all duration-300 delay-75 ease-[cubic-bezier(0.22,1,0.36,1)] ${visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}>
 							<div className="flex items-center gap-2 max-w-full overflow-x-auto px-2 py-1 [scrollbar-width:none]">
 								{all.map((item, i) => {
 									const active = i === index;
@@ -625,9 +579,7 @@ const MediaModal = ({
 												type="button"
 												title={item.label || undefined}
 												onClick={() => stepTo(i, index !== null ? (i > index ? 1 : i < index ? -1 : 0) : 0)}
-												className={`relative shrink-0 size-11 sm:size-12 rounded-lg overflow-hidden cursor-pointer duration-150 ${
-													active ? "ring-2 ring-white scale-105 opacity-100 shadow-lg" : "opacity-50 hover:opacity-90 hover:scale-[1.03]"
-												}`}
+												className={`relative shrink-0 size-11 sm:size-12 rounded-lg overflow-hidden cursor-pointer duration-150 ${active ? "ring-2 ring-white scale-105 opacity-100 shadow-lg" : "opacity-50 hover:opacity-90 hover:scale-[1.03]"}`}
 											>
 												<img src={item.src} alt="" loading="lazy" className="size-full object-cover" />
 											</button>
@@ -641,11 +593,7 @@ const MediaModal = ({
 			) : (
 				<div className="relative z-10 flex flex-col h-full">
 					{/* Sticky frosted gallery header with filter pills */}
-					<div
-						className={`flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-white/10 bg-black/25 backdrop-blur-xl shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"
-						}`}
-					>
+					<div className={`flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-white/10 bg-black/25 backdrop-blur-xl shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"}`}>
 						<div className="flex flex-wrap items-center gap-3 min-w-0">
 							<div className="flex flex-col min-w-0">
 								<span className="text-xl sm:text-2xl font-extrabold leading-tight truncate" style={{ fontFamily: titleFont }}>
@@ -661,12 +609,7 @@ const MediaModal = ({
 							</div>
 
 							{hasBoth && (
-								<SlidingPillGroup
-									value={filter}
-									watchKey={`${all.length}-${photos.length}-${covers.length}`}
-									className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/10"
-									thumbClassName="rounded-full bg-white"
-								>
+								<SlidingPillGroup value={filter} watchKey={`${all.length}-${photos.length}-${covers.length}`} className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/10" thumbClassName="rounded-full bg-white">
 									{(
 										[
 											{ id: "all", label: "All", count: all.length },
@@ -676,15 +619,7 @@ const MediaModal = ({
 									).map(tab => {
 										const active = filter === tab.id;
 										return (
-											<button
-												key={tab.id}
-												type="button"
-												data-pill-value={tab.id}
-												onClick={() => setFilter(tab.id)}
-												className={`relative z-10 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
-													active ? "text-black" : "text-white/75 hover:text-white"
-												}`}
-											>
+											<button key={tab.id} type="button" data-pill-value={tab.id} onClick={() => setFilter(tab.id)} className={`relative z-10 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer duration-150 ${active ? "text-black" : "text-white/75 hover:text-white"}`}>
 												<HolyRich as="span">
 													{tab.label} · <HolyDynamic>{tab.count}</HolyDynamic>
 												</HolyRich>
@@ -702,11 +637,7 @@ const MediaModal = ({
 					</div>
 
 					{/* Gallery content */}
-					<div
-						className={`flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-6 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							visible ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-3 scale-[0.985]"
-						}`}
-					>
+					<div className={`flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-6 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${visible ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-3 scale-[0.985]"}`}>
 						<div key={filter} className="flex flex-col gap-7 max-w-6xl mx-auto">
 							{showPhotos && (
 								<section className="flex flex-col gap-3">
@@ -727,11 +658,7 @@ const MediaModal = ({
 												title={p.label || undefined}
 											>
 												<img src={p.src} alt={p.label} loading="lazy" className="size-full object-cover duration-300 group-hover:scale-105" />
-												{p.label && (
-													<span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-semibold text-white truncate bg-linear-to-t from-black/80 via-black/35 to-transparent opacity-0 group-hover:opacity-100 duration-150">
-														{p.label}
-													</span>
-												)}
+												{p.label && <span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-semibold text-white truncate bg-linear-to-t from-black/80 via-black/35 to-transparent opacity-0 group-hover:opacity-100 duration-150">{p.label}</span>}
 											</button>
 										))}
 									</div>
@@ -756,11 +683,7 @@ const MediaModal = ({
 												title={c.label || undefined}
 											>
 												<img src={c.src} alt={c.label} loading="lazy" className="size-full object-cover duration-300 group-hover:scale-105" />
-												{c.label && (
-													<span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-bold text-white truncate bg-linear-to-t from-black/85 via-black/40 to-transparent">
-														{c.label}
-													</span>
-												)}
+												{c.label && <span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-bold text-white truncate bg-linear-to-t from-black/85 via-black/40 to-transparent">{c.label}</span>}
 											</button>
 										))}
 									</div>
@@ -943,19 +866,7 @@ const BIO_MAX_EXPANDED_PX = 280;
  * Artist hero bio/announcement that smoothly grows and shrinks the banner on toggle,
  * and only turns scrollable when the expanded bio is genuinely tall (> BIO_MAX_EXPANDED_PX).
  */
-const ArtistBio = ({
-	collapsedText,
-	expandedText,
-	expanded,
-	onToggle,
-	onOpenUrl,
-}: {
-	collapsedText: string;
-	expandedText: string;
-	expanded: boolean;
-	onToggle: () => void;
-	onOpenUrl: (url: string) => void;
-}) => {
+const ArtistBio = ({ collapsedText, expandedText, expanded, onToggle, onOpenUrl }: { collapsedText: string; expandedText: string; expanded: boolean; onToggle: () => void; onOpenUrl: (url: string) => void }) => {
 	const pRef = useRef<HTMLParagraphElement>(null);
 	const [metrics, setMetrics] = useState({ height: BIO_COLLAPSED_PX, overflows: false });
 	const activeText = expanded ? expandedText : collapsedText;
@@ -980,15 +891,8 @@ const ArtistBio = ({
 
 	return (
 		<div className="mt-0.5 flex flex-col gap-1">
-			<div
-				className={`transition-[max-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${needsScroll ? "overflow-y-auto pr-1.5 [scrollbar-width:thin]" : "overflow-hidden"}`}
-				style={{ maxHeight: targetHeight }}
-			>
-				<p
-					ref={pRef}
-					className={`text-sm font-semibold text-white/85 leading-snug whitespace-pre-line ${expanded ? "" : "line-clamp-2"}`}
-					style={{ fontFamily: TEXT_STACK }}
-				>
+			<div className={`transition-[max-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${needsScroll ? "overflow-y-auto pr-1.5 [scrollbar-width:thin]" : "overflow-hidden"}`} style={{ maxHeight: targetHeight }}>
+				<p ref={pRef} className={`text-sm font-semibold text-white/85 leading-snug whitespace-pre-line ${expanded ? "" : "line-clamp-2"}`} style={{ fontFamily: TEXT_STACK }}>
 					<LinkifiedText text={activeText} onOpenUrl={onOpenUrl} />
 				</p>
 			</div>
@@ -1798,11 +1702,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			)}
 			{!compact && <PlayCount title={track.title} artist={track.artist} className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden @tab-sm/tab:block" />}
 			<span className="text-xs text-(--text-tertiary) w-10 shrink-0 text-right tabular-nums">{formatDuration(track.duration)}</span>
-			<AddToPlaylistButton
-				track={track}
-				buttonClassName="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 cursor-pointer duration-150"
-				iconClassName="size-4 text-(--text-secondary)"
-			/>
+			<AddToPlaylistButton track={track} buttonClassName="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 cursor-pointer duration-150" iconClassName="size-4 text-(--text-secondary)" />
 			<button
 				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 duration-150"
 				title="Start radio from this song"
@@ -1944,11 +1844,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 								<FireIcon className="size-5 text-(--accent)" />
 								<HolyText as="h2" text="Trending Now" className="text-base font-extrabold tracking-tight" />
 							</div>
-							<button
-								type="button"
-								className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-								onClick={() => handlePlayAll(chartTracks)}
-							>
+							<button type="button" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150" onClick={() => handlePlayAll(chartTracks)}>
 								<PlayIcon className="size-3.5" />
 								<HolyText text="Play all" />
 							</button>
@@ -2070,7 +1966,11 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 									<TrackRow track={track} index={i} list={list} />
 								</div>
 								{/* Plain title: the icon button's only accessible name. */}
-								<button title={liked ? "Remove from Liked Songs" : "Remove from playlist"} className="shrink-0 p-1.5 rounded-full opacity-0 group-hover/row:opacity-100 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/14 cursor-pointer duration-150" onClick={() => remove(track)}>
+								<button
+									title={liked ? "Remove from Liked Songs" : "Remove from playlist"}
+									className="shrink-0 p-1.5 rounded-full opacity-0 group-hover/row:opacity-100 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/14 cursor-pointer duration-150"
+									onClick={() => remove(track)}
+								>
 									<XMarkIcon className="size-4" />
 								</button>
 							</div>
@@ -2276,9 +2176,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 						<div
 							className="absolute inset-0"
 							style={{
-								background: dark
-									? "linear-gradient(180deg, rgba(12,12,16,0.58) 0%, rgba(16,16,20,0.40) 30%, rgba(16,16,20,0.58) 64%, var(--secondary) 100%)"
-									: "linear-gradient(180deg, rgba(12,12,16,0.62) 0%, rgba(16,16,20,0.44) 30%, rgba(16,16,20,0.54) 66%, var(--secondary) 100%)",
+								background: dark ? "linear-gradient(180deg, rgba(12,12,16,0.58) 0%, rgba(16,16,20,0.40) 30%, rgba(16,16,20,0.58) 64%, var(--secondary) 100%)" : "linear-gradient(180deg, rgba(12,12,16,0.62) 0%, rgba(16,16,20,0.44) 30%, rgba(16,16,20,0.54) 66%, var(--secondary) 100%)",
 							}}
 						/>
 						<div className="absolute inset-0 bg-linear-to-r from-black/45 via-transparent to-black/20" />
@@ -2293,9 +2191,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 										<img src={avatar} alt={artist.name} className="size-full object-cover group-hover:scale-105 duration-200" />
 									</button>
 								) : (
-									<div className="flex items-center justify-center mt-1 size-22 @tab-sm/tab:size-26 rounded-full shrink-0 bg-white/15 text-3xl font-extrabold text-white shadow-xl">
-										{artist.name.charAt(0).toUpperCase()}
-									</div>
+									<div className="flex items-center justify-center mt-1 size-22 @tab-sm/tab:size-26 rounded-full shrink-0 bg-white/15 text-3xl font-extrabold text-white shadow-xl">{artist.name.charAt(0).toUpperCase()}</div>
 								)}
 
 								<div className="flex flex-col min-w-0 gap-0.5">
@@ -2335,15 +2231,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 									)}
 
 									{/* Announcement / Bio with clickable links — grows banner smoothly, scrolls only when very tall */}
-									{heroBlurb && (
-										<ArtistBio
-											collapsedText={heroBlurb}
-											expandedText={artist.bio || heroBlurb}
-											expanded={bioExpanded}
-											onToggle={() => setBioExpanded(b => !b)}
-											onOpenUrl={url => openLink(url, artist.name)}
-										/>
-									)}
+									{heroBlurb && <ArtistBio collapsedText={heroBlurb} expandedText={artist.bio || heroBlurb} expanded={bioExpanded} onToggle={() => setBioExpanded(b => !b)} onOpenUrl={url => openLink(url, artist.name)} />}
 								</div>
 							</div>
 
@@ -2357,13 +2245,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 								)}
 
 								<div ref={radioMenuRef} className="relative flex items-stretch h-9">
-									<button
-										type="button"
-										className={`${glassBtn} h-full rounded-r-none pr-3`}
-										disabled={radioLoading}
-										onClick={() => startRadio(artist.name)}
-										title="Start a station seeded by this artist"
-									>
+									<button type="button" className={`${glassBtn} h-full rounded-r-none pr-3`} disabled={radioLoading} onClick={() => startRadio(artist.name)} title="Start a station seeded by this artist">
 										<HolyText text={radioLoading ? "Tuning…" : "Radio"} />
 										<RadioIcon className="size-4" />
 									</button>
@@ -2385,12 +2267,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 														<HolyText text={radioVariety < 25 ? "This artist" : radioVariety < 60 ? "Balanced mix" : "Discover similar"} />
 													</span>
 												</div>
-												<Slider
-													min={0}
-													max={100}
-													value={radioVariety}
-													onChange={next => saveRadioPrefs(next, radioLength)}
-												/>
+												<Slider min={0} max={100} value={radioVariety} onChange={next => saveRadioPrefs(next, radioLength)} />
 												<div className="flex justify-between text-[11px] text-(--text-tertiary)">
 													<HolyRich as="span" className="truncate max-w-[55%]">
 														Only <HolyDynamic>{artist.name}</HolyDynamic>
@@ -2408,13 +2285,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 														</HolyRich>
 													</span>
 												</div>
-												<Slider
-													min={10}
-													max={50}
-													step={5}
-													value={radioLength}
-													onChange={next => saveRadioPrefs(radioVariety, next)}
-												/>
+												<Slider min={10} max={50} step={5} value={radioLength} onChange={next => saveRadioPrefs(radioVariety, next)} />
 											</div>
 										</div>
 									)}
@@ -2422,11 +2293,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 								<button
 									type="button"
-									className={
-										following
-											? "flex items-center gap-2 whitespace-nowrap shrink-0 h-9 px-4 rounded-xl font-semibold text-sm bg-(--accent) text-white hover:brightness-110 shadow-sm cursor-pointer duration-150"
-											: glassBtn
-									}
+									className={following ? "flex items-center gap-2 whitespace-nowrap shrink-0 h-9 px-4 rounded-xl font-semibold text-sm bg-(--accent) text-white hover:brightness-110 shadow-sm cursor-pointer duration-150" : glassBtn}
 									onClick={() => toggleArtist({ id: artist.id, name: artist.name, picture: artist.picture })}
 									title={following ? "Unfollow — remove from Your Library" : "Follow — add to Your Library"}
 								>
@@ -2437,13 +2304,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 								{links.length > 0 && (
 									<div ref={moreLinksRef} className="relative flex items-center gap-2 ml-1">
 										{links.slice(0, 4).map(l => (
-											<button
-												key={l.kind}
-												type="button"
-												className="flex items-center justify-center size-8 rounded-full text-white/80 hover:text-white hover:bg-white/15 cursor-pointer duration-150"
-												title={LINK_LABELS[l.kind]}
-												onClick={() => openLink(l.url, LINK_LABELS[l.kind])}
-											>
+											<button key={l.kind} type="button" className="flex items-center justify-center size-8 rounded-full text-white/80 hover:text-white hover:bg-white/15 cursor-pointer duration-150" title={LINK_LABELS[l.kind]} onClick={() => openLink(l.url, LINK_LABELS[l.kind])}>
 												<LinkIcon kind={l.kind} small />
 											</button>
 										))}
@@ -2485,29 +2346,17 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 						{gallery.length > 0 && (
 							<div className="hidden @3xl:flex items-stretch gap-2.5 h-50 shrink-0 -mr-5">
 								{/* Tile 1: Tall portrait */}
-								<button
-									type="button"
-									onClick={() => openMediaAt(gallery[0])}
-									className="relative w-36 h-full rounded-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
-								>
+								<button type="button" onClick={() => openMediaAt(gallery[0])} className="relative w-36 h-full rounded-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group">
 									{gallery[0] && <img src={gallery[0]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
 								</button>
 
 								{/* Tile 2 & 3: Two stacked pill-rounded landscape cards */}
 								{(gallery[1] || gallery[2]) && (
 									<div className="flex flex-col justify-between gap-2.5 w-36 h-full">
-										<button
-											type="button"
-											onClick={() => openMediaAt(gallery[1])}
-											className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
-										>
+										<button type="button" onClick={() => openMediaAt(gallery[1])} className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group">
 											{gallery[1] && <img src={gallery[1]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
 										</button>
-										<button
-											type="button"
-											onClick={() => openMediaAt(gallery[2])}
-											className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
-										>
+										<button type="button" onClick={() => openMediaAt(gallery[2])} className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group">
 											{gallery[2] && <img src={gallery[2]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
 										</button>
 									</div>
@@ -2515,18 +2364,9 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 								{/* Tile 4: Peeking right portrait + "+N" all-media button */}
 								{gallery[3] && (
-									<button
-										type="button"
-										onClick={() => openMediaAt()}
-										title={`See all photos & media (${media.length})`}
-										className="relative w-24 h-full rounded-l-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
-									>
+									<button type="button" onClick={() => openMediaAt()} title={`See all photos & media (${media.length})`} className="relative w-24 h-full rounded-l-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group">
 										<img src={gallery[3]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />
-										{media.length > 4 && (
-											<span className="absolute right-2.5 bottom-2.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-black/65 text-white backdrop-blur-md">
-												+{media.length - 4}
-											</span>
-										)}
+										{media.length > 4 && <span className="absolute right-2.5 bottom-2.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-black/65 text-white backdrop-blur-md">+{media.length - 4}</span>}
 									</button>
 								)}
 							</div>
@@ -2536,11 +2376,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 				{/* Optional Artist Pick */}
 				{custom?.pick && (
-					<button
-						type="button"
-						className={`group flex items-center gap-4 p-3 rounded-2xl text-left cursor-pointer duration-150 ${dark ? "bg-[#3d91ff14] hover:bg-[#3d91ff22] ring-1 ring-[#3d91ff33]" : "bg-[#3d91ff10] hover:bg-[#3d91ff1c]"}`}
-						onClick={() => playPick(custom.pick!)}
-					>
+					<button type="button" className={`group flex items-center gap-4 p-3 rounded-2xl text-left cursor-pointer duration-150 ${dark ? "bg-[#3d91ff14] hover:bg-[#3d91ff22] ring-1 ring-[#3d91ff33]" : "bg-[#3d91ff10] hover:bg-[#3d91ff1c]"}`} onClick={() => playPick(custom.pick!)}>
 						<div className="relative shrink-0">
 							{custom.pick.artwork ? <img src={custom.pick.artwork} alt="" className="size-15 rounded-xl object-cover" /> : <div className="size-15 rounded-xl bg-(--tertiary)" />}
 							<div className="absolute inset-0 hidden group-hover:flex items-center justify-center rounded-xl bg-black/45">
@@ -2566,17 +2402,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				{rankedSongs.length > 0 && (
 					<div className="flex flex-col gap-2.5">
 						{topSongs.map(t => (
-							<TopSongCard
-								key={t.id}
-								track={t}
-								list={rankedSongs}
-								dark={dark}
-								mine={myPlays[songKey(t.title, t.artist)]}
-								onPlay={handlePlay}
-								onMenu={openSongMenu}
-								onOpenAlbum={openSongAlbum}
-								onOpenArtist={openSongArtist}
-							/>
+							<TopSongCard key={t.id} track={t} list={rankedSongs} dark={dark} mine={myPlays[songKey(t.title, t.artist)]} onPlay={handlePlay} onMenu={openSongMenu} onOpenAlbum={openSongAlbum} onOpenArtist={openSongArtist} />
 						))}
 						{rankedSongs.length > TOP_SONGS_MIN && (
 							<div className="flex items-center justify-center gap-2 pt-0.5">
@@ -2606,22 +2432,10 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 							<ReleaseTile key={a.id} album={a} dark={dark} onOpen={openAlbum} />
 						))}
 					</Shelf>
-					<ArtistMusicVideosShelf
-						videos={artistVideos}
-						dark={dark}
-						onPlay={playArtistVideo}
-						onPlayNext={queueArtistVideoNext}
-						onAddToQueue={queueArtistVideo}
-						onQueueAll={queueAllArtistVideos}
-						onMenu={openVideoMenu}
-					/>
+					<ArtistMusicVideosShelf videos={artistVideos} dark={dark} onPlay={playArtistVideo} onPlayNext={queueArtistVideoNext} onAddToQueue={queueArtistVideo} onQueueAll={queueAllArtistVideos} onMenu={openVideoMenu} />
 					<Shelf title="Fans might also like" dark={dark} gridMin={120}>
 						{(similar ?? []).map(s => (
-							<div
-								key={s.name}
-								className={`group flex flex-col items-center gap-2 w-28 @tab-sm/tab:w-30 shrink-0 p-2 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`}
-								onClick={() => openArtistByName(s.name)}
-							>
+							<div key={s.name} className={`group flex flex-col items-center gap-2 w-28 @tab-sm/tab:w-30 shrink-0 p-2 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => openArtistByName(s.name)}>
 								{s.picture ? (
 									<img src={s.picture} alt={s.name} title={s.name} className="size-24 rounded-full object-cover bg-(--tertiary) shadow-md group-hover:scale-[1.03] duration-200" loading="lazy" />
 								) : (
@@ -2685,11 +2499,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		);
 	};
 
-	const artistBannerOverlay =
-		!fullBleedShown &&
-		!overrideShown &&
-		!showMyMusic &&
-		(opening === "artist" || opening === "album" || (!opening && ((page === "artist" && !!artistDetail) || (page === "album" && !!albumDetail))));
+	const artistBannerOverlay = !fullBleedShown && !overrideShown && !showMyMusic && (opening === "artist" || opening === "album" || (!opening && ((page === "artist" && !!artistDetail) || (page === "album" && !!albumDetail))));
 	const overHeroArt = artistBannerOverlay && !opening && !headerScrolled;
 
 	const headerControls = (
@@ -2764,11 +2574,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 								} as React.CSSProperties)
 							: undefined
 					}
-					className={`flex flex-wrap items-center gap-3 p-4 pb-2 duration-200 ${
-						artistBannerOverlay
-							? `absolute inset-x-0 top-0 z-20 ${headerScrolled ? "bg-(--secondary)/85 backdrop-blur-xl pb-3 shadow-sm" : "bg-transparent"}`
-							: "relative z-20"
-					}`}
+					className={`flex flex-wrap items-center gap-3 p-4 pb-2 duration-200 ${artistBannerOverlay ? `absolute inset-x-0 top-0 z-20 ${headerScrolled ? "bg-(--secondary)/85 backdrop-blur-xl pb-3 shadow-sm" : "bg-transparent"}` : "relative z-20"}`}
 				>
 					{headerControls}
 				</div>

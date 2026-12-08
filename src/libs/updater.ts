@@ -162,8 +162,7 @@ interface UpdaterState {
 }
 
 /** True when an existing browser is upgrading from before the self-accepting updater existed. */
-export const shouldAutoRolloutUpdates = (state: Pick<UpdaterState, "updaterVersion">): boolean =>
-	typeof state.updaterVersion !== "number" || state.updaterVersion < PROMPT_UPDATER_VERSION;
+export const shouldAutoRolloutUpdates = (state: Pick<UpdaterState, "updaterVersion">): boolean => typeof state.updaterVersion !== "number" || state.updaterVersion < PROMPT_UPDATER_VERSION;
 
 type QuickLink = { title?: string; icon?: string; color?: string; href?: string };
 
@@ -337,10 +336,12 @@ const MIGRATIONS: MigrationStep[] = [
 		summary: "Applies brand colors to untouched default quick links.",
 		check: () => {
 			const saved = readQuickLinks();
-			return Boolean(saved?.some(l => {
-				const def = DEFAULT_QUICK_LINKS.find(d => d.href === l.href);
-				return Boolean(def && /^#fff(fff)?$/i.test(l.color ?? "") && def.color !== l.color);
-			}));
+			return Boolean(
+				saved?.some(l => {
+					const def = DEFAULT_QUICK_LINKS.find(d => d.href === l.href);
+					return Boolean(def && /^#fff(fff)?$/i.test(l.color ?? "") && def.color !== l.color);
+				}),
+			);
 		},
 		run: () => {
 			const saved = readQuickLinks();
@@ -509,12 +510,7 @@ const newer = (a: string, b: string) => {
 
 const isValidThemeCss = (css: string) => css.includes("{") && !/^\s*(?:<!doctype|<html\b)/i.test(css);
 
-const themeMetaMatches = (installed: Partial<ThemeMeta>, target: ThemeMeta) =>
-	installed.name === target.name &&
-	installed.description === target.description &&
-	installed.author === target.author &&
-	installed.color === target.color &&
-	installed.brightness === target.brightness;
+const themeMetaMatches = (installed: Partial<ThemeMeta>, target: ThemeMeta) => installed.name === target.name && installed.description === target.description && installed.author === target.author && installed.color === target.color && installed.brightness === target.brightness;
 
 export interface BuiltinThemeUpdatePlan {
 	/** True when this theme should not be touched at all (already up to date or user-customized). */
@@ -532,13 +528,7 @@ export interface BuiltinThemeUpdatePlan {
  * Never overwrites user-customized themes (`custom: true` or hand-edited CSS), and separates CSS updates
  * from metadata-only updates so only files that genuinely changed are touched.
  */
-export function planBuiltinThemeUpdate(input: {
-	targetMeta: ThemeMeta;
-	installedMeta: (Partial<ThemeMeta> & { custom?: boolean }) | null;
-	existingCss: string | null;
-	recordedCssHash?: string;
-	onlyMissing?: boolean;
-}): BuiltinThemeUpdatePlan {
+export function planBuiltinThemeUpdate(input: { targetMeta: ThemeMeta; installedMeta: (Partial<ThemeMeta> & { custom?: boolean }) | null; existingCss: string | null; recordedCssHash?: string; onlyMissing?: boolean }): BuiltinThemeUpdatePlan {
 	const { targetMeta, installedMeta, existingCss, recordedCssHash, onlyMissing } = input;
 	if (installedMeta?.custom === true) {
 		return { skip: true, userModifiedCss: false, updateCss: false, updateMeta: false };
@@ -578,11 +568,7 @@ export function mergeBuiltinThemeMeta(installedMeta: Record<string, unknown> | n
 	};
 }
 
-async function installOrPatchBuiltinTheme(
-	theme: (typeof BUILTIN_THEMES)[number],
-	state: UpdaterState,
-	opts?: { onlyMissing?: boolean },
-): Promise<{ changed: boolean; cssChanged: boolean; metaChanged: boolean; hashRecorded: boolean }> {
+async function installOrPatchBuiltinTheme(theme: (typeof BUILTIN_THEMES)[number], state: UpdaterState, opts?: { onlyMissing?: boolean }): Promise<{ changed: boolean; cssChanged: boolean; metaChanged: boolean; hashRecorded: boolean }> {
 	const dir = `${ThemePath}${theme.dir}`;
 	let existingMetaRaw: string | null = null;
 	let installedMeta: (Partial<ThemeMeta> & Record<string, unknown>) | null = null;
@@ -1096,10 +1082,7 @@ export async function applyPendingUpdates(): Promise<boolean> {
 			applying: false,
 			progressText: "",
 			dismissed: false,
-			lastResult:
-				failures > 0
-					? { ok: false, message: "Some updates could not be applied. Try again later." }
-					: { ok: true, message: "Local files updated successfully." },
+			lastResult: failures > 0 ? { ok: false, message: "Some updates could not be applied. Try again later." } : { ok: true, message: "Local files updated successfully." },
 		});
 		return failures === 0;
 	} catch (err) {

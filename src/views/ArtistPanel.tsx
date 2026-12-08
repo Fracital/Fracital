@@ -484,11 +484,7 @@ const PageEditor = ({ artistId, initialTab }: { artistId: string; initialTab: Ta
 			</div>
 
 			<div className="flex flex-col gap-4 p-5 max-w-5xl mx-auto">
-				<SlidingPillGroup
-					value={tab}
-					className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-full self-start ${dark ? "bg-[#ffffff10]" : "bg-[#0000000c]"}`}
-					thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}
-				>
+				<SlidingPillGroup value={tab} className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-full self-start ${dark ? "bg-[#ffffff10]" : "bg-[#0000000c]"}`} thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}>
 					{TABS.map(t => (
 						<button
 							key={t.id}

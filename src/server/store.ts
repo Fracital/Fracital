@@ -405,10 +405,7 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 
 		const whereSql = where.join(" and ");
 		try {
-			const countRes = await ctx.pool.query<{ total: string }>(
-				`select count(*) as total from fracital_store_items i join "user" u on u.id = i.user_id left join fracital_user_meta um on um.user_id = i.user_id where ${whereSql}`,
-				whereParams,
-			);
+			const countRes = await ctx.pool.query<{ total: string }>(`select count(*) as total from fracital_store_items i join "user" u on u.id = i.user_id left join fracital_user_meta um on um.user_id = i.user_id where ${whereSql}`, whereParams);
 			const total = Number(countRes.rows[0]?.total ?? 0);
 
 			const viewerParam = `$${whereParams.length + 1}`;
@@ -656,27 +653,14 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 				...(nextBlockRules.length ? { blockRules: nextBlockRules } : {}),
 			};
 			const meta = await userMeta(pool, user);
-			const codeChanged =
-				parsed.data.matches !== undefined ||
-				parsed.data.css !== undefined ||
-				parsed.data.js !== undefined ||
-				parsed.data.blockRules !== undefined ||
-				parsed.data.runAt !== undefined;
+			const codeChanged = parsed.data.matches !== undefined || parsed.data.css !== undefined || parsed.data.js !== undefined || parsed.data.blockRules !== undefined || parsed.data.runAt !== undefined;
 			const nextStatus: StoreStatus = !meta.isAdmin && (codeChanged || existing.status === "rejected") ? "pending" : existing.status;
 
 			await pool.query(
 				`update fracital_store_items
 				 set name = $2, description = $3, version = $4, tags = $5, payload = $6, status = $7, moderation_note = case when $7 = 'pending' then '' else moderation_note end, updated_at = now()
 				 where id = $1`,
-				[
-					id,
-					parsed.data.name ?? existing.name,
-					parsed.data.description ?? existing.description,
-					parsed.data.version ?? existing.version,
-					parsed.data.tags !== undefined ? normalizeStoreTags(parsed.data.tags) : (existing.tags ?? []),
-					JSON.stringify(nextPayload),
-					nextStatus,
-				],
+				[id, parsed.data.name ?? existing.name, parsed.data.description ?? existing.description, parsed.data.version ?? existing.version, parsed.data.tags !== undefined ? normalizeStoreTags(parsed.data.tags) : (existing.tags ?? []), JSON.stringify(nextPayload), nextStatus],
 			);
 			return c.json({ ok: true, status: nextStatus });
 		}
@@ -730,10 +714,7 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 			await pool.query("insert into fracital_store_likes (item_id, user_id) values ($1, $2) on conflict do nothing", [id, userId]);
 			liked = true;
 		}
-		const countRes = await pool.query<{ likes_count: number }>(
-			"update fracital_store_items set likes_count = (select count(*) from fracital_store_likes where item_id = $1) where id = $1 returning likes_count",
-			[id],
-		);
+		const countRes = await pool.query<{ likes_count: number }>("update fracital_store_items set likes_count = (select count(*) from fracital_store_likes where item_id = $1) where id = $1 returning likes_count", [id]);
 		return c.json({ liked, likes: Number(countRes.rows[0]?.likes_count ?? 0) });
 	});
 
@@ -744,10 +725,7 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 		const pool = c.get("pool");
 		const exists = await pool.query("select 1 from fracital_store_items where id = $1", [id]);
 		if (!exists.rowCount) return c.json({ error: "Item not found" }, 404);
-		await pool.query(
-			"insert into fracital_store_reports (item_id, user_id, reason) values ($1, $2, $3) on conflict (item_id, user_id) do update set reason = excluded.reason, created_at = now()",
-			[id, c.get("user").id, body.data.reason],
-		);
+		await pool.query("insert into fracital_store_reports (item_id, user_id, reason) values ($1, $2, $3) on conflict (item_id, user_id) do update set reason = excluded.reason, created_at = now()", [id, c.get("user").id, body.data.reason]);
 		return c.json({ ok: true });
 	});
 

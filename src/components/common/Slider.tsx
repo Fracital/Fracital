@@ -38,24 +38,7 @@ export interface SliderProps {
  *   (`200ms cubic-bezier(0.22, 1, 0.36, 1)`); continuous dragging tracks immediately (`75ms ease-out`).
  * - Automatically honors `[data-motion="reduce"]`.
  */
-export function Slider({
-	value,
-	min,
-	max,
-	step = 1,
-	disabled = false,
-	origin = "start",
-	size = "default",
-	thumbOnHover = true,
-	trackClassName = "bg-[color-mix(in_srgb,var(--text-primary)_22%,transparent)]",
-	className = "w-full",
-	ticks,
-	accentTick,
-	inputRef,
-	inputProps,
-	onChange,
-	onDoubleClick,
-}: SliderProps) {
+export function Slider({ value, min, max, step = 1, disabled = false, origin = "start", size = "default", thumbOnHover = true, trackClassName = "bg-[color-mix(in_srgb,var(--text-primary)_22%,transparent)]", className = "w-full", ticks, accentTick, inputRef, inputProps, onChange, onDoubleClick }: SliderProps) {
 	const [pressed, setPressed] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	const [focused, setFocused] = useState(false);
@@ -72,17 +55,9 @@ export function Slider({
 	const thumbPx = compact ? 14 : 16;
 	const thumbLeft = `calc(${pct}% + ${(0.5 - pct / 100) * thumbPx}px)`;
 
-	const motionClass = dragging
-		? "duration-75 ease-out"
-		: "duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]";
+	const motionClass = dragging ? "duration-75 ease-out" : "duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]";
 
-	const trackHeight = compact
-		? pressed
-			? "h-2.5"
-			: "h-2 group-hover/slider:h-2.5"
-		: pressed
-			? "h-3"
-			: "h-2.5 group-hover/slider:h-3";
+	const trackHeight = compact ? (pressed ? "h-2.5" : "h-2 group-hover/slider:h-2.5") : pressed ? "h-3" : "h-2.5 group-hover/slider:h-3";
 
 	const highlightedTick = accentTick ?? (ticks && ticks % 2 === 1 ? Math.floor(ticks / 2) : -1);
 
@@ -93,9 +68,7 @@ export function Slider({
 	};
 
 	return (
-		<div
-			className={`group/slider relative flex items-center select-none touch-none ${compact ? "h-5" : "h-6"} ${disabled ? "opacity-50 pointer-events-none" : "cursor-pointer"} ${className}`}
-		>
+		<div className={`group/slider relative flex items-center select-none touch-none ${compact ? "h-5" : "h-6"} ${disabled ? "opacity-50 pointer-events-none" : "cursor-pointer"} ${className}`}>
 			{ticks && ticks > 1 && (
 				<div aria-hidden="true" className="absolute inset-x-0 flex justify-between items-center pointer-events-none px-1.5 z-0">
 					{Array.from({ length: ticks }).map((_, i) => (
@@ -105,21 +78,9 @@ export function Slider({
 			)}
 
 			{/* Seekbar pill track + animated accent fill */}
-			<div
-				className={`relative w-full rounded-full overflow-hidden transition-[height,box-shadow] duration-150 ease-out z-10 pointer-events-none ${trackHeight} ${trackClassName} ${
-					focused && !thumbOnHover ? "ring-2 ring-(--accent)/70 ring-offset-2 ring-offset-(--secondary)" : ""
-				}`}
-			>
-				{origin === "center" && (
-					<div
-						aria-hidden="true"
-						className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-[color-mix(in_srgb,var(--text-primary)_42%,transparent)]"
-					/>
-				)}
-				<div
-					style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }}
-					className={`absolute inset-y-0 rounded-full bg-(--accent) transition-[left,width] ${motionClass}`}
-				/>
+			<div className={`relative w-full rounded-full overflow-hidden transition-[height,box-shadow] duration-150 ease-out z-10 pointer-events-none ${trackHeight} ${trackClassName} ${focused && !thumbOnHover ? "ring-2 ring-(--accent)/70 ring-offset-2 ring-offset-(--secondary)" : ""}`}>
+				{origin === "center" && <div aria-hidden="true" className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-[color-mix(in_srgb,var(--text-primary)_42%,transparent)]" />}
+				<div style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }} className={`absolute inset-y-0 rounded-full bg-(--accent) transition-[left,width] ${motionClass}`} />
 			</div>
 
 			{/* Hover/drag/focus precision thumb for non-seekbar sliders */}

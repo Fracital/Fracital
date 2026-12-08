@@ -64,7 +64,7 @@ const useTrackReleaseYear = (track: Track | null) => {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [key, local]);
 
-	return local ?? (fetched?.key === key ? fetched.date : releaseDateCache.get(key) ?? null);
+	return local ?? (fetched?.key === key ? fetched.date : (releaseDateCache.get(key) ?? null));
 };
 
 /** A round control on the collapsed player's rail; it acts in place instead of opening the panels. */
@@ -272,9 +272,7 @@ const VolumeHoverControl = ({
 		return (
 			<div ref={wrapRef} className="flex items-center" onMouseEnter={enter} onMouseLeave={leave} onPointerLeave={handlePointerLeave}>
 				{button}
-				<div className={`flex items-center overflow-hidden transition-[width,opacity,margin] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "w-24 ml-1.5 mr-1 opacity-100" : "w-0 ml-0 mr-0 opacity-0 pointer-events-none"}`}>
-					{horizontalTrack}
-				</div>
+				<div className={`flex items-center overflow-hidden transition-[width,opacity,margin] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "w-24 ml-1.5 mr-1 opacity-100" : "w-0 ml-0 mr-0 opacity-0 pointer-events-none"}`}>{horizontalTrack}</div>
 			</div>
 		);
 	}
@@ -331,17 +329,10 @@ const VolumeHoverControl = ({
 			{mounted &&
 				anchor &&
 				createPortal(
-					<div
-						ref={popoverRef}
-						data-volume-popover
-						className={`fixed z-50 -translate-x-1/2 -translate-y-full pb-2 ${shown ? "" : "pointer-events-none"}`}
-						style={{ left: anchor.x, top: anchor.y }}
-						onMouseEnter={enter}
-						onMouseLeave={leave}
-						onPointerLeave={handlePointerLeave}
-						onClick={e => e.stopPropagation()}
-					>
-						<div className={`p-1.5 rounded-full backdrop-blur-md shadow-[0_6px_24px_#00000050] origin-bottom transition-[opacity,translate,scale,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${dark ? "hover:bg-[#ffffff20] bg-[#ffffff12]" : "bg-[#00000020]"} ${shown ? "translate-y-0 scale-100 opacity-100" : "translate-y-2 scale-95 opacity-0"}`}>
+					<div ref={popoverRef} data-volume-popover className={`fixed z-50 -translate-x-1/2 -translate-y-full pb-2 ${shown ? "" : "pointer-events-none"}`} style={{ left: anchor.x, top: anchor.y }} onMouseEnter={enter} onMouseLeave={leave} onPointerLeave={handlePointerLeave} onClick={e => e.stopPropagation()}>
+						<div
+							className={`p-1.5 rounded-full backdrop-blur-md shadow-[0_6px_24px_#00000050] origin-bottom transition-[opacity,translate,scale,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${dark ? "hover:bg-[#ffffff20] bg-[#ffffff12]" : "bg-[#00000020]"} ${shown ? "translate-y-0 scale-100 opacity-100" : "translate-y-2 scale-95 opacity-0"}`}
+						>
 							<div
 								ref={trackAttrRef}
 								{...trackAttrs}
@@ -466,7 +457,9 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 	const moreOptions = (track: Track): MenuItem[] => {
 		const music = useMusicStore.getState();
 		const items: MenuItem[] = [
-			...(dock === "side" ? [{ title: <HolyText text="Show queue" />, icon: <QueueListIcon className="size-5" />, onClick: () => changeView("tracks") }] : [{ title: <HolyText text={track.videoId ? "Watch in fullscreen player" : "Open full player"} />, icon: track.videoId ? <FilmIcon className="size-5" /> : <ArrowsPointingOutIcon className="size-5" />, onClick: () => openMusicPlayer(track.videoId ? "video" : "cover") }]),
+			...(dock === "side"
+				? [{ title: <HolyText text="Show queue" />, icon: <QueueListIcon className="size-5" />, onClick: () => changeView("tracks") }]
+				: [{ title: <HolyText text={track.videoId ? "Watch in fullscreen player" : "Open full player"} />, icon: track.videoId ? <FilmIcon className="size-5" /> : <ArrowsPointingOutIcon className="size-5" />, onClick: () => openMusicPlayer(track.videoId ? "video" : "cover") }]),
 			{ title: <HolyText text="Player position" />, icon: <ArrowsUpDownIcon className="size-5" />, onClick: () => {}, children: positionItems() },
 			{ title: <HolyText text="Play next" />, icon: <BarsArrowUpIcon className="size-5" />, onClick: () => music.queueNext([track]) },
 			{ title: <HolyText text="Add to queue" />, icon: <PlusIcon className="size-5" />, onClick: () => music.addTrack(track) },
@@ -1160,16 +1153,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 										{eqBass.toFixed(1)} dB
 									</span>
 								</div>
-								<Slider
-									origin="center"
-									min={-12}
-									max={12}
-									step={0.5}
-									value={eqBass}
-									ticks={13}
-									onChange={setEqBass}
-									onDoubleClick={() => setEqBass(0)}
-								/>
+								<Slider origin="center" min={-12} max={12} step={0.5} value={eqBass} ticks={13} onChange={setEqBass} onDoubleClick={() => setEqBass(0)} />
 							</div>
 
 							{/* Mid Control */}
@@ -1181,16 +1165,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 										{eqMid.toFixed(1)} dB
 									</span>
 								</div>
-								<Slider
-									origin="center"
-									min={-12}
-									max={12}
-									step={0.5}
-									value={eqMid}
-									ticks={13}
-									onChange={setEqMid}
-									onDoubleClick={() => setEqMid(0)}
-								/>
+								<Slider origin="center" min={-12} max={12} step={0.5} value={eqMid} ticks={13} onChange={setEqMid} onDoubleClick={() => setEqMid(0)} />
 							</div>
 
 							{/* Treble Control */}
@@ -1202,16 +1177,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 										{eqTreble.toFixed(1)} dB
 									</span>
 								</div>
-								<Slider
-									origin="center"
-									min={-12}
-									max={12}
-									step={0.5}
-									value={eqTreble}
-									ticks={13}
-									onChange={setEqTreble}
-									onDoubleClick={() => setEqTreble(0)}
-								/>
+								<Slider origin="center" min={-12} max={12} step={0.5} value={eqTreble} ticks={13} onChange={setEqTreble} onDoubleClick={() => setEqTreble(0)} />
 							</div>
 
 							{/* Reset Button */}
@@ -1316,7 +1282,11 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 						>
 							<ChatBubbleBottomCenterTextIcon className="size-5 text-current pointer-events-none" />
 						</button>
-						<button title={currentTrack?.videoId ? "Watch in Full Player" : "Open Full Player"} className={`flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-lg cursor-pointer duration-150 ${currentTrack ? "" : "hidden"}`} onClick={() => openMusicPlayer(currentTrack?.videoId ? "video" : "cover")}>
+						<button
+							title={currentTrack?.videoId ? "Watch in Full Player" : "Open Full Player"}
+							className={`flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-lg cursor-pointer duration-150 ${currentTrack ? "" : "hidden"}`}
+							onClick={() => openMusicPlayer(currentTrack?.videoId ? "video" : "cover")}
+						>
 							<ArrowsPointingOutIcon className="size-5 text-current pointer-events-none stroke-0.5 stroke-(--text-secondary) hover:stroke-(--text-primary)" />
 						</button>
 					</div>
@@ -1346,148 +1316,153 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 				<div className={`flex flex-col w-full ${dock === "bottom" ? "qp-inner-up" : "qp-inner-down"}`}>
 					{barProgress}
 					<div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 px-2.5 py-2 min-w-0">
-					<div className="flex items-center gap-2.5 min-w-0">
-						<button type="button" className="relative shrink-0 size-10 rounded-lg overflow-hidden bg-(--primary) flex items-center justify-center cursor-pointer" onClick={() => (currentTrack ? openMusicPlayer(currentTrack.videoId ? "video" : "cover") : setBarQueueOpen(v => !v))}>
-							{currentTrack?.cover ? <img src={currentTrack.cover} alt={currentTrack.title} className="size-full object-cover" /> : <MusicalNoteIcon className="size-5 text-(--text-secondary)" />}
-							{currentTrack?.videoId && (
-								<span className="absolute bottom-0.5 right-0.5 flex items-center justify-center size-4 rounded bg-black/75 text-white">
-									<FilmIcon className="size-2.5 text-(--accent)" />
-								</span>
-							)}
-						</button>
-						<div className="flex flex-col items-start min-w-0 flex-1">
-							{currentTrack ? (
-								<>
-									<span className={`max-w-full text-sm font-bold leading-tight truncate ${isLinkable(currentTrack) ? "cursor-pointer hover:underline" : ""}`} onClick={isLinkable(currentTrack) ? () => openTrackAlbum(currentTrack) : undefined}>
-										{currentTrack.title}
+						<div className="flex items-center gap-2.5 min-w-0">
+							<button type="button" className="relative shrink-0 size-10 rounded-lg overflow-hidden bg-(--primary) flex items-center justify-center cursor-pointer" onClick={() => (currentTrack ? openMusicPlayer(currentTrack.videoId ? "video" : "cover") : setBarQueueOpen(v => !v))}>
+								{currentTrack?.cover ? <img src={currentTrack.cover} alt={currentTrack.title} className="size-full object-cover" /> : <MusicalNoteIcon className="size-5 text-(--text-secondary)" />}
+								{currentTrack?.videoId && (
+									<span className="absolute bottom-0.5 right-0.5 flex items-center justify-center size-4 rounded bg-black/75 text-white">
+										<FilmIcon className="size-2.5 text-(--accent)" />
 									</span>
-									{failed ? (
-										<span className="max-w-full text-xs font-semibold text-[#ff6b6b] truncate">Couldn't play this song{queue.length ? " — skipping" : ""}</span>
-									) : (
-										<div className="flex items-center gap-2.5 max-w-full min-w-0 text-xs leading-tight">
-											<span className="min-w-0 truncate font-medium text-(--text-secondary)">
-												{(Array.isArray(currentTrack.artists) ? currentTrack.artists : currentTrack.artists ? [currentTrack.artists] : []).map((artist, i, all) => (
-													<span key={`${artist}-${i}`}>
-														<span className={isLinkable(currentTrack) ? "cursor-pointer hover:underline" : ""} onClick={isLinkable(currentTrack) ? () => openTrackArtist(currentTrack, artist) : undefined}>
-															{artist}
+								)}
+							</button>
+							<div className="flex flex-col items-start min-w-0 flex-1">
+								{currentTrack ? (
+									<>
+										<span className={`max-w-full text-sm font-bold leading-tight truncate ${isLinkable(currentTrack) ? "cursor-pointer hover:underline" : ""}`} onClick={isLinkable(currentTrack) ? () => openTrackAlbum(currentTrack) : undefined}>
+											{currentTrack.title}
+										</span>
+										{failed ? (
+											<span className="max-w-full text-xs font-semibold text-[#ff6b6b] truncate">Couldn't play this song{queue.length ? " — skipping" : ""}</span>
+										) : (
+											<div className="flex items-center gap-2.5 max-w-full min-w-0 text-xs leading-tight">
+												<span className="min-w-0 truncate font-medium text-(--text-secondary)">
+													{(Array.isArray(currentTrack.artists) ? currentTrack.artists : currentTrack.artists ? [currentTrack.artists] : []).map((artist, i, all) => (
+														<span key={`${artist}-${i}`}>
+															<span className={isLinkable(currentTrack) ? "cursor-pointer hover:underline" : ""} onClick={isLinkable(currentTrack) ? () => openTrackArtist(currentTrack, artist) : undefined}>
+																{artist}
+															</span>
+															{i < all.length - 1 && ", "}
 														</span>
-														{i < all.length - 1 && ", "}
-													</span>
-												))}
-											</span>
-											<span className="hidden sm:inline-flex items-center gap-2.5 shrink-0 font-medium text-(--text-tertiary) whitespace-nowrap">
-												{releaseYear && <span>{releaseYear}</span>}
-												<PlayCount title={currentTrack.title} artist={currentTrack.artists} skeleton={false} className="empty:hidden" />
-											</span>
-										</div>
-									)}
-								</>
-							) : (
-								<HolyText className="max-w-full text-sm font-semibold text-(--text-secondary) truncate" text="Nothing playing" />
-							)}
+													))}
+												</span>
+												<span className="hidden sm:inline-flex items-center gap-2.5 shrink-0 font-medium text-(--text-tertiary) whitespace-nowrap">
+													{releaseYear && <span>{releaseYear}</span>}
+													<PlayCount title={currentTrack.title} artist={currentTrack.artists} skeleton={false} className="empty:hidden" />
+												</span>
+											</div>
+										)}
+									</>
+								) : (
+									<HolyText className="max-w-full text-sm font-semibold text-(--text-secondary) truncate" text="Nothing playing" />
+								)}
+							</div>
 						</div>
-					</div>
-					<div className="flex items-center justify-center gap-1 shrink-0">
-						<button type="button" title={platform.includes("Mac") ? "Previous Track ⌃ + ," : "Previous Track: Alt + ,"} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={previous}>
-							<BackwardIcon className="size-5 pointer-events-none" />
-						</button>
-						<button
-							type="button"
-							ref={playRef}
-							title={platform.includes("Mac") ? "Play ⌃ + P" : "Play: Alt + S"}
-							className={`flex size-9 items-center justify-center rounded-full cursor-pointer duration-150 ${brightness === "dark" ? "bg-[#ffffff1c] hover:bg-[#ffffff2c]" : "bg-[#00000014] hover:bg-[#00000024]"} text-(--text-primary)`}
-							onClick={() => void togglePlay()}
-						>
-							{isPlaying === false ? (
-								<PlayIcon className="size-5 translate-x-px pointer-events-none" />
-							) : loadingSong ? (
-								<span aria-hidden className="block size-4 rounded-full border-2 border-current border-t-transparent animate-spin pointer-events-none" />
-							) : (
-								<PauseIcon className="size-5 pointer-events-none" />
-							)}
-						</button>
-						<button type="button" title={platform.includes("Mac") ? "Next Track ⌃ + ." : "Next Track: Alt + ."} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={() => playNext()}>
-							<ForwardIcon className="size-5 pointer-events-none" />
-						</button>
-					</div>
-					<div className="flex items-center justify-end gap-0.5 min-w-0">
-						<div className="hidden sm:flex items-center gap-0.5">
+						<div className="flex items-center justify-center gap-1 shrink-0">
+							<button type="button" title={platform.includes("Mac") ? "Previous Track ⌃ + ," : "Previous Track: Alt + ,"} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={previous}>
+								<BackwardIcon className="size-5 pointer-events-none" />
+							</button>
 							<button
 								type="button"
-								title={platform.includes("Mac") ? "Loop ⌃ + L" : "Loop: Alt + L"}
-								className={`flex items-center justify-center p-1.5 rounded-lg ${barBtnHover} cursor-pointer duration-150 ${loop ? "text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
-								onClick={() => {
-									if (audioRef.current) audioRef.current.loop = !loop;
-									setLoop(!loop);
-								}}
+								ref={playRef}
+								title={platform.includes("Mac") ? "Play ⌃ + P" : "Play: Alt + S"}
+								className={`flex size-9 items-center justify-center rounded-full cursor-pointer duration-150 ${brightness === "dark" ? "bg-[#ffffff1c] hover:bg-[#ffffff2c]" : "bg-[#00000014] hover:bg-[#00000024]"} text-(--text-primary)`}
+								onClick={() => void togglePlay()}
 							>
-								<ArrowPathRoundedSquareIcon className="size-4.5 pointer-events-none" />
+								{isPlaying === false ? (
+									<PlayIcon className="size-5 translate-x-px pointer-events-none" />
+								) : loadingSong ? (
+									<span aria-hidden className="block size-4 rounded-full border-2 border-current border-t-transparent animate-spin pointer-events-none" />
+								) : (
+									<PauseIcon className="size-5 pointer-events-none" />
+								)}
 							</button>
-							<SongFeedback track={currentTrack} buttonClassName={`flex items-center justify-center p-1.5 ${barBtnHover} text-(--text-secondary) hover:text-(--text-primary) rounded-lg cursor-pointer duration-150`} iconClassName="size-4.5 pointer-events-none" showPlaylist playlistMenuAlign="end" />
-							<VolumeHoverControl
-								volume={volume}
-								muted={muted}
-								dark={brightness === "dark"}
-								variant="inline"
-								buttonClassName={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`}
-								iconClassName="size-4.5 pointer-events-none"
-								onToggleMute={toggleMute}
-								onButtonMouseDown={handleVolumeMouseDown}
-								onChangeVolume={next => {
-									if (muted && next > 0) setMuted(false);
-									if (next > 0) prevVolRef.current = next;
-									setVolume(next);
-								}}
-							/>
+							<button type="button" title={platform.includes("Mac") ? "Next Track ⌃ + ." : "Next Track: Alt + ."} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={() => playNext()}>
+								<ForwardIcon className="size-5 pointer-events-none" />
+							</button>
+						</div>
+						<div className="flex items-center justify-end gap-0.5 min-w-0">
+							<div className="hidden sm:flex items-center gap-0.5">
+								<button
+									type="button"
+									title={platform.includes("Mac") ? "Loop ⌃ + L" : "Loop: Alt + L"}
+									className={`flex items-center justify-center p-1.5 rounded-lg ${barBtnHover} cursor-pointer duration-150 ${loop ? "text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+									onClick={() => {
+										if (audioRef.current) audioRef.current.loop = !loop;
+										setLoop(!loop);
+									}}
+								>
+									<ArrowPathRoundedSquareIcon className="size-4.5 pointer-events-none" />
+								</button>
+								<SongFeedback track={currentTrack} buttonClassName={`flex items-center justify-center p-1.5 ${barBtnHover} text-(--text-secondary) hover:text-(--text-primary) rounded-lg cursor-pointer duration-150`} iconClassName="size-4.5 pointer-events-none" showPlaylist playlistMenuAlign="end" />
+								<VolumeHoverControl
+									volume={volume}
+									muted={muted}
+									dark={brightness === "dark"}
+									variant="inline"
+									buttonClassName={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`}
+									iconClassName="size-4.5 pointer-events-none"
+									onToggleMute={toggleMute}
+									onButtonMouseDown={handleVolumeMouseDown}
+									onChangeVolume={next => {
+										if (muted && next > 0) setMuted(false);
+										if (next > 0) prevVolRef.current = next;
+										setVolume(next);
+									}}
+								/>
+								{currentTrack && (
+									<>
+										<button
+											type="button"
+											ref={lyricsRef}
+											{...lyricsAttrs}
+											disabled={!lyrics.lyrics}
+											className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) duration-150 ${lyrics.lyrics ? `hover:text-(--text-primary) ${barBtnHover} cursor-pointer` : "opacity-35 cursor-default"}`}
+											onClick={() => openMusicPlayer("lyrics")}
+										>
+											<ChatBubbleBottomCenterTextIcon className="size-4.5 pointer-events-none" />
+										</button>
+										<button
+											type="button"
+											title={currentTrack?.videoId ? "Watch in Full Player" : "Open Full Player"}
+											className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`}
+											onClick={() => openMusicPlayer(currentTrack?.videoId ? "video" : "cover")}
+										>
+											<ArrowsPointingOutIcon className="size-4.5 pointer-events-none" />
+										</button>
+									</>
+								)}
+							</div>
+							<button
+								type="button"
+								ref={queueToggleRef}
+								{...queueToggleAttrs}
+								className={`flex items-center justify-center p-1.5 rounded-lg ${barBtnHover} cursor-pointer duration-150 ${barQueueOpen ? "text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+								onClick={() => setBarQueueOpen(v => !v)}
+							>
+								<QueueListIcon className="size-4.5 pointer-events-none" />
+							</button>
+							<button type="button" ref={moveRef} {...moveAttrs} data-position={positionSetting} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={openPositionMenu}>
+								<ArrowsUpDownIcon className="size-4.5 pointer-events-none" />
+							</button>
 							{currentTrack && (
-								<>
-									<button
-										type="button"
-										ref={lyricsRef}
-										{...lyricsAttrs}
-										disabled={!lyrics.lyrics}
-										className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) duration-150 ${lyrics.lyrics ? `hover:text-(--text-primary) ${barBtnHover} cursor-pointer` : "opacity-35 cursor-default"}`}
-										onClick={() => openMusicPlayer("lyrics")}
-									>
-										<ChatBubbleBottomCenterTextIcon className="size-4.5 pointer-events-none" />
-									</button>
-									<button type="button" title={currentTrack?.videoId ? "Watch in Full Player" : "Open Full Player"} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={() => openMusicPlayer(currentTrack?.videoId ? "video" : "cover")}>
-										<ArrowsPointingOutIcon className="size-4.5 pointer-events-none" />
-									</button>
-								</>
+								<button
+									type="button"
+									ref={moreRef}
+									{...moreAttrs}
+									aria-haspopup="menu"
+									className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`}
+									onClick={e => {
+										e.preventDefault();
+										e.stopPropagation();
+										const rect = e.currentTarget.getBoundingClientRect();
+										setContextMenu({ x: rect.right, y: dock === "bottom" ? rect.top - 6 : rect.bottom + 6, visible: true, items: moreOptions(currentTrack), align: "end" });
+									}}
+								>
+									<EllipsisHorizontalIcon className="size-5 pointer-events-none" />
+								</button>
 							)}
 						</div>
-						<button
-							type="button"
-							ref={queueToggleRef}
-							{...queueToggleAttrs}
-							className={`flex items-center justify-center p-1.5 rounded-lg ${barBtnHover} cursor-pointer duration-150 ${barQueueOpen ? "text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
-							onClick={() => setBarQueueOpen(v => !v)}
-						>
-							<QueueListIcon className="size-4.5 pointer-events-none" />
-						</button>
-						<button type="button" ref={moveRef} {...moveAttrs} data-position={positionSetting} className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`} onClick={openPositionMenu}>
-							<ArrowsUpDownIcon className="size-4.5 pointer-events-none" />
-						</button>
-						{currentTrack && (
-							<button
-								type="button"
-								ref={moreRef}
-								{...moreAttrs}
-								aria-haspopup="menu"
-								className={`flex items-center justify-center p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) ${barBtnHover} cursor-pointer duration-150`}
-								onClick={e => {
-									e.preventDefault();
-									e.stopPropagation();
-									const rect = e.currentTarget.getBoundingClientRect();
-									setContextMenu({ x: rect.right, y: dock === "bottom" ? rect.top - 6 : rect.bottom + 6, visible: true, items: moreOptions(currentTrack), align: "end" });
-								}}
-							>
-								<EllipsisHorizontalIcon className="size-5 pointer-events-none" />
-							</button>
-						)}
 					</div>
-				</div>
 				</div>
 			</div>
 			{barQueueMounted &&
@@ -1497,9 +1472,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 						style={barQueuePos ?? undefined}
 						className={`fixed z-50 flex flex-col w-[min(340px,calc(100vw-24px))] max-h-[min(420px,calc(100dvh-180px))] rounded-2xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) overflow-hidden duration-150 ${
 							brightness === "dark" ? "shadow-[0_12px_36px_#00000080]" : "shadow-[0_12px_32px_#00000024]"
-						} ${barQueuePos ? "" : dock === "bottom" ? "right-3 bottom-28" : "right-3 top-42"} ${
-							barQueueShown ? "translate-y-0 opacity-100" : dock === "bottom" ? "translate-y-2 opacity-0 pointer-events-none" : "-translate-y-2 opacity-0 pointer-events-none"
-						}`}
+						} ${barQueuePos ? "" : dock === "bottom" ? "right-3 bottom-28" : "right-3 top-42"} ${barQueueShown ? "translate-y-0 opacity-100" : dock === "bottom" ? "translate-y-2 opacity-0 pointer-events-none" : "-translate-y-2 opacity-0 pointer-events-none"}`}
 					>
 						<div className={`relative flex w-full flex-1 min-h-0 overflow-y-auto overscroll-contain gap-2 p-3 flex-col duration-500 ${barQueueShown ? "translate-y-0 opacity-100" : dock === "bottom" ? "translate-y-4 opacity-0" : "-translate-y-4 opacity-0"}`}>
 							<QueueList dark={brightness === "dark"} variant="compact" />
@@ -1680,14 +1653,7 @@ export const QuickPlayer = ({ panelsOpen, className, onOpenPanels, dock = "side"
 													>
 														<ArrowPathRoundedSquareIcon className="size-8 stroke-0.5 stroke-current" />
 													</button>
-													<button
-														type="button"
-														ref={lyricsRef}
-														{...lyricsAttrs}
-														disabled={!lyrics.lyrics}
-														className="cursor-pointer opacity-50 enabled:hover:opacity-100 disabled:opacity-20 disabled:cursor-default duration-150"
-														onClick={() => openMusicPlayer("lyrics")}
-													>
+													<button type="button" ref={lyricsRef} {...lyricsAttrs} disabled={!lyrics.lyrics} className="cursor-pointer opacity-50 enabled:hover:opacity-100 disabled:opacity-20 disabled:cursor-default duration-150" onClick={() => openMusicPlayer("lyrics")}>
 														<ChatBubbleBottomCenterTextIcon className="size-7 stroke-0.5 stroke-current" />
 													</button>
 													<button title={currentTrack?.videoId ? "Watch in Full Player" : "Open Full Player"} className="cursor-pointer opacity-50 hover:opacity-100 duration-150" onClick={() => openMusicPlayer(currentTrack?.videoId ? "video" : "cover")}>

@@ -897,21 +897,7 @@ interface TabCardProps {
 }
 
 /** A unified split-group card in TabView showing live miniature previews of all 2–4 tiles in their actual layout. */
-const SplitTabCard = ({
-	split,
-	tabs,
-	currentId,
-	dropActive,
-	onDragOver,
-	onDrop,
-}: {
-	split: SplitGroup;
-	tabs: TabProps[];
-	currentId: string | undefined;
-	dropActive: boolean;
-	onDragOver: (e: React.DragEvent) => void;
-	onDrop: (e: React.DragEvent) => void;
-}) => {
+const SplitTabCard = ({ split, tabs, currentId, dropActive, onDragOver, onDrop }: { split: SplitGroup; tabs: TabProps[]; currentId: string | undefined; dropActive: boolean; onDragOver: (e: React.DragEvent) => void; onDrop: (e: React.DragEvent) => void }) => {
 	const setCurrentTab = useTabsStore(state => state.setCurrentTab);
 	const closeTab = useTabsStore(state => state.closeTab);
 	const unsplitGroup = useTabsStore(state => state.unsplitGroup);
@@ -1004,12 +990,7 @@ const SplitTabCard = ({
 			</div>
 
 			{/* Miniature live tiled preview preserving the split's exact layout geometry with crisp flat dividers */}
-			<div
-				className={`relative w-full rounded-t-xl rounded-b-[14px] overflow-hidden ${
-					isActive ? "bg-(--accent)" : dark ? "bg-[#ffffff26]" : "bg-[#00000026]"
-				}`}
-				style={{ aspectRatio: PREVIEW_ASPECT }}
-			>
+			<div className={`relative w-full rounded-t-xl rounded-b-[14px] overflow-hidden ${isActive ? "bg-(--accent)" : dark ? "bg-[#ffffff26]" : "bg-[#00000026]"}`} style={{ aspectRatio: PREVIEW_ASPECT }}>
 				{split.tabIds.map((slotId, idx) => {
 					const r = geom.rects[idx];
 					if (!r) return null;
@@ -1163,11 +1144,7 @@ const TabCard = ({ tab, current, splitInfo, dropSide, onDragStart, onDragEnd, on
 					{/* The page's own title: a data value. */}
 					<span className="flex-1 min-w-0 truncate text-lg font-semibold select-none">{title}</span>
 					{splitInfo && (
-						<span
-							className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-xs font-mono leading-none shrink-0 ${
-								current ? "bg-white/20 text-white" : splitInfo.active ? "bg-(--accent)/25 text-(--accent)" : "bg-(--text-primary)/12 text-(--text-secondary)"
-							}`}
-						>
+						<span className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-xs font-mono leading-none shrink-0 ${current ? "bg-white/20 text-white" : splitInfo.active ? "bg-(--accent)/25 text-(--accent)" : "bg-(--text-primary)/12 text-(--text-secondary)"}`}>
 							{splitSlotGlyph(splitInfo.index)}
 						</span>
 					)}

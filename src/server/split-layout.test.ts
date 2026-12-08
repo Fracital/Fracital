@@ -1,17 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	clampRatio,
-	computeSplitGeometry,
-	createEmptySplitSlot,
-	defaultPresetForCount,
-	isEmptySplitSlot,
-	MAX_SPLIT_TILES,
-	normalizePreset,
-	sanitizeSplits,
-	SPLIT_PRESETS_BY_COUNT,
-	splitSlotGlyph,
-} from "../libs/splitLayout";
+import { clampRatio, computeSplitGeometry, createEmptySplitSlot, defaultPresetForCount, isEmptySplitSlot, MAX_SPLIT_TILES, normalizePreset, sanitizeSplits, SPLIT_PRESETS_BY_COUNT, splitSlotGlyph } from "../libs/splitLayout";
 import { useTabsStore } from "../store";
 
 test("computeSplitGeometry covers unit square without overlaps for all 2/3/4 tile presets", () => {

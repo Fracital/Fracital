@@ -1,23 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createId } from "@paralleldrive/cuid2";
-import {
-	ArrowDownTrayIcon,
-	CheckCircleIcon,
-	CloudArrowUpIcon,
-	CodeBracketIcon,
-	DocumentDuplicateIcon,
-	FlagIcon,
-	GlobeAltIcon,
-	HeartIcon as HeartSolidIcon,
-	PaintBrushIcon,
-	PuzzlePieceIcon,
-	ShieldExclamationIcon,
-	StarIcon,
-	TrashIcon,
-	UserCircleIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, CheckCircleIcon, CloudArrowUpIcon, CodeBracketIcon, DocumentDuplicateIcon, FlagIcon, GlobeAltIcon, HeartIcon as HeartSolidIcon, PaintBrushIcon, PuzzlePieceIcon, ShieldExclamationIcon, StarIcon, TrashIcon, UserCircleIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { HeartIcon as HeartOutlineIcon } from "@heroicons/react/24/outline";
 import { saveUserExtension, type UserExtensionRecord } from "../extensions/userExtensions";
 import type { Me } from "../libs/auth";
@@ -42,23 +26,7 @@ const formatSites = (matches: readonly string[] | undefined) => {
 };
 
 export const StoreExtensionCard = memo(
-	({
-		item,
-		appDark,
-		installed,
-		installing,
-		onOpenDetail,
-		onInstall,
-		onLike,
-	}: {
-		item: StoreItem;
-		appDark: boolean;
-		installed?: UserExtensionRecord;
-		installing: boolean;
-		onOpenDetail: (item: StoreItem) => void;
-		onInstall: (item: StoreItem) => void;
-		onLike: (item: StoreItem) => void;
-	}) => {
+	({ item, appDark, installed, installing, onOpenDetail, onInstall, onLike }: { item: StoreItem; appDark: boolean; installed?: UserExtensionRecord; installing: boolean; onOpenDetail: (item: StoreItem) => void; onInstall: (item: StoreItem) => void; onLike: (item: StoreItem) => void }) => {
 		const p = item.payload ?? {};
 		const accent = p.accentColor || "#fb74fe";
 		const hasUpdate = Boolean(installed && installed.version !== item.version);
@@ -77,24 +45,17 @@ export const StoreExtensionCard = memo(
 						onOpenDetail(item);
 					}
 				}}
-				className={`group relative flex flex-col w-full rounded-xl overflow-hidden text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
-					appDark ? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30] bg-[#ffffff0a]" : "ring-1 ring-[#00000018] hover:ring-[#00000038] bg-[#0000000e]"
-				}`}
+				className={`group relative flex flex-col w-full rounded-xl overflow-hidden text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${appDark ? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30] bg-[#ffffff0a]" : "ring-1 ring-[#00000018] hover:ring-[#00000038] bg-[#0000000e]"}`}
 			>
 				{/* Accent banner */}
-				<div
-					className="relative flex h-24 w-full items-center justify-between px-4 overflow-hidden select-none"
-					style={{ background: `linear-gradient(135deg, ${accent}38 0%, ${accent}14 60%, transparent 100%)` }}
-				>
+				<div className="relative flex h-24 w-full items-center justify-between px-4 overflow-hidden select-none" style={{ background: `linear-gradient(135deg, ${accent}38 0%, ${accent}14 60%, transparent 100%)` }}>
 					<div className="flex items-center gap-3 min-w-0">
 						<span className="flex size-12 shrink-0 items-center justify-center rounded-lg text-white shadow-md" style={{ backgroundColor: accent }}>
 							<PuzzlePieceIcon className="size-6" />
 						</span>
 						<div className="flex flex-col gap-1 min-w-0">
 							<div className="flex items-center gap-1.5 flex-wrap">
-								<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${appDark ? "bg-black/35 text-white/90" : "bg-white/75 text-black/80"}`}>
-									v{item.version}
-								</span>
+								<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${appDark ? "bg-black/35 text-white/90" : "bg-white/75 text-black/80"}`}>v{item.version}</span>
 								{p.css && (
 									<span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/20 text-sky-300">
 										<PaintBrushIcon className="size-2.5" />
@@ -147,9 +108,7 @@ export const StoreExtensionCard = memo(
 						{/* Extension name and description: user data values. */}
 						<div className="text-base font-bold text-(--text-primary) truncate">{item.name}</div>
 						{item.description && <p className="text-xs text-(--text-secondary) line-clamp-2 mt-0.5">{item.description}</p>}
-						{item.status === "rejected" && item.moderationNote && (
-							<p className="text-[11px] text-red-400 mt-1 line-clamp-1">{item.moderationNote}</p>
-						)}
+						{item.status === "rejected" && item.moderationNote && <p className="text-[11px] text-red-400 mt-1 line-clamp-1">{item.moderationNote}</p>}
 					</div>
 
 					{/* Author + tags */}
@@ -163,20 +122,13 @@ export const StoreExtensionCard = memo(
 							}}
 							className="flex items-center gap-1.5 min-w-0 hover:text-(--text-primary) cursor-pointer duration-150"
 						>
-							{item.author.image ? (
-								<img src={item.author.image} alt="" className="size-4 rounded-full object-cover shrink-0" />
-							) : (
-								<UserCircleIcon className="size-4 shrink-0 opacity-70" />
-							)}
+							{item.author.image ? <img src={item.author.image} alt="" className="size-4 rounded-full object-cover shrink-0" /> : <UserCircleIcon className="size-4 shrink-0 opacity-70" />}
 							<span className="truncate">{authorHandle}</span>
 						</button>
 						{item.tags.length > 0 && (
 							<div className="flex items-center gap-1 shrink-0">
 								{item.tags.slice(0, 2).map(tag => (
-									<span
-										key={tag}
-										className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${appDark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}
-									>
+									<span key={tag} className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${appDark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}>
 										#{tag}
 									</span>
 								))}
@@ -215,9 +167,7 @@ export const StoreExtensionCard = memo(
 									e.stopPropagation();
 									onOpenDetail(item);
 								}}
-								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${
-									appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"
-								}`}
+								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"}`}
 							>
 								<CodeBracketIcon className="size-4" />
 							</button>
@@ -229,11 +179,7 @@ export const StoreExtensionCard = memo(
 									onInstall(item);
 								}}
 								className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold duration-150 disabled:opacity-70 ${
-									installed && !hasUpdate
-										? appDark
-											? "bg-[#ffffff16] text-(--text-primary) cursor-default"
-											: "bg-[#00000016] text-(--text-primary) cursor-default"
-										: "bg-(--accent) text-white hover:brightness-110 cursor-pointer"
+									installed && !hasUpdate ? (appDark ? "bg-[#ffffff16] text-(--text-primary) cursor-default" : "bg-[#00000016] text-(--text-primary) cursor-default") : "bg-(--accent) text-white hover:brightness-110 cursor-pointer"
 								}`}
 							>
 								{installed && !hasUpdate && <CheckCircleIcon className="size-3.5 text-emerald-400" />}
@@ -340,11 +286,7 @@ export const StoreExtensionDetailModal = ({
 							<div className="flex items-center gap-2 flex-wrap">
 								<h2 className="text-lg font-bold truncate">{item.name}</h2>
 								<span className="text-xs font-mono text-(--text-tertiary)">v{item.version}</span>
-								{item.status !== "published" && (
-									<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${item.status === "pending" ? "bg-amber-400/20 text-amber-300" : "bg-red-500/20 text-red-300"}`}>
-										{item.status}
-									</span>
-								)}
+								{item.status !== "published" && <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${item.status === "pending" ? "bg-amber-400/20 text-amber-300" : "bg-red-500/20 text-red-300"}`}>{item.status}</span>}
 							</div>
 							<button
 								type="button"
@@ -361,13 +303,7 @@ export const StoreExtensionDetailModal = ({
 							</button>
 						</div>
 					</div>
-					<button
-						ref={closeRef}
-						{...closeAttrs}
-						type="button"
-						onClick={onClose}
-						className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer"
-					>
+					<button ref={closeRef} {...closeAttrs} type="button" onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer">
 						<XMarkIcon className="size-5" />
 					</button>
 				</div>
@@ -390,62 +326,32 @@ export const StoreExtensionDetailModal = ({
 								{site === "*" ? "All sites (*)" : site}
 							</span>
 						))}
-						{p.js && (
-							<span className="ml-auto px-2 py-0.5 rounded-md font-mono text-[11px] bg-(--accent)/15 text-(--accent)">
-								{p.runAt === "document-start" ? "document-start" : "document-end"}
-							</span>
-						)}
+						{p.js && <span className="ml-auto px-2 py-0.5 rounded-md font-mono text-[11px] bg-(--accent)/15 text-(--accent)">{p.runAt === "document-start" ? "document-start" : "document-end"}</span>}
 					</div>
 
 					{/* Source code inspector */}
 					<div className="flex flex-col gap-2">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<HolyText as="span" text="Inspect Source Code" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-							<SlidingPillGroup
-								value={codeTab}
-								watchKey={`${Boolean(p.css)}-${Boolean(p.js)}-${p.blockRules?.length ?? 0}`}
-								className={`flex p-0.5 rounded-lg gap-0.5 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
-								thumbClassName="rounded-md bg-(--accent)"
-							>
+							<SlidingPillGroup value={codeTab} watchKey={`${Boolean(p.css)}-${Boolean(p.js)}-${p.blockRules?.length ?? 0}`} className={`flex p-0.5 rounded-lg gap-0.5 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`} thumbClassName="rounded-md bg-(--accent)">
 								{p.css && (
-									<button
-										type="button"
-										data-pill-value="css"
-										onClick={() => setCodeTab("css")}
-										className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "css" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
-									>
+									<button type="button" data-pill-value="css" onClick={() => setCodeTab("css")} className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "css" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 										<HolyText text="CSS" />
 									</button>
 								)}
 								{p.js && (
-									<button
-										type="button"
-										data-pill-value="js"
-										onClick={() => setCodeTab("js")}
-										className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "js" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
-									>
+									<button type="button" data-pill-value="js" onClick={() => setCodeTab("js")} className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "js" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 										<HolyText text="JavaScript" />
 									</button>
 								)}
 								{!!p.blockRules?.length && (
-									<button
-										type="button"
-										data-pill-value="block"
-										onClick={() => setCodeTab("block")}
-										className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "block" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
-									>
+									<button type="button" data-pill-value="block" onClick={() => setCodeTab("block")} className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer duration-150 ${codeTab === "block" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 										<HolyText text="Block Rules" /> ({p.blockRules.length})
 									</button>
 								)}
 							</SlidingPillGroup>
 						</div>
-						<pre className={`max-h-60 overflow-auto p-3 rounded-lg font-mono text-xs leading-relaxed whitespace-pre-wrap break-all ${appDark ? "bg-[#00000048]" : "bg-[#0000000e]"}`}>
-							{codeTab === "css" && p.css
-								? p.css
-								: codeTab === "js" && p.js
-									? p.js
-									: p.blockRules?.join("\n") || p.css || p.js || ""}
-						</pre>
+						<pre className={`max-h-60 overflow-auto p-3 rounded-lg font-mono text-xs leading-relaxed whitespace-pre-wrap break-all ${appDark ? "bg-[#00000048]" : "bg-[#0000000e]"}`}>{codeTab === "css" && p.css ? p.css : codeTab === "js" && p.js ? p.js : p.blockRules?.join("\n") || p.css || p.js || ""}</pre>
 					</div>
 
 					{/* Stats + Tags */}
@@ -505,9 +411,7 @@ export const StoreExtensionDetailModal = ({
 						<button
 							type="button"
 							onClick={() => onLike(item)}
-							className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-								item.liked ? "bg-pink-500/20 text-pink-400" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1e]" : "bg-[#00000010] hover:bg-[#0000001e]"
-							}`}
+							className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${item.liked ? "bg-pink-500/20 text-pink-400" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1e]" : "bg-[#00000010] hover:bg-[#0000001e]"}`}
 						>
 							{item.liked ? <HeartSolidIcon className="size-4" /> : <HeartOutlineIcon className="size-4" />}
 							<span>{item.likes}</span>
@@ -518,30 +422,19 @@ export const StoreExtensionDetailModal = ({
 								onClose();
 								onRemix(item);
 							}}
-							className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-								appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1e]" : "bg-[#00000010] hover:bg-[#0000001e]"
-							}`}
+							className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1e]" : "bg-[#00000010] hover:bg-[#0000001e]"}`}
 						>
 							<DocumentDuplicateIcon className="size-4" />
 							<HolyText text="Remix" />
 						</button>
 						{me && !item.mine && !reportSent && (
-							<button
-								type="button"
-								onClick={() => setReporting(v => !v)}
-								className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => setReporting(v => !v)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150">
 								<FlagIcon className="size-3.5" />
 								<HolyText text="Report" />
 							</button>
 						)}
 						{item.mine && (
-							<button
-								type="button"
-								disabled={deleting}
-								onClick={handleDelete}
-								className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/15 cursor-pointer duration-150"
-							>
+							<button type="button" disabled={deleting} onClick={handleDelete} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/15 cursor-pointer duration-150">
 								<TrashIcon className="size-3.5" />
 								<HolyText text={deleting ? "Deleting…" : "Unpublish"} />
 							</button>
@@ -550,20 +443,11 @@ export const StoreExtensionDetailModal = ({
 
 					<div className="flex items-center gap-2">
 						{installed && (
-							<button
-								type="button"
-								onClick={() => onUninstall(installed)}
-								className="px-3 py-2 rounded-lg text-xs font-bold text-red-400 bg-red-500/15 hover:bg-red-500/25 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => onUninstall(installed)} className="px-3 py-2 rounded-lg text-xs font-bold text-red-400 bg-red-500/15 hover:bg-red-500/25 cursor-pointer duration-150">
 								<HolyText text="Uninstall" />
 							</button>
 						)}
-						<button
-							type="button"
-							disabled={installing || (Boolean(installed) && !hasUpdate)}
-							onClick={() => onInstall(item)}
-							className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-60 cursor-pointer duration-150"
-						>
+						<button type="button" disabled={installing || (Boolean(installed) && !hasUpdate)} onClick={() => onInstall(item)} className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-60 cursor-pointer duration-150">
 							<HolyText text={installing ? "Installing…" : hasUpdate ? "Update Extension" : installed ? "Installed" : "Install Extension"} />
 						</button>
 					</div>
@@ -574,19 +458,7 @@ export const StoreExtensionDetailModal = ({
 	);
 };
 
-export const SubmitExtensionModal = ({
-	localExtensions,
-	appDark,
-	onClose,
-	onSubmitted,
-	onOpenCreator,
-}: {
-	localExtensions: UserExtensionRecord[];
-	appDark: boolean;
-	onClose: () => void;
-	onSubmitted: (item: StoreItem) => void;
-	onOpenCreator: () => void;
-}) => {
+export const SubmitExtensionModal = ({ localExtensions, appDark, onClose, onSubmitted, onOpenCreator }: { localExtensions: UserExtensionRecord[]; appDark: boolean; onClose: () => void; onSubmitted: (item: StoreItem) => void; onOpenCreator: () => void }) => {
 	const publishable = localExtensions.filter(e => !e.storeId);
 	const [selectedId, setSelectedId] = useState<string>(publishable[0]?.id ?? "");
 	const [tagsInput, setTagsInput] = useState("");
@@ -649,10 +521,7 @@ export const SubmitExtensionModal = ({
 			}}
 			className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
 		>
-			<form
-				onSubmit={handleSubmit}
-				className="flex flex-col w-full max-w-lg max-h-[85vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden"
-			>
+			<form onSubmit={handleSubmit} className="flex flex-col w-full max-w-lg max-h-[85vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden">
 				<div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-(--text-quaternary)/25 shrink-0">
 					<div className="flex items-center gap-2.5">
 						<div className="flex items-center justify-center size-9 rounded-lg bg-(--accent)/20 text-(--accent)">
@@ -663,13 +532,7 @@ export const SubmitExtensionModal = ({
 							<HolyText as="p" text="Reviewed by moderators before going live in the store." className="text-xs text-(--text-secondary)" />
 						</div>
 					</div>
-					<button
-						ref={closeRef}
-						{...closeAttrs}
-						type="button"
-						onClick={onClose}
-						className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer"
-					>
+					<button ref={closeRef} {...closeAttrs} type="button" onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer">
 						<XMarkIcon className="size-5" />
 					</button>
 				</div>
@@ -702,13 +565,7 @@ export const SubmitExtensionModal = ({
 												key={ext.id}
 												type="button"
 												onClick={() => setSelectedId(ext.id)}
-												className={`flex items-center justify-between gap-3 p-2.5 rounded-lg text-left cursor-pointer duration-150 ${
-													active
-														? "ring-2 ring-(--accent) bg-(--accent)/15"
-														: appDark
-															? "bg-[#ffffff0b] hover:bg-[#ffffff14]"
-															: "bg-[#0000000b] hover:bg-[#00000014]"
-												}`}
+												className={`flex items-center justify-between gap-3 p-2.5 rounded-lg text-left cursor-pointer duration-150 ${active ? "ring-2 ring-(--accent) bg-(--accent)/15" : appDark ? "bg-[#ffffff0b] hover:bg-[#ffffff14]" : "bg-[#0000000b] hover:bg-[#00000014]"}`}
 											>
 												<div className="flex items-center gap-2.5 min-w-0">
 													<span className="flex size-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: ext.accentColor }}>
@@ -747,11 +604,7 @@ export const SubmitExtensionModal = ({
 						<button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg text-xs font-semibold text-(--text-secondary) cursor-pointer">
 							<HolyText text="Cancel" />
 						</button>
-						<button
-							type="submit"
-							disabled={submitting || !selected}
-							className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
-						>
+						<button type="submit" disabled={submitting || !selected} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-50 cursor-pointer">
 							<CloudArrowUpIcon className="size-4" />
 							<HolyText text={submitting ? "Submitting…" : "Submit for Review"} />
 						</button>

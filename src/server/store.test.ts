@@ -3,17 +3,7 @@ import test from "node:test";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import type { Env } from "./accounts.ts";
-import {
-	normalizeExtensionPatterns,
-	normalizeStoreTags,
-	publishExtensionSchema,
-	publishThemeSchema,
-	registerStoreRoutes,
-	slugifyStoreName,
-	validateExtensionCss,
-	validateExtensionJs,
-	validateThemeExtraCss,
-} from "./store.ts";
+import { normalizeExtensionPatterns, normalizeStoreTags, publishExtensionSchema, publishThemeSchema, registerStoreRoutes, slugifyStoreName, validateExtensionCss, validateExtensionJs, validateThemeExtraCss } from "./store.ts";
 
 test("validateThemeExtraCss accepts clean CSS and rejects external beacons or tag breakouts", () => {
 	assert.deepEqual(validateThemeExtraCss(""), { ok: true, css: "" });

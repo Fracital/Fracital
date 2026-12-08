@@ -103,10 +103,7 @@ export const bootUv = () => {
 		if (!wispURL) throw new Error("No relay URL");
 
 		const connection = new BareMuxConnection(MUX_WORKER);
-		await Promise.all([
-			navigator.serviceWorker.register(UV_SW_URL, { scope: UV_DIRECTORY }).then(waitForActiveWorker),
-			connection.setRemoteTransport(new BareAdapter(new ResilientTransport({ wisp: wispURL, gate: uvGate })), "relay"),
-		]);
+		await Promise.all([navigator.serviceWorker.register(UV_SW_URL, { scope: UV_DIRECTORY }).then(waitForActiveWorker), connection.setRemoteTransport(new BareAdapter(new ResilientTransport({ wisp: wispURL, gate: uvGate })), "relay")]);
 	})().catch(error => {
 		boot = null;
 		throw error;

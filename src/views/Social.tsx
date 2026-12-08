@@ -118,7 +118,17 @@ const EmojiBoard = ({ anchor, dark, onPick, onClose }: { anchor: EmojiAnchor; da
 	};
 
 	if (expanded) {
-		return <EmojiPicker anchor={anchor} toggle={toggleRef} onPick={emoji => { rememberEmoji(emoji); onPick(emoji); }} onClose={onClose} />;
+		return (
+			<EmojiPicker
+				anchor={anchor}
+				toggle={toggleRef}
+				onPick={emoji => {
+					rememberEmoji(emoji);
+					onPick(emoji);
+				}}
+				onClose={onClose}
+			/>
+		);
 	}
 
 	const width = 276;
@@ -127,20 +137,10 @@ const EmojiBoard = ({ anchor, dark, onPick, onClose }: { anchor: EmojiAnchor; da
 	const placement = anchor.top > approxHeight + 12 ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 };
 
 	return createPortal(
-		<div
-			ref={panelRef}
-			role="dialog"
-			className={`fixed z-50 flex flex-col gap-2 p-2.5 rounded-xl border shadow-xl text-(--text-primary) bg-(--secondary) ${dark ? "border-[#ffffff24]" : "border-[#00000020]"}`}
-			style={{ left, width, ...placement }}
-		>
+		<div ref={panelRef} role="dialog" className={`fixed z-50 flex flex-col gap-2 p-2.5 rounded-xl border shadow-xl text-(--text-primary) bg-(--secondary) ${dark ? "border-[#ffffff24]" : "border-[#00000020]"}`} style={{ left, width, ...placement }}>
 			<div className="grid grid-cols-8 gap-0.5">
 				{QUICK_EMOJIS.map(emoji => (
-					<button
-						key={emoji}
-						type="button"
-						onClick={() => pick(emoji)}
-						className={`flex aspect-square items-center justify-center rounded-lg text-lg leading-none cursor-pointer duration-100 ${dark ? "hover:bg-[#ffffff18]" : "hover:bg-[#00000012]"}`}
-					>
+					<button key={emoji} type="button" onClick={() => pick(emoji)} className={`flex aspect-square items-center justify-center rounded-lg text-lg leading-none cursor-pointer duration-100 ${dark ? "hover:bg-[#ffffff18]" : "hover:bg-[#00000012]"}`}>
 						{emoji}
 					</button>
 				))}
@@ -161,17 +161,7 @@ const EmojiBoard = ({ anchor, dark, onPick, onClose }: { anchor: EmojiAnchor; da
 	);
 };
 
-const ReactionBar = ({
-	reactions,
-	dark,
-	align = "left",
-	onToggle,
-}: {
-	reactions?: SocialReaction[];
-	dark: boolean;
-	align?: "left" | "right";
-	onToggle: (emoji: string) => void;
-}) => {
+const ReactionBar = ({ reactions, dark, align = "left", onToggle }: { reactions?: SocialReaction[]; dark: boolean; align?: "left" | "right"; onToggle: (emoji: string) => void }) => {
 	if (!reactions?.length) return null;
 	return (
 		<div className={`flex flex-wrap items-center gap-1 mt-1.5 ${align === "right" ? "justify-end" : ""}`}>
@@ -181,11 +171,7 @@ const ReactionBar = ({
 					type="button"
 					onClick={() => onToggle(r.emoji)}
 					className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border text-xs cursor-pointer duration-100 ${
-						r.reacted
-							? "bg-(--accent)/18 border-(--accent)/55 text-(--accent) font-bold"
-							: dark
-								? "bg-[#ffffff0b] border-[#ffffff18] text-(--text-secondary) hover:border-[#ffffff34]"
-								: "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:border-[#00000034]"
+						r.reacted ? "bg-(--accent)/18 border-(--accent)/55 text-(--accent) font-bold" : dark ? "bg-[#ffffff0b] border-[#ffffff18] text-(--text-secondary) hover:border-[#ffffff34]" : "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:border-[#00000034]"
 					}`}
 				>
 					<span className="leading-none">{r.emoji}</span>
@@ -224,11 +210,9 @@ const openPremiumPage = () =>
 		current: true,
 	});
 
-const openTrackInMusic = (song: SocialSong) =>
-	openLibraryPage(new URLSearchParams({ track: song.title, by: song.artist }).toString(), song.title);
+const openTrackInMusic = (song: SocialSong) => openLibraryPage(new URLSearchParams({ track: song.title, by: song.artist }).toString(), song.title);
 
-const openArtistInMusic = (artist: string) =>
-	openLibraryPage(new URLSearchParams({ artistName: artist.split(", ")[0] }).toString(), artist);
+const openArtistInMusic = (artist: string) => openLibraryPage(new URLSearchParams({ artistName: artist.split(", ")[0] }).toString(), artist);
 
 // Morphing equalizer / chart bar icon for Listening Now indicators.
 const ListeningBars = ({ active = true, bars = 4, className = "" }: { active?: boolean; bars?: 3 | 4; className?: string }) => (
@@ -288,13 +272,7 @@ const TrackEmbed = ({ song, dark }: { song: SocialSong; dark: boolean }) => {
 					{song.artist}
 				</button>
 			</div>
-			<button
-				type="button"
-				ref={playTitle.ref}
-				{...playTitle.placeholder}
-				onClick={() => openTrackInMusic(song)}
-				className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-			>
+			<button type="button" ref={playTitle.ref} {...playTitle.placeholder} onClick={() => openTrackInMusic(song)} className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 				<PlayIcon className="size-3.5" />
 			</button>
 		</div>
@@ -335,11 +313,7 @@ const SignedOut = () => {
 			</div>
 			<HolyText as="h1" className="text-2xl font-extrabold" text="Fracital Social" />
 			<HolyText as="p" className="text-sm text-(--text-secondary) max-w-sm" text="Share updates and music drops, chat in the Live Lounge, follow friends, and see what everyone is listening to." />
-			<button
-				type="button"
-				className="px-4 py-2 rounded-lg bg-(--accent) text-white text-sm font-bold cursor-pointer hover:brightness-110 duration-150"
-				onClick={() => newTab({ id: createId(), url: "about:account", displayUrl: "about:account", title: "Fracital Account", icon: null, current: true })}
-			>
+			<button type="button" className="px-4 py-2 rounded-lg bg-(--accent) text-white text-sm font-bold cursor-pointer hover:brightness-110 duration-150" onClick={() => newTab({ id: createId(), url: "about:account", displayUrl: "about:account", title: "Fracital Account", icon: null, current: true })}>
 				<HolyText text="Sign in to join" />
 			</button>
 		</div>
@@ -410,13 +384,7 @@ const SocialHub = ({ me }: { me: Me }) => {
 	const panelCls = `rounded-xl border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"}`;
 	const navBtnCls = (active: boolean) =>
 		`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer duration-150 text-left ${
-			active
-				? dark
-					? "bg-[#ffffff14] border-[#ffffff2a] text-white"
-					: "bg-white border-[#00000022] text-black shadow-xs"
-				: dark
-					? "border-transparent text-(--text-secondary) hover:bg-[#ffffff0d] hover:text-white"
-					: "border-transparent text-(--text-secondary) hover:bg-[#0000000a] hover:text-black"
+			active ? (dark ? "bg-[#ffffff14] border-[#ffffff2a] text-white" : "bg-white border-[#00000022] text-black shadow-xs") : dark ? "border-transparent text-(--text-secondary) hover:bg-[#ffffff0d] hover:text-white" : "border-transparent text-(--text-secondary) hover:bg-[#0000000a] hover:text-black"
 		}`;
 
 	return (
@@ -447,9 +415,7 @@ const SocialHub = ({ me }: { me: Me }) => {
 							{dmUnread > 0 ? (
 								<span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold bg-(--accent) text-white tabular-nums">{dmUnread}</span>
 							) : (
-								<span className={`hidden @tab-lg/tab:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${me.premium ? "bg-amber-500/18 text-amber-300" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"}`}>
-									{me.premium ? "30d" : "7d"}
-								</span>
+								<span className={`hidden @tab-lg/tab:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold ${me.premium ? "bg-amber-500/18 text-amber-300" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"}`}>{me.premium ? "30d" : "7d"}</span>
 							)}
 						</button>
 						<button type="button" className={navBtnCls(section === "people")} onClick={() => setSection("people")}>
@@ -484,19 +450,7 @@ const SocialHub = ({ me }: { me: Me }) => {
 							)}
 							<div className="flex flex-col min-w-0 flex-1">
 								<span className="text-xs font-bold truncate">{currentTrack?.title || <HolyText text="Nothing playing" />}</span>
-								<span className="text-[11px] text-(--text-tertiary) truncate">
-									{currentTrack && isPlaying ? (
-										share ? (
-											<HolyText text="Sharing live on Social" />
-										) : (
-											<HolyText text="Sharing paused" />
-										)
-									) : currentTrack ? (
-										artistsOfTrack(currentTrack)
-									) : (
-										<HolyText text="Share what I'm listening to" />
-									)}
-								</span>
+								<span className="text-[11px] text-(--text-tertiary) truncate">{currentTrack && isPlaying ? share ? <HolyText text="Sharing live on Social" /> : <HolyText text="Sharing paused" /> : currentTrack ? artistsOfTrack(currentTrack) : <HolyText text="Share what I'm listening to" />}</span>
 							</div>
 						</div>
 					</div>
@@ -528,11 +482,7 @@ const SocialHub = ({ me }: { me: Me }) => {
 						) : (
 							listening.map(l => (
 								<div key={l.user.id} className={`flex items-center gap-2.5 p-2 rounded-xl border duration-150 ${dark ? "bg-[#00000024] border-[#ffffff12] hover:border-[#ffffff28]" : "bg-[#00000004] border-[#00000012] hover:border-[#00000028]"}`}>
-									{l.song.artwork ? (
-										<img src={l.song.artwork} alt="" className="size-10 shrink-0 rounded-lg object-cover bg-(--tertiary)" onError={e => (e.currentTarget.style.visibility = "hidden")} />
-									) : (
-										<Avatar user={l.user} size="size-10" online />
-									)}
+									{l.song.artwork ? <img src={l.song.artwork} alt="" className="size-10 shrink-0 rounded-lg object-cover bg-(--tertiary)" onError={e => (e.currentTarget.style.visibility = "hidden")} /> : <Avatar user={l.user} size="size-10" online />}
 									<div className="flex flex-col min-w-0 flex-1">
 										<button type="button" className="flex items-center gap-1 text-left cursor-pointer group" onClick={e => openProfileCard(l.user, e.currentTarget)}>
 											<span className="text-xs font-bold truncate group-hover:underline">{l.user.name}</span>
@@ -545,11 +495,7 @@ const SocialHub = ({ me }: { me: Me }) => {
 											{l.song.artist}
 										</button>
 									</div>
-									<button
-										type="button"
-										onClick={() => openTrackInMusic(l.song)}
-										className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-									>
+									<button type="button" onClick={() => openTrackInMusic(l.song)} className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 										<PlayIcon className="size-3" />
 									</button>
 								</div>
@@ -714,11 +660,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 		<div className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-1">
 			{/* Top Feed Switcher */}
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<SlidingPillGroup
-					value={filter}
-					className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`}
-					thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}
-				>
+				<SlidingPillGroup value={filter} className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`} thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}>
 					{(
 						[
 							["all", "For You"],
@@ -730,9 +672,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 							type="button"
 							data-pill-value={k}
 							onClick={() => setFilter(k)}
-							className={`relative z-10 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-								filter === k ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"
-							}`}
+							className={`relative z-10 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${filter === k ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 						>
 							<HolyText text={label} />
 						</button>
@@ -796,11 +736,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 									type="button"
 									onClick={() => setTag(t)}
 									className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer duration-150 ${
-										active
-											? "bg-(--accent)/15 border-(--accent) text-(--accent)"
-											: dark
-												? "bg-[#ffffff08] border-[#ffffff16] text-(--text-secondary) hover:text-white"
-												: "bg-[#00000005] border-[#00000016] text-(--text-secondary) hover:text-black"
+										active ? "bg-(--accent)/15 border-(--accent) text-(--accent)" : dark ? "bg-[#ffffff08] border-[#ffffff16] text-(--text-secondary) hover:text-white" : "bg-[#00000005] border-[#00000016] text-(--text-secondary) hover:text-black"
 									}`}
 								>
 									<HolyText text={SOCIAL_POST_TAG_LABELS[t]} />
@@ -812,11 +748,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 								type="button"
 								onClick={() => setAttachSong(a => !a)}
 								className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer duration-150 ${
-									attachSong
-										? "bg-(--accent) border-(--accent) text-white"
-										: dark
-											? "bg-[#ffffff0c] border-[#ffffff1c] text-(--text-secondary) hover:text-white"
-											: "bg-[#00000006] border-[#0000001a] text-(--text-secondary) hover:text-black"
+									attachSong ? "bg-(--accent) border-(--accent) text-white" : dark ? "bg-[#ffffff0c] border-[#ffffff1c] text-(--text-secondary) hover:text-white" : "bg-[#00000006] border-[#0000001a] text-(--text-secondary) hover:text-black"
 								}`}
 							>
 								<MusicalNoteIcon className="size-3" />
@@ -888,11 +820,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 											type="button"
 											onClick={() => void toggleLike(post)}
 											className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-												post.liked
-													? "bg-(--accent)/15 border-(--accent) text-(--accent)"
-													: dark
-														? "bg-[#ffffff08] border-[#ffffff16] text-(--text-secondary) hover:text-white"
-														: "bg-[#00000005] border-[#00000016] text-(--text-secondary) hover:text-black"
+												post.liked ? "bg-(--accent)/15 border-(--accent) text-(--accent)" : dark ? "bg-[#ffffff08] border-[#ffffff16] text-(--text-secondary) hover:text-white" : "bg-[#00000005] border-[#00000016] text-(--text-secondary) hover:text-black"
 											}`}
 										>
 											<HeartIcon className="size-3.5" />
@@ -921,11 +849,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 												type="button"
 												onClick={() => void toggleFollow(post.user.id, post.followed)}
 												className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-													post.followed
-														? dark
-															? "bg-[#ffffff12] border-[#ffffff24] text-(--text-secondary) hover:text-white"
-															: "bg-[#0000000c] border-[#00000020] text-(--text-secondary) hover:text-black"
-														: "bg-(--accent)/15 border-(--accent)/40 text-(--accent) hover:bg-(--accent)/25"
+													post.followed ? (dark ? "bg-[#ffffff12] border-[#ffffff24] text-(--text-secondary) hover:text-white" : "bg-[#0000000c] border-[#00000020] text-(--text-secondary) hover:text-black") : "bg-(--accent)/15 border-(--accent)/40 text-(--accent) hover:bg-(--accent)/25"
 												}`}
 											>
 												{post.followed ? <UserMinusIcon className="size-3" /> : <UserPlusIcon className="size-3" />}
@@ -956,11 +880,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 										)}
 
 										{post.canDelete && (
-											<button
-												type="button"
-												onClick={() => void deletePost(post.id)}
-												className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/12 cursor-pointer duration-150"
-											>
+											<button type="button" onClick={() => void deletePost(post.id)} className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/12 cursor-pointer duration-150">
 												<TrashIcon className="size-3.5" />
 												<HolyText text="Delete" />
 											</button>
@@ -1008,11 +928,7 @@ const FeedView = ({ dark, me, liveSong, onStartDm }: { dark: boolean; me: Me; li
 													onChange={e => setReplyDrafts(prev => ({ ...prev, [post.id]: e.target.value }))}
 													className={`flex-1 min-w-0 rounded-lg border px-2.5 py-1.5 text-xs outline-none ${dark ? "bg-[#ffffff0a] border-[#ffffff1a] focus:border-[#ffffff34]" : "bg-[#00000005] border-[#0000001a] focus:border-[#00000034]"}`}
 												/>
-												<button
-													type="submit"
-													disabled={replyBusy === post.id || !(replyDrafts[post.id] ?? "").trim()}
-													className="px-2.5 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150"
-												>
+												<button type="submit" disabled={replyBusy === post.id || !(replyDrafts[post.id] ?? "").trim()} className="px-2.5 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150">
 													<HolyText text="Reply" />
 												</button>
 											</form>
@@ -1222,11 +1138,7 @@ const LoungeView = ({ dark, me, liveSong, activeCount }: { dark: boolean; me: Me
 											</button>
 										)}
 										{(isMine || me.isAdmin) && (
-											<button
-												type="button"
-												className="px-1.5 py-0.5 rounded-md text-xs text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/12 cursor-pointer duration-100"
-												onClick={() => void remove(m.id)}
-											>
+											<button type="button" className="px-1.5 py-0.5 rounded-md text-xs text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/12 cursor-pointer duration-100" onClick={() => void remove(m.id)}>
 												<HolyText text="Delete" />
 											</button>
 										)}
@@ -1258,11 +1170,7 @@ const LoungeView = ({ dark, me, liveSong, activeCount }: { dark: boolean; me: Me
 											className={`w-full rounded-lg border px-2.5 py-1.5 text-sm outline-none ${dark ? "bg-[#00000038] border-(--accent)/60" : "bg-white border-(--accent)/60"}`}
 										/>
 										<div className="flex items-center gap-1.5">
-											<button
-												type="submit"
-												disabled={!editDraft.trim() || savingEdit}
-												className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150"
-											>
+											<button type="submit" disabled={!editDraft.trim() || savingEdit} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150">
 												<CheckIcon className="size-3" />
 												<HolyText text={savingEdit ? "Saving…" : "Save"} />
 											</button>
@@ -1330,11 +1238,7 @@ const LoungeView = ({ dark, me, liveSong, activeCount }: { dark: boolean; me: Me
 					>
 						<FaceSmileIcon className="size-4" />
 					</button>
-					<button
-						type="submit"
-						disabled={(!text.trim() && !(attachSong && liveSong)) || sending}
-						className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold disabled:opacity-40 cursor-pointer hover:brightness-110 duration-150 shrink-0"
-					>
+					<button type="submit" disabled={(!text.trim() && !(attachSong && liveSong)) || sending} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold disabled:opacity-40 cursor-pointer hover:brightness-110 duration-150 shrink-0">
 						<PaperAirplaneIcon className="size-3.5" />
 						<HolyText text="Send" />
 					</button>
@@ -1361,21 +1265,7 @@ const LoungeView = ({ dark, me, liveSong, activeCount }: { dark: boolean; me: Me
 
 // --- Direct Messages View (7d free, up to 30d Premium) ---
 
-const DmsView = ({
-	dark,
-	me,
-	liveSong,
-	initialPeer,
-	onSelectPeer,
-	onUnreadChange,
-}: {
-	dark: boolean;
-	me: Me;
-	liveSong: SocialSong | null;
-	initialPeer: SocialUser | null;
-	onSelectPeer: (u: SocialUser | null) => void;
-	onUnreadChange: (n: number) => void;
-}) => {
+const DmsView = ({ dark, me, liveSong, initialPeer, onSelectPeer, onUnreadChange }: { dark: boolean; me: Me; liveSong: SocialSong | null; initialPeer: SocialUser | null; onSelectPeer: (u: SocialUser | null) => void; onUnreadChange: (n: number) => void }) => {
 	const [threads, setThreads] = useState<SocialDmThread[] | null>(null);
 	const [peer, setPeer] = useState<SocialUser | null>(initialPeer);
 	const [messages, setMessages] = useState<SocialDmMessage[]>([]);
@@ -1574,9 +1464,7 @@ const DmsView = ({
 				<div className={`flex flex-col min-h-0 border-b @tab-md/tab:border-b-0 @tab-md/tab:border-r max-h-48 @tab-md/tab:max-h-none ${dark ? "border-[#ffffff14]" : "border-[#00000012]"}`}>
 					<div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b ${dark ? "border-[#ffffff14]" : "border-[#00000012]"}`}>
 						<HolyText as="h2" className="text-sm font-extrabold" text="Direct Messages" />
-						<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${premium ? "bg-amber-500/18 text-amber-300" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"}`}>
-							{myRetention}d
-						</span>
+						<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${premium ? "bg-amber-500/18 text-amber-300" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"}`}>{myRetention}d</span>
 					</div>
 					<div className="flex flex-col overflow-y-auto flex-1 min-h-0">
 						{threads === null ? (
@@ -1590,11 +1478,7 @@ const DmsView = ({
 						) : (
 							<>
 								{peer && !threads.some(t => t.peer.id === peer.id) && (
-									<button
-										type="button"
-										onClick={() => onSelectPeer(peer)}
-										className={`w-full flex items-center gap-2.5 px-3 py-2.5 border-b text-left cursor-pointer ${dark ? "bg-[#ffffff12] border-[#ffffff12]" : "bg-[#0000000a] border-[#00000010]"}`}
-									>
+									<button type="button" onClick={() => onSelectPeer(peer)} className={`w-full flex items-center gap-2.5 px-3 py-2.5 border-b text-left cursor-pointer ${dark ? "bg-[#ffffff12] border-[#ffffff12]" : "bg-[#0000000a] border-[#00000010]"}`}>
 										<Avatar user={peer} size="size-8" />
 										<div className="flex-1 min-w-0">
 											<div className="text-xs font-bold truncate">{peer.name}</div>
@@ -1613,13 +1497,7 @@ const DmsView = ({
 												onSelectPeer(t.peer);
 											}}
 											className={`w-full flex items-center gap-2.5 px-3 py-2.5 border-b text-left cursor-pointer duration-100 ${
-												active
-													? dark
-														? "bg-[#ffffff14] border-[#ffffff12] shadow-[inset_3px_0_0_var(--accent)]"
-														: "bg-[#0000000a] border-[#00000010] shadow-[inset_3px_0_0_var(--accent)]"
-													: dark
-														? "border-[#ffffff10] hover:bg-[#ffffff08]"
-														: "border-[#0000000d] hover:bg-[#00000005]"
+												active ? (dark ? "bg-[#ffffff14] border-[#ffffff12] shadow-[inset_3px_0_0_var(--accent)]" : "bg-[#0000000a] border-[#00000010] shadow-[inset_3px_0_0_var(--accent)]") : dark ? "border-[#ffffff10] hover:bg-[#ffffff08]" : "border-[#0000000d] hover:bg-[#00000005]"
 											}`}
 										>
 											<Avatar user={t.peer} size="size-8" />
@@ -1677,11 +1555,19 @@ const DmsView = ({
 									<ClockIcon className={`size-3.5 shrink-0 ${premium ? "text-amber-400" : "text-(--text-tertiary)"}`} />
 									{premium ? (
 										<HolyRich>
-											Premium DM retention: messages kept <strong className="text-amber-300"><HolyDynamic>{threadRetention}</HolyDynamic> days</strong> before auto-clearing.
+											Premium DM retention: messages kept{" "}
+											<strong className="text-amber-300">
+												<HolyDynamic>{threadRetention}</HolyDynamic> days
+											</strong>{" "}
+											before auto-clearing.
 										</HolyRich>
 									) : (
 										<HolyRich>
-											Kept for <strong><HolyDynamic>{threadRetention}</HolyDynamic> days</strong> to save storage. Premium keeps DMs up to 30 days.
+											Kept for{" "}
+											<strong>
+												<HolyDynamic>{threadRetention}</HolyDynamic> days
+											</strong>{" "}
+											to save storage. Premium keeps DMs up to 30 days.
 										</HolyRich>
 									)}
 								</span>
@@ -1693,11 +1579,7 @@ const DmsView = ({
 												type="button"
 												onClick={() => void changeRetention(d)}
 												className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer duration-150 ${
-													myRetention === d
-														? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-														: dark
-															? "bg-[#ffffff0a] border-[#ffffff18] text-(--text-tertiary) hover:text-white"
-															: "bg-[#00000006] border-[#00000018] text-(--text-tertiary) hover:text-black"
+													myRetention === d ? "bg-amber-500/20 border-amber-400/50 text-amber-300" : dark ? "bg-[#ffffff0a] border-[#ffffff18] text-(--text-tertiary) hover:text-white" : "bg-[#00000006] border-[#00000018] text-(--text-tertiary) hover:text-black"
 												}`}
 											>
 												{d}d
@@ -1705,11 +1587,7 @@ const DmsView = ({
 										))}
 									</div>
 								) : (
-									<button
-										type="button"
-										onClick={openPremiumPage}
-										className="px-2.5 py-1 rounded-md border border-amber-500/35 bg-amber-500/15 text-amber-300 text-[11px] font-bold cursor-pointer hover:bg-amber-500/25 duration-150"
-									>
+									<button type="button" onClick={openPremiumPage} className="px-2.5 py-1 rounded-md border border-amber-500/35 bg-amber-500/15 text-amber-300 text-[11px] font-bold cursor-pointer hover:bg-amber-500/25 duration-150">
 										<HolyText text="Upgrade for 30d" />
 									</button>
 								)}
@@ -1735,11 +1613,7 @@ const DmsView = ({
 												<div className={`flex items-end gap-2 max-w-full ${m.mine ? "flex-row-reverse" : ""}`}>
 													<div
 														className={`${isEditing ? "w-full max-w-md" : "max-w-[76%]"} px-3 py-2 rounded-xl border text-sm leading-relaxed ${
-															m.mine
-																? "bg-(--accent)/16 border-(--accent)/35 text-(--text-primary)"
-																: dark
-																	? "bg-[#00000028] border-[#ffffff16] text-(--text-primary)"
-																	: "bg-white border-[#00000016] text-(--text-primary)"
+															m.mine ? "bg-(--accent)/16 border-(--accent)/35 text-(--text-primary)" : dark ? "bg-[#00000028] border-[#ffffff16] text-(--text-primary)" : "bg-white border-[#00000016] text-(--text-primary)"
 														}`}
 													>
 														{isEditing ? (
@@ -1777,11 +1651,7 @@ const DmsView = ({
 																	>
 																		<HolyText text="Cancel" />
 																	</button>
-																	<button
-																		type="submit"
-																		disabled={!editDraft.trim() || savingEdit}
-																		className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150"
-																	>
+																	<button type="submit" disabled={!editDraft.trim() || savingEdit} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-(--accent) text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-45 duration-150">
 																		<CheckIcon className="size-3" />
 																		<HolyText text={savingEdit ? "Saving…" : "Save"} />
 																	</button>
@@ -1809,24 +1679,12 @@ const DmsView = ({
 
 												<div className="flex items-center gap-2 mt-1 text-[10px] text-(--text-tertiary) opacity-0 group-hover:opacity-100 focus-within:opacity-100 duration-150">
 													<span>{expiresIn(m.expiresAt)}</span>
-													<button
-														type="button"
-														ref={reactBtnAttr.ref}
-														{...reactBtnAttr.placeholder}
-														onClick={e => openBoard(m.id, e.currentTarget)}
-														className="inline-flex items-center gap-0.5 hover:text-(--text-primary) cursor-pointer duration-150"
-													>
+													<button type="button" ref={reactBtnAttr.ref} {...reactBtnAttr.placeholder} onClick={e => openBoard(m.id, e.currentTarget)} className="inline-flex items-center gap-0.5 hover:text-(--text-primary) cursor-pointer duration-150">
 														<FaceSmileIcon className="size-3" />
 														<HolyText text="React" />
 													</button>
 													{m.mine && !isEditing && (
-														<button
-															type="button"
-															ref={editBtnAttr.ref}
-															{...editBtnAttr.placeholder}
-															onClick={() => startEditDm(m)}
-															className="inline-flex items-center gap-0.5 hover:text-(--text-primary) cursor-pointer duration-150"
-														>
+														<button type="button" ref={editBtnAttr.ref} {...editBtnAttr.placeholder} onClick={() => startEditDm(m)} className="inline-flex items-center gap-0.5 hover:text-(--text-primary) cursor-pointer duration-150">
 															<PencilIcon className="size-3" />
 															<HolyText text="Edit" />
 														</button>
@@ -1883,11 +1741,7 @@ const DmsView = ({
 									>
 										<FaceSmileIcon className="size-4" />
 									</button>
-									<button
-										type="submit"
-										disabled={(!text.trim() && !(attachSong && liveSong)) || sending}
-										className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold disabled:opacity-40 cursor-pointer hover:brightness-110 duration-150 shrink-0"
-									>
+									<button type="submit" disabled={(!text.trim() && !(attachSong && liveSong)) || sending} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-(--accent) text-white text-xs font-bold disabled:opacity-40 cursor-pointer hover:brightness-110 duration-150 shrink-0">
 										<PaperAirplaneIcon className="size-3.5" />
 										<HolyText text="Send" />
 									</button>
@@ -1942,15 +1796,11 @@ const PeopleView = ({ dark, me, onStartDm }: { dark: boolean; me: Me; onStartDm:
 
 	const toggleFollow = async (person: SocialPerson) => {
 		const next = !person.followed;
-		setPeople(prev =>
-			prev ? prev.map(p => (p.user.id === person.user.id ? { ...p, followed: next, followers: Math.max(0, p.followers + (next ? 1 : -1)) } : p)) : prev,
-		);
+		setPeople(prev => (prev ? prev.map(p => (p.user.id === person.user.id ? { ...p, followed: next, followers: Math.max(0, p.followers + (next ? 1 : -1)) } : p)) : prev));
 		try {
 			await commentsApi.follow(person.user.id, next);
 		} catch {
-			setPeople(prev =>
-				prev ? prev.map(p => (p.user.id === person.user.id ? { ...p, followed: person.followed, followers: person.followers } : p)) : prev,
-			);
+			setPeople(prev => (prev ? prev.map(p => (p.user.id === person.user.id ? { ...p, followed: person.followed, followers: person.followers } : p)) : prev));
 		}
 	};
 
@@ -1996,11 +1846,7 @@ const PeopleView = ({ dark, me, onStartDm }: { dark: boolean; me: Me; onStartDm:
 									</div>
 									{person.bio && <p className="text-xs text-(--text-secondary) line-clamp-2">{person.bio}</p>}
 									{person.listening && (
-										<button
-											type="button"
-											onClick={() => openTrackInMusic(person.listening!)}
-											className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:underline w-fit cursor-pointer"
-										>
+										<button type="button" onClick={() => openTrackInMusic(person.listening!)} className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:underline w-fit cursor-pointer">
 											<MusicalNoteIcon className="size-3.5 shrink-0" />
 											<span className="truncate">
 												{person.listening.title} · {person.listening.artist}
@@ -2031,11 +1877,7 @@ const PeopleView = ({ dark, me, onStartDm }: { dark: boolean; me: Me; onStartDm:
 												type="button"
 												onClick={() => void toggleFollow(person)}
 												className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-													person.followed
-														? dark
-															? "bg-[#ffffff10] border-[#ffffff1e] text-(--text-secondary) hover:text-white"
-															: "bg-[#00000008] border-[#0000001c] text-(--text-secondary) hover:text-black"
-														: "bg-(--accent) border-(--accent) text-white hover:brightness-110"
+													person.followed ? (dark ? "bg-[#ffffff10] border-[#ffffff1e] text-(--text-secondary) hover:text-white" : "bg-[#00000008] border-[#0000001c] text-(--text-secondary) hover:text-black") : "bg-(--accent) border-(--accent) text-white hover:brightness-110"
 												}`}
 											>
 												{person.followed ? <UserMinusIcon className="size-3.5" /> : <UserPlusIcon className="size-3.5" />}

@@ -40,21 +40,7 @@ const SplitPillTabChoice = memo(function SplitPillTabChoice({ tab, onPick }: { t
 });
 
 /** Small floating top-center pill that stays unobtrusive until hovered, giving quick switch/swap/un-tile/close controls per tile. */
-export const SplitTilePill = memo(function SplitTilePill({
-	tab,
-	splitId,
-	index,
-	count,
-	active,
-	onFocus,
-}: {
-	tab: TabProps;
-	splitId: string;
-	index: number;
-	count: number;
-	active: boolean;
-	onFocus: () => void;
-}) {
+export const SplitTilePill = memo(function SplitTilePill({ tab, splitId, index, count, active, onFocus }: { tab: TabProps; splitId: string; index: number; count: number; active: boolean; onFocus: () => void }) {
 	const [open, setOpen] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -132,9 +118,7 @@ export const SplitTilePill = memo(function SplitTilePill({
 
 	const candidateTabs = switcherOpen ? tabs.filter(t => !(splitTabIds ?? []).includes(t.id)) : [];
 	const trimmedQuery = query.trim().toLowerCase();
-	const filteredCandidates = trimmedQuery
-		? candidateTabs.filter(t => (t.title || "").toLowerCase().includes(trimmedQuery) || (t.displayUrl || t.url || "").toLowerCase().includes(trimmedQuery))
-		: candidateTabs;
+	const filteredCandidates = trimmedQuery ? candidateTabs.filter(t => (t.title || "").toLowerCase().includes(trimmedQuery) || (t.displayUrl || t.url || "").toLowerCase().includes(trimmedQuery)) : candidateTabs;
 
 	const visible = open || dragging || switcherOpen;
 
@@ -159,9 +143,7 @@ export const SplitTilePill = memo(function SplitTilePill({
 						setOpen(v => !v);
 					}}
 					aria-label={title}
-					className={`flex items-center justify-center w-14 h-2.5 rounded-b-lg cursor-grab active:cursor-grabbing transition-all duration-150 ${
-						visible ? "opacity-0 h-1" : "opacity-65 hover:opacity-100"
-					}`}
+					className={`flex items-center justify-center w-14 h-2.5 rounded-b-lg cursor-grab active:cursor-grabbing transition-all duration-150 ${visible ? "opacity-0 h-1" : "opacity-65 hover:opacity-100"}`}
 				>
 					<span className={`block w-8 h-1 rounded-full ${active ? "bg-(--accent)" : "bg-(--text-tertiary)/60"}`} />
 				</button>
@@ -177,14 +159,8 @@ export const SplitTilePill = memo(function SplitTilePill({
 						e.stopPropagation();
 						onFocus();
 					}}
-					className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-(--secondary)/95 backdrop-blur-md shadow-lg text-xs cursor-grab active:cursor-grabbing transition-all duration-150 ${
-						active ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-primary)"
-					} ${
-						visible
-							? dragging
-								? "opacity-60 translate-y-0.5 scale-95 pointer-events-auto"
-								: "opacity-100 translate-y-0.5 pointer-events-auto"
-							: "opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden"
+					className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-(--secondary)/95 backdrop-blur-md shadow-lg text-xs cursor-grab active:cursor-grabbing transition-all duration-150 ${active ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-primary)"} ${
+						visible ? (dragging ? "opacity-60 translate-y-0.5 scale-95 pointer-events-auto" : "opacity-100 translate-y-0.5 pointer-events-auto") : "opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden"
 					}`}
 				>
 					<svg aria-hidden="true" viewBox="0 0 8 12" className="size-2.5 shrink-0 text-(--text-tertiary)/80 fill-current">
@@ -212,9 +188,7 @@ export const SplitTilePill = memo(function SplitTilePill({
 								setSwitcherOpen(v => !v);
 								setQuery("");
 							}}
-							className={`flex items-center justify-center size-5 rounded-full cursor-pointer duration-100 ${
-								switcherOpen ? "bg-(--accent)/20 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/12"
-							}`}
+							className={`flex items-center justify-center size-5 rounded-full cursor-pointer duration-100 ${switcherOpen ? "bg-(--accent)/20 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/12"}`}
 						>
 							<RectangleStackIcon className="size-3" />
 						</button>
@@ -262,10 +236,7 @@ export const SplitTilePill = memo(function SplitTilePill({
 			</div>
 
 			{switcherOpen && (
-				<div
-					onClick={e => e.stopPropagation()}
-					className="pointer-events-auto mt-1.5 w-64 max-w-[calc(100%-1rem)] rounded-2xl bg-(--secondary)/98 backdrop-blur-md shadow-2xl inset-shadow-(--inset-shadow-primary) p-1.5 flex flex-col gap-1 animate-[split-tile-in_160ms_cubic-bezier(0.22,1,0.36,1)_both]"
-				>
+				<div onClick={e => e.stopPropagation()} className="pointer-events-auto mt-1.5 w-64 max-w-[calc(100%-1rem)] rounded-2xl bg-(--secondary)/98 backdrop-blur-md shadow-2xl inset-shadow-(--inset-shadow-primary) p-1.5 flex flex-col gap-1 animate-[split-tile-in_160ms_cubic-bezier(0.22,1,0.36,1)_both]">
 					<div className="flex items-center justify-between px-2 py-1">
 						<span className="text-[11px] font-bold uppercase tracking-wide text-(--text-tertiary)">
 							<HolyText text={`Switch Tile ${index + 1}`} />
@@ -328,19 +299,7 @@ export const SplitTilePill = memo(function SplitTilePill({
 });
 
 /** Draggable resize handles between tiled panes, with a full-viewport drag shield so iframes never steal pointer events. */
-export const SplitDividers = memo(function SplitDividers({
-	split,
-	dividers,
-	islands,
-	containerRef,
-	onDraggingChange,
-}: {
-	split: SplitGroup;
-	dividers: SplitDivider[];
-	islands: boolean;
-	containerRef: React.RefObject<HTMLDivElement | null>;
-	onDraggingChange: (dragging: boolean) => void;
-}) {
+export const SplitDividers = memo(function SplitDividers({ split, dividers, islands, containerRef, onDraggingChange }: { split: SplitGroup; dividers: SplitDivider[]; islands: boolean; containerRef: React.RefObject<HTMLDivElement | null>; onDraggingChange: (dragging: boolean) => void }) {
 	const setSplitRatios = useTabsStore(s => s.setSplitRatios);
 	const [dragAxis, setDragAxis] = useState<"v" | "h" | null>(null);
 
@@ -429,21 +388,7 @@ export const SplitDividers = memo(function SplitDividers({
 	);
 });
 
-const MergedTileSlot = memo(function MergedTileSlot({
-	tab,
-	active,
-	compact,
-	layout,
-	onSelect,
-	onClose,
-}: {
-	tab: TabProps;
-	active: boolean;
-	compact: boolean;
-	layout: "list" | "row";
-	onSelect: () => void;
-	onClose: () => void;
-}) {
+const MergedTileSlot = memo(function MergedTileSlot({ tab, active, compact, layout, onSelect, onClose }: { tab: TabProps; active: boolean; compact: boolean; layout: "list" | "row"; onSelect: () => void; onClose: () => void }) {
 	const { title, icon: iconNode } = useTabFace({ id: tab.id, title: tab.title, url: tab.url, icon: tab.icon }, compact ? "size-4 shrink-0 rounded-full object-cover" : "size-3.5 shrink-0");
 	const { menuItems } = useTabMenu(tab.id, layout);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -485,9 +430,7 @@ const MergedTileSlot = memo(function MergedTileSlot({
 					}}
 					onAuxClick={handleAuxClick}
 					onContextMenu={handleContextMenu}
-					className={`group/tile relative flex items-center justify-center size-7 rounded-full cursor-pointer duration-150 ${
-						active ? "bg-(--accent-opaque) text-white" : "hover:bg-(--text-primary)/12 text-(--text-secondary)"
-					}`}
+					className={`group/tile relative flex items-center justify-center size-7 rounded-full cursor-pointer duration-150 ${active ? "bg-(--accent-opaque) text-white" : "hover:bg-(--text-primary)/12 text-(--text-secondary)"}`}
 				>
 					<span className="flex items-center justify-center [&>svg]:size-4 [&>img]:size-4 [&>img]:rounded-full">{iconNode}</span>
 					<button
@@ -541,9 +484,7 @@ const MergedTileSlot = memo(function MergedTileSlot({
 						onSelect();
 					}
 				}}
-				className={`group/slot flex items-center gap-1.5 min-w-0 px-2 rounded-lg text-xs cursor-pointer duration-150 ${
-					layout === "row" ? "h-7" : "py-1"
-				} ${
+				className={`group/slot flex items-center gap-1.5 min-w-0 px-2 rounded-lg text-xs cursor-pointer duration-150 ${layout === "row" ? "h-7" : "py-1"} ${
 					active ? "bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-accent)" : "bg-(--secondary)/55 hover:bg-(--secondary) text-(--text-secondary) hover:text-(--text-primary)"
 				}`}
 			>
@@ -569,17 +510,7 @@ const MergedTileSlot = memo(function MergedTileSlot({
 	);
 });
 
-const MergedEmptySlot = memo(function MergedEmptySlot({
-	compact,
-	active,
-	onSelect,
-	onDismiss,
-}: {
-	compact: boolean;
-	active: boolean;
-	onSelect: () => void;
-	onDismiss: () => void;
-}) {
+const MergedEmptySlot = memo(function MergedEmptySlot({ compact, active, onSelect, onDismiss }: { compact: boolean; active: boolean; onSelect: () => void; onDismiss: () => void }) {
 	const { ref: emptyRef, placeholder: emptyAttrs } = useHolyAttr({ title: "Choose a tab for this slot", "aria-label": "Choose a tab for this slot" });
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Cancel empty slot", "aria-label": "Cancel empty slot" });
 
@@ -594,9 +525,7 @@ const MergedEmptySlot = memo(function MergedEmptySlot({
 					e.stopPropagation();
 					onSelect();
 				}}
-				className={`flex items-center justify-center size-7 rounded-full border border-dashed cursor-pointer duration-150 ${
-					active ? "border-(--accent) bg-(--accent)/22 text-(--accent)" : "border-(--accent)/70 text-(--accent) hover:bg-(--accent)/15"
-				}`}
+				className={`flex items-center justify-center size-7 rounded-full border border-dashed cursor-pointer duration-150 ${active ? "border-(--accent) bg-(--accent)/22 text-(--accent)" : "border-(--accent)/70 text-(--accent) hover:bg-(--accent)/15"}`}
 			>
 				<PlusIcon className="size-3.5" />
 			</button>
@@ -620,9 +549,7 @@ const MergedEmptySlot = memo(function MergedEmptySlot({
 					onSelect();
 				}
 			}}
-			className={`flex items-center gap-1.5 min-w-0 h-7 px-2 rounded-lg border border-dashed text-xs cursor-pointer duration-150 ${
-				active ? "border-(--accent) bg-(--accent)/16 text-(--text-primary)" : "border-(--accent)/55 bg-(--accent)/8 hover:bg-(--accent)/14 text-(--text-secondary)"
-			}`}
+			className={`flex items-center gap-1.5 min-w-0 h-7 px-2 rounded-lg border border-dashed text-xs cursor-pointer duration-150 ${active ? "border-(--accent) bg-(--accent)/16 text-(--text-primary)" : "border-(--accent)/55 bg-(--accent)/8 hover:bg-(--accent)/14 text-(--text-secondary)"}`}
 		>
 			<PlusIcon className="size-3.5 shrink-0 text-(--accent)" />
 			<span className="flex-1 min-w-0 truncate font-medium select-none">
@@ -645,21 +572,7 @@ const MergedEmptySlot = memo(function MergedEmptySlot({
 });
 
 /** Combined split-tabs row for the side panel or horizontal tab strip (default `split-tab-display: "merged"`). */
-export const MergedSplitRow = memo(function MergedSplitRow({
-	split,
-	tabs,
-	currentTabId,
-	orientation = "vertical",
-	compact = false,
-	topKey,
-}: {
-	split: SplitGroup;
-	tabs: TabProps[];
-	currentTabId: string | undefined;
-	orientation?: "vertical" | "horizontal";
-	compact?: boolean;
-	topKey?: string;
-}) {
+export const MergedSplitRow = memo(function MergedSplitRow({ split, tabs, currentTabId, orientation = "vertical", compact = false, topKey }: { split: SplitGroup; tabs: TabProps[]; currentTabId: string | undefined; orientation?: "vertical" | "horizontal"; compact?: boolean; topKey?: string }) {
 	const setCurrentTab = useTabsStore(s => s.setCurrentTab);
 	const closeTab = useTabsStore(s => s.closeTab);
 	const unsplitGroup = useTabsStore(s => s.unsplitGroup);
@@ -673,10 +586,14 @@ export const MergedSplitRow = memo(function MergedSplitRow({
 	const { ref: untileRef, placeholder: untileAttrs } = useHolyAttr({ title: "Un-tile split group", "aria-label": "Un-tile split group" });
 
 	const slotEntries = split.tabIds
-		.map(id => (isEmptySplitSlot(id) ? ({ kind: "empty", id } as const) : (() => {
-			const tab = tabs.find(t => t.id === id);
-			return tab ? ({ kind: "tab", tab } as const) : null;
-		})()))
+		.map(id =>
+			isEmptySplitSlot(id)
+				? ({ kind: "empty", id } as const)
+				: (() => {
+						const tab = tabs.find(t => t.id === id);
+						return tab ? ({ kind: "tab", tab } as const) : null;
+					})(),
+		)
 		.filter((e): e is { kind: "empty"; id: string } | { kind: "tab"; tab: TabProps } => Boolean(e));
 	const firstRealTab = slotEntries.find((e): e is { kind: "tab"; tab: TabProps } => e.kind === "tab")?.tab;
 	if (slotEntries.length < 2 || !firstRealTab) return null;
@@ -733,11 +650,7 @@ export const MergedSplitRow = memo(function MergedSplitRow({
 				}}
 				{...dragHandlers}
 				className={`flex shrink-0 items-center gap-0.5 p-0.5 rounded-2xl cursor-pointer duration-150 ${orientation === "vertical" ? "flex-col" : "flex-row"} ${
-					dropOver
-						? "bg-(--accent)/30 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)"
-						: isSplitActive
-							? "bg-(--accent)/18 inset-shadow-(--inset-shadow-accent)"
-							: "bg-(--text-primary)/10 hover:bg-(--text-primary)/14 inset-shadow-(--inset-shadow-secondary)"
+					dropOver ? "bg-(--accent)/30 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)" : isSplitActive ? "bg-(--accent)/18 inset-shadow-(--inset-shadow-accent)" : "bg-(--text-primary)/10 hover:bg-(--text-primary)/14 inset-shadow-(--inset-shadow-secondary)"
 				}`}
 			>
 				{slotEntries.map(entry =>
@@ -777,11 +690,7 @@ export const MergedSplitRow = memo(function MergedSplitRow({
 				}}
 				{...dragHandlers}
 				className={`flex h-9 shrink-0 items-center gap-1 px-1.5 rounded-xl cursor-pointer duration-150 ${
-					dropOver
-						? "bg-(--accent)/28 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)"
-						: isSplitActive
-							? "bg-(--accent)/18 inset-shadow-(--inset-shadow-accent)"
-							: "bg-(--text-primary)/10 hover:bg-(--text-primary)/14"
+					dropOver ? "bg-(--accent)/28 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)" : isSplitActive ? "bg-(--accent)/18 inset-shadow-(--inset-shadow-accent)" : "bg-(--text-primary)/10 hover:bg-(--text-primary)/14"
 				}`}
 			>
 				<Squares2X2Icon className={`size-3.5 shrink-0 ${isSplitActive || dropOver ? "text-(--accent)" : "text-(--text-tertiary)"}`} />
@@ -836,11 +745,7 @@ export const MergedSplitRow = memo(function MergedSplitRow({
 			}}
 			{...dragHandlers}
 			className={`flex flex-col gap-1.5 w-full p-1.5 rounded-xl cursor-pointer duration-150 ${
-				dropOver
-					? "bg-(--accent)/26 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)"
-					: isSplitActive
-						? "bg-(--accent)/16 inset-shadow-(--inset-shadow-accent)"
-						: "bg-(--text-primary)/8 hover:bg-(--text-primary)/12 inset-shadow-(--inset-shadow-secondary)"
+				dropOver ? "bg-(--accent)/26 inset-shadow-(--inset-shadow-accent) ring-2 ring-(--accent)" : isSplitActive ? "bg-(--accent)/16 inset-shadow-(--inset-shadow-accent)" : "bg-(--text-primary)/8 hover:bg-(--text-primary)/12 inset-shadow-(--inset-shadow-secondary)"
 			}`}
 		>
 			<div className="flex items-center justify-between gap-1 px-1">
@@ -894,15 +799,7 @@ const releasePreviewFrame = (frame: HTMLElement) => {
 	}
 };
 
-const EmptySlotTabChoice = memo(function EmptySlotTabChoice({
-	tab,
-	asleep,
-	onPick,
-}: {
-	tab: TabProps;
-	asleep: boolean;
-	onPick: () => void;
-}) {
+const EmptySlotTabChoice = memo(function EmptySlotTabChoice({ tab, asleep, onPick }: { tab: TabProps; asleep: boolean; onPick: () => void }) {
 	const { title, icon: iconNode } = useTabFace({ id: tab.id, title: tab.title, url: tab.url, icon: tab.icon }, "size-3.5 shrink-0");
 	const subtitle = (() => {
 		const raw = tab.displayUrl || tab.url || "";
@@ -916,15 +813,8 @@ const EmptySlotTabChoice = memo(function EmptySlotTabChoice({
 	})();
 
 	return (
-		<button
-			type="button"
-			onClick={onPick}
-			className="group/pick flex flex-col w-full rounded-xl overflow-hidden text-left bg-(--text-primary)/6 hover:bg-(--accent)/14 inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) cursor-pointer duration-150"
-		>
-			<div
-				data-split-preview-slot={asleep ? undefined : tab.id}
-				className="relative flex items-center justify-center w-full aspect-[16/10] bg-(--primary)/65 overflow-hidden"
-			>
+		<button type="button" onClick={onPick} className="group/pick flex flex-col w-full rounded-xl overflow-hidden text-left bg-(--text-primary)/6 hover:bg-(--accent)/14 inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) cursor-pointer duration-150">
+			<div data-split-preview-slot={asleep ? undefined : tab.id} className="relative flex items-center justify-center w-full aspect-[16/10] bg-(--primary)/65 overflow-hidden">
 				{asleep ? (
 					<div className="flex flex-col items-center gap-1 text-(--text-tertiary)">
 						<MoonIcon className="size-5 opacity-70" />
@@ -937,9 +827,7 @@ const EmptySlotTabChoice = memo(function EmptySlotTabChoice({
 				)}
 			</div>
 			<div className="flex items-center gap-2 px-2.5 py-1.5 min-w-0">
-				<span className="flex items-center justify-center size-4 shrink-0 [&>svg]:size-3.5 [&>img]:size-3.5 [&>img]:rounded-xs">
-					{iconNode}
-				</span>
+				<span className="flex items-center justify-center size-4 shrink-0 [&>svg]:size-3.5 [&>img]:size-3.5 [&>img]:rounded-xs">{iconNode}</span>
 				<span className="flex flex-col min-w-0 flex-1">
 					<span className="text-xs font-semibold text-(--text-primary) truncate">
 						<HolyText text={title} ellipsis />
@@ -999,9 +887,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 
 	const availableTabs = tabs.filter(t => !split.tabIds.includes(t.id));
 	const trimmed = query.trim().toLowerCase();
-	const filteredTabs = trimmed
-		? availableTabs.filter(t => (t.title || "").toLowerCase().includes(trimmed) || (t.displayUrl || t.url || "").toLowerCase().includes(trimmed))
-		: availableTabs;
+	const filteredTabs = trimmed ? availableTabs.filter(t => (t.title || "").toLowerCase().includes(trimmed) || (t.displayUrl || t.url || "").toLowerCase().includes(trimmed)) : availableTabs;
 
 	useEffect(() => {
 		if (!expanded) return;
@@ -1100,12 +986,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 	const presets = SPLIT_PRESETS_BY_COUNT[tileCount];
 
 	const borderOverlay = islands ? (
-		<div
-			aria-hidden="true"
-			className={`pointer-events-none absolute inset-0 z-25 rounded-2xl border-2 border-dashed duration-150 ${
-				dragOver ? "border-(--accent) bg-(--accent)/10" : expanded ? "border-(--accent)/65" : "border-(--text-quaternary)/45"
-			}`}
-		/>
+		<div aria-hidden="true" className={`pointer-events-none absolute inset-0 z-25 rounded-2xl border-2 border-dashed duration-150 ${dragOver ? "border-(--accent) bg-(--accent)/10" : expanded ? "border-(--accent)/65" : "border-(--text-quaternary)/45"}`} />
 	) : (
 		<>
 			{rect.x + rect.w < 0.999 && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-15 w-px bg-(--text-quaternary)/40" />}
@@ -1146,13 +1027,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 				</button>
 
 				<div className="flex flex-col items-center gap-2 text-center">
-					<div
-						className={`flex items-center justify-center size-12 rounded-2xl duration-150 ${
-							dragOver
-								? "bg-(--accent) text-white scale-110"
-								: "bg-(--accent)/12 text-(--accent) group-hover/empty:bg-(--accent)/20 group-hover/empty:scale-105 inset-shadow-(--inset-shadow-accent)"
-						}`}
-					>
+					<div className={`flex items-center justify-center size-12 rounded-2xl duration-150 ${dragOver ? "bg-(--accent) text-white scale-110" : "bg-(--accent)/12 text-(--accent) group-hover/empty:bg-(--accent)/20 group-hover/empty:scale-105 inset-shadow-(--inset-shadow-accent)"}`}>
 						<PlusIcon className="size-6" />
 					</div>
 					<span className="text-xs font-mono text-(--text-tertiary) tabular-nums">
@@ -1173,13 +1048,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 	}
 
 	return (
-		<div
-			ref={rootRef}
-			onDragOver={handleDragOver}
-			onDragLeave={handleDragLeave}
-			onDrop={handleDrop}
-			className="relative flex flex-col w-full h-full bg-(--secondary) overflow-hidden"
-		>
+		<div ref={rootRef} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className="relative flex flex-col w-full h-full bg-(--secondary) overflow-hidden">
 			{/* Compact top bar: tile label, tile count (2/3/4), layout presets, and dismiss */}
 			<div className="flex flex-col gap-2 shrink-0 px-4 pt-3.5 pb-2.5 border-b border-(--text-quaternary)/25">
 				<div className="flex items-center justify-between gap-2">
@@ -1211,16 +1080,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 				<div className="flex flex-wrap items-center gap-1.5">
 					<div className="flex items-center gap-0.5 p-0.5 rounded-full bg-(--text-primary)/8">
 						{([2, 3, 4] as const).map(n => (
-							<button
-								key={n}
-								type="button"
-								onClick={() => setSplitTileCount(split.id, n)}
-								className={`px-2.5 py-0.5 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
-									tileCount === n
-										? "bg-(--accent-opaque) text-white"
-										: "text-(--text-secondary) hover:text-(--text-primary)"
-								}`}
-							>
+							<button key={n} type="button" onClick={() => setSplitTileCount(split.id, n)} className={`px-2.5 py-0.5 rounded-full text-xs font-semibold cursor-pointer duration-150 ${tileCount === n ? "bg-(--accent-opaque) text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 								<HolyText text={`${n} Tiles`} />
 							</button>
 						))}
@@ -1231,11 +1091,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 								key={p.id}
 								type="button"
 								onClick={() => setSplitPreset(split.id, p.id)}
-								className={`px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer duration-150 ${
-									split.preset === p.id
-										? "bg-(--accent)/18 text-(--text-primary) inset-shadow-(--inset-shadow-accent)"
-										: "bg-(--text-primary)/6 text-(--text-secondary) hover:text-(--text-primary)"
-								}`}
+								className={`px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer duration-150 ${split.preset === p.id ? "bg-(--accent)/18 text-(--text-primary) inset-shadow-(--inset-shadow-accent)" : "bg-(--text-primary)/6 text-(--text-secondary) hover:text-(--text-primary)"}`}
 							>
 								<HolyText text={p.label} />
 							</button>
@@ -1266,12 +1122,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 						{filteredTabs.length > 0 ? (
 							<div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-2.5">
 								{filteredTabs.map(tab => (
-									<EmptySlotTabChoice
-										key={tab.id}
-										tab={tab}
-										asleep={Boolean(asleep[tab.id])}
-										onPick={() => fillSplitSlot(split.id, slotId, tab.id)}
-									/>
+									<EmptySlotTabChoice key={tab.id} tab={tab} asleep={Boolean(asleep[tab.id])} onPick={() => fillSplitSlot(split.id, slotId, tab.id)} />
 								))}
 							</div>
 						) : (
@@ -1295,11 +1146,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 			{/* Footer: New Tab + quick pages + drag tip */}
 			<div className="flex flex-col gap-2 shrink-0 px-4 py-3 border-t border-(--text-quaternary)/25 bg-(--secondary)">
 				<div className="flex flex-wrap items-center gap-1.5">
-					<button
-						type="button"
-						onClick={() => fillSplitSlotWithNewTab(split.id, slotId)}
-						className="flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150"
-					>
+					<button type="button" onClick={() => fillSplitSlotWithNewTab(split.id, slotId)} className="flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150">
 						<PlusIcon className="size-4" />
 						<HolyText text="New Tab" />
 					</button>
@@ -1337,15 +1184,7 @@ export const EmptySplitSlot = memo(function EmptySplitSlot({
 });
 
 /** Compact top-center tile switcher shown on narrow screens (<768px) where split panes fall back to single-pane view. */
-export const NarrowSplitSwitcher = memo(function NarrowSplitSwitcher({
-	split,
-	tabs,
-	currentTabId,
-}: {
-	split: SplitGroup;
-	tabs: TabProps[];
-	currentTabId: string | undefined;
-}) {
+export const NarrowSplitSwitcher = memo(function NarrowSplitSwitcher({ split, tabs, currentTabId }: { split: SplitGroup; tabs: TabProps[]; currentTabId: string | undefined }) {
 	const setCurrentTab = useTabsStore(s => s.setCurrentTab);
 	const memberTabs = split.tabIds.map(id => tabs.find(t => t.id === id)).filter((t): t is TabProps => Boolean(t));
 	if (memberTabs.length < 2) return null;
@@ -1359,27 +1198,10 @@ export const NarrowSplitSwitcher = memo(function NarrowSplitSwitcher({
 	);
 });
 
-const NarrowSplitChip = memo(function NarrowSplitChip({
-	tab,
-	index,
-	active,
-	onSelect,
-}: {
-	tab: TabProps;
-	index: number;
-	active: boolean;
-	onSelect: () => void;
-}) {
+const NarrowSplitChip = memo(function NarrowSplitChip({ tab, index, active, onSelect }: { tab: TabProps; index: number; active: boolean; onSelect: () => void }) {
 	const { title, icon: iconNode } = useTabFace({ id: tab.id, title: tab.title, url: tab.url, icon: tab.icon }, "size-3.5 shrink-0");
 	return (
-		<button
-			type="button"
-			title={title}
-			onClick={onSelect}
-			className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs cursor-pointer duration-150 ${
-				active ? "bg-(--accent-opaque) text-white font-semibold" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10"
-			}`}
-		>
+		<button type="button" title={title} onClick={onSelect} className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs cursor-pointer duration-150 ${active ? "bg-(--accent-opaque) text-white font-semibold" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10"}`}>
 			<span className="flex items-center justify-center [&>svg]:size-3.5 [&>img]:size-3.5 [&>img]:rounded-xs">{iconNode}</span>
 			<span className="max-w-20 truncate">{title || index + 1}</span>
 		</button>
@@ -1387,19 +1209,7 @@ const NarrowSplitChip = memo(function NarrowSplitChip({
 });
 
 /** Drop overlay mounted over filled tiles only while a tab drag is active so iframes never swallow drops. */
-export const FilledTileDropOverlay = memo(function FilledTileDropOverlay({
-	splitId,
-	slotIndex,
-	tabId,
-	islands,
-	isSwap,
-}: {
-	splitId: string;
-	slotIndex: number;
-	tabId: string;
-	islands: boolean;
-	isSwap: boolean;
-}) {
+export const FilledTileDropOverlay = memo(function FilledTileDropOverlay({ splitId, slotIndex, tabId, islands, isSwap }: { splitId: string; slotIndex: number; tabId: string; islands: boolean; isSwap: boolean }) {
 	const dropTabOnSplitSlot = useTabsStore(s => s.dropTabOnSplitSlot);
 	const draggingTabId = usePanelsStore(s => s.draggingTabId);
 	const setDraggingTabId = usePanelsStore(s => s.setDraggingTabId);
@@ -1425,9 +1235,7 @@ export const FilledTileDropOverlay = memo(function FilledTileDropOverlay({
 				setDraggingTabId(null);
 				if (draggedId) dropTabOnSplitSlot(splitId, slotIndex, draggedId);
 			}}
-			className={`absolute inset-0 z-35 flex flex-col items-center justify-center gap-1.5 duration-150 ${
-				islands ? "rounded-2xl" : ""
-			} ${over ? "bg-(--accent)/22 backdrop-blur-[2px] border-2 border-dashed border-(--accent)" : "bg-(--secondary)/30 border-2 border-dashed border-(--accent)/35"}`}
+			className={`absolute inset-0 z-35 flex flex-col items-center justify-center gap-1.5 duration-150 ${islands ? "rounded-2xl" : ""} ${over ? "bg-(--accent)/22 backdrop-blur-[2px] border-2 border-dashed border-(--accent)" : "bg-(--secondary)/30 border-2 border-dashed border-(--accent)/35"}`}
 		>
 			<span className={`px-3 py-1.5 rounded-full text-xs font-bold shadow-md duration-150 ${over ? "bg-(--accent-opaque) text-white scale-105" : "bg-(--secondary)/90 text-(--text-primary)"}`}>
 				<HolyText text={isSwap ? `Swap with Tile ${slotIndex + 1}` : `Drop to replace Tile ${slotIndex + 1}`} />
@@ -1437,21 +1245,7 @@ export const FilledTileDropOverlay = memo(function FilledTileDropOverlay({
 });
 
 /** Interactive overlay over the split viewport when a non-grouped tab is dropped onto a split group, asking where to place it. */
-export const SplitPlacementOverlay = memo(function SplitPlacementOverlay({
-	split,
-	tab,
-	tabs,
-	rects,
-	islands,
-	onClose,
-}: {
-	split: SplitGroup;
-	tab: TabProps;
-	tabs: TabProps[];
-	rects: SplitRect[];
-	islands: boolean;
-	onClose: () => void;
-}) {
+export const SplitPlacementOverlay = memo(function SplitPlacementOverlay({ split, tab, tabs, rects, islands, onClose }: { split: SplitGroup; tab: TabProps; tabs: TabProps[]; rects: SplitRect[]; islands: boolean; onClose: () => void }) {
 	const { title, icon } = useTabFace({ id: tab.id, title: tab.title, url: tab.url, icon: tab.icon }, "size-4 shrink-0");
 	const dropTabOnSplitSlot = useTabsStore(s => s.dropTabOnSplitSlot);
 	const splitTabs = useTabsStore(s => s.splitTabs);
@@ -1492,13 +1286,7 @@ export const SplitPlacementOverlay = memo(function SplitPlacementOverlay({
 						<HolyText text={`Add as Tile ${split.tabIds.length + 1}`} />
 					</button>
 				)}
-				<button
-					type="button"
-					ref={cancelRef}
-					{...cancelAttrs}
-					onClick={onClose}
-					className="flex items-center justify-center size-6 rounded-full bg-(--text-primary)/10 hover:bg-(--text-primary)/20 text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150"
-				>
+				<button type="button" ref={cancelRef} {...cancelAttrs} onClick={onClose} className="flex items-center justify-center size-6 rounded-full bg-(--text-primary)/10 hover:bg-(--text-primary)/20 text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150">
 					<XMarkIcon className="size-3.5" />
 				</button>
 			</div>
@@ -1537,9 +1325,7 @@ export const SplitPlacementOverlay = memo(function SplitPlacementOverlay({
 							dropTabOnSplitSlot(split.id, idx, tab.id);
 							onClose();
 						}}
-						className={`group/place absolute flex flex-col items-center justify-center gap-1.5 p-4 bg-(--secondary)/55 hover:bg-(--accent)/22 backdrop-blur-[2px] border-2 border-dashed border-(--accent)/55 hover:border-(--accent) cursor-pointer duration-150 ${
-							islands ? "rounded-2xl" : ""
-						}`}
+						className={`group/place absolute flex flex-col items-center justify-center gap-1.5 p-4 bg-(--secondary)/55 hover:bg-(--accent)/22 backdrop-blur-[2px] border-2 border-dashed border-(--accent)/55 hover:border-(--accent) cursor-pointer duration-150 ${islands ? "rounded-2xl" : ""}`}
 					>
 						<span className="px-3.5 py-1.5 rounded-full bg-(--secondary)/95 group-hover/place:bg-(--accent-opaque) text-(--text-primary) group-hover/place:text-white text-xs font-bold shadow-md duration-150">
 							<HolyText text={empty ? `Fill Tile ${idx + 1}` : `Replace Tile ${idx + 1}`} />

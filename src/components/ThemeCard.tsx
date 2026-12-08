@@ -19,21 +19,7 @@ interface ThemeCardProps {
 	onDelete: (theme: ThemeRecord) => void;
 }
 
-const ActionIconButton = ({
-	label,
-	onClick,
-	appDark,
-	danger = false,
-	muted = false,
-	children,
-}: {
-	label: string;
-	onClick: (e: React.MouseEvent) => void;
-	appDark: boolean;
-	danger?: boolean;
-	muted?: boolean;
-	children: React.ReactNode;
-}) => {
+const ActionIconButton = ({ label, onClick, appDark, danger = false, muted = false, children }: { label: string; onClick: (e: React.MouseEvent) => void; appDark: boolean; danger?: boolean; muted?: boolean; children: React.ReactNode }) => {
 	const { ref, placeholder } = useHolyAttr({ title: label, "aria-label": label });
 	return (
 		<button
@@ -45,11 +31,7 @@ const ActionIconButton = ({
 				onClick(e);
 			}}
 			className={`inline-flex items-center justify-center size-7 rounded-lg duration-150 ${
-				muted
-					? "text-(--text-tertiary) opacity-45 cursor-not-allowed"
-					: danger
-						? "text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/15 cursor-pointer"
-						: `text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${appDark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`
+				muted ? "text-(--text-tertiary) opacity-45 cursor-not-allowed" : danger ? "text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/15 cursor-pointer" : `text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${appDark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`
 			}`}
 		>
 			{children}
@@ -110,24 +92,14 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 				}
 			}}
 			className={`group relative flex flex-col w-full rounded-xl overflow-hidden text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
-				active
-					? "ring-2 ring-(--accent) shadow-lg"
-					: appDark
-						? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30]"
-						: "ring-1 ring-[#00000018] hover:ring-[#00000038]"
+				active ? "ring-2 ring-(--accent) shadow-lg" : appDark ? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30]" : "ring-1 ring-[#00000018] hover:ring-[#00000038]"
 			} ${appDark ? "bg-[#ffffff0c]" : "bg-[#00000012]"}`}
 		>
 			{/* Live miniature UI preview rendered directly with this theme's palette */}
 			<div className="relative h-28 w-full p-2.5 flex flex-col gap-2 select-none overflow-hidden" style={{ backgroundColor: palette.primary }}>
 				{/* Mini top bar */}
-				<div
-					className="flex items-center gap-1.5 h-6 px-2 rounded-lg shrink-0"
-					style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-				>
-					<span
-						className="size-3 rounded-full shrink-0"
-						style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }}
-					/>
+				<div className="flex items-center gap-1.5 h-6 px-2 rounded-lg shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
+					<span className="size-3 rounded-full shrink-0" style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }} />
 					<div className="flex-1 h-3 rounded-full px-1.5 flex items-center" style={{ backgroundColor: palette.tertiary }}>
 						<span className="h-1 w-10 rounded-full" style={{ backgroundColor: textSoft }} />
 					</div>
@@ -138,10 +110,7 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 				{/* Mini workspace + side tab rail */}
 				<div className="flex-1 flex gap-2 min-h-0">
 					{/* Main canvas */}
-					<div
-						className="flex-1 rounded-lg p-2 flex flex-col justify-between min-w-0"
-						style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-					>
+					<div className="flex-1 rounded-lg p-2 flex flex-col justify-between min-w-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
 						<div className="flex flex-col gap-1">
 							<span className="h-1.5 w-14 rounded-full" style={{ backgroundColor: palette.textPrimary, opacity: 0.85 }} />
 							<span className="h-1 w-20 rounded-full" style={{ backgroundColor: textSoft }} />
@@ -153,18 +122,12 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 					</div>
 
 					{/* Mini right tabs strip (matches active --accent-opaque tab + muted inactive tab) */}
-					<div
-						className="w-14 rounded-lg p-1.5 flex flex-col gap-1 shrink-0"
-						style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-					>
+					<div className="w-14 rounded-lg p-1.5 flex flex-col gap-1 shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
 						<div className="h-3.5 rounded-md flex items-center gap-1 px-1" style={{ backgroundColor: `${palette.accent}a5` }}>
 							<span className="size-1.5 rounded-full shrink-0 bg-white/85" />
 							<span className="h-1 flex-1 rounded-full bg-white/85" />
 						</div>
-						<div
-							className="h-3 rounded-md flex items-center gap-1 px-1"
-							style={{ backgroundColor: isLightCard ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}
-						>
+						<div className="h-3 rounded-md flex items-center gap-1 px-1" style={{ backgroundColor: isLightCard ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}>
 							<span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: textFaint }} />
 							<span className="h-1 w-5 rounded-full" style={{ backgroundColor: textFaint }} />
 						</div>
@@ -176,10 +139,7 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 
 				{/* Active pill or brightness pill */}
 				{active ? (
-					<span
-						className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white shadow-md"
-						style={{ backgroundColor: palette.accent }}
-					>
+					<span className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white shadow-md" style={{ backgroundColor: palette.accent }}>
 						<CheckCircleIcon className="size-3.5" />
 						<HolyText text="Active" />
 					</span>
@@ -203,23 +163,13 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 						<div className="flex items-center gap-1.5 min-w-0 flex-1">
 							{/* User/theme name is a data value */}
 							<h3 className="text-base font-bold leading-snug text-(--text-primary) truncate">{theme.name}</h3>
-							{!theme.bundled && (
-								<HolyText
-									as="span"
-									text="Custom"
-									className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-(--accent)/20 text-(--accent)"
-								/>
-							)}
+							{!theme.bundled && <HolyText as="span" text="Custom" className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-(--accent)/20 text-(--accent)" />}
 						</div>
 
 						{/* Palette swatch dots */}
 						<div className="flex items-center -space-x-1 shrink-0">
 							{swatches.map((hex, i) => (
-								<span
-									key={`${hex}-${i}`}
-									className="size-3.5 rounded-full ring-1 ring-black/30"
-									style={{ backgroundColor: hex }}
-								/>
+								<span key={`${hex}-${i}`} className="size-3.5 rounded-full ring-1 ring-black/30" style={{ backgroundColor: hex }} />
 							))}
 						</div>
 					</div>
@@ -270,13 +220,7 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 										<ScaleIcon className="size-4" />
 									</ActionIconButton>
 								)}
-								<ActionIconButton
-									appDark={appDark}
-									label={canDelete ? "Delete theme" : "At least one theme is required"}
-									danger={canDelete}
-									muted={!canDelete}
-									onClick={() => (canDelete ? setConfirmDelete(true) : onDelete(theme))}
-								>
+								<ActionIconButton appDark={appDark} label={canDelete ? "Delete theme" : "At least one theme is required"} danger={canDelete} muted={!canDelete} onClick={() => (canDelete ? setConfirmDelete(true) : onDelete(theme))}>
 									<TrashIcon className="size-4" />
 								</ActionIconButton>
 							</>
@@ -284,16 +228,7 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 					</div>
 				</div>
 			</div>
-			{showLicense && (
-				<ThemeLicenseModal
-					theme={theme}
-					licenseTitle={licenseTitle}
-					licenseRaw={licenseRaw}
-					licenseUrl={licenseUrl}
-					appDark={appDark}
-					onClose={() => setShowLicense(false)}
-				/>
-			)}
+			{showLicense && <ThemeLicenseModal theme={theme} licenseTitle={licenseTitle} licenseRaw={licenseRaw} licenseUrl={licenseUrl} appDark={appDark} onClose={() => setShowLicense(false)} />}
 		</div>
 	);
 });
@@ -307,9 +242,7 @@ export const CreateThemeCard = memo(({ appDark, onClick }: { appDark: boolean; o
 			type="button"
 			onClick={onClick}
 			className={`group flex flex-col items-center justify-center gap-2.5 min-h-[212px] w-full rounded-xl border-2 border-dashed cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
-				appDark
-					? "border-[#ffffff24] bg-[#ffffff06] hover:border-(--accent) hover:bg-[#ffffff10]"
-					: "border-[#00000024] bg-[#00000008] hover:border-(--accent) hover:bg-[#00000012]"
+				appDark ? "border-[#ffffff24] bg-[#ffffff06] hover:border-(--accent) hover:bg-[#ffffff10]" : "border-[#00000024] bg-[#00000008] hover:border-(--accent) hover:bg-[#00000012]"
 			}`}
 		>
 			<div className="relative flex items-center justify-center size-12 rounded-lg bg-(--accent)/15 text-(--accent) group-hover:scale-105 group-hover:bg-(--accent) group-hover:text-white duration-200">

@@ -226,10 +226,7 @@ export function registerFeedbackRoutes(app: Hono<Env>, { init, down }: Deps) {
 		const user = c.get("user");
 		const pool = c.get("pool");
 		const isAdmin = (await userMeta(pool, user)).isAdmin;
-		const { rowCount } = await pool.query(
-			isAdmin ? "delete from fracital_feature_requests where id = $1" : "delete from fracital_feature_requests where id = $1 and user_id = $2",
-			isAdmin ? [id] : [id, user.id],
-		);
+		const { rowCount } = await pool.query(isAdmin ? "delete from fracital_feature_requests where id = $1" : "delete from fracital_feature_requests where id = $1 and user_id = $2", isAdmin ? [id] : [id, user.id]);
 		if (!rowCount) return c.json({ error: "You can only delete your own requests" }, 403);
 		return c.json({ ok: true });
 	});

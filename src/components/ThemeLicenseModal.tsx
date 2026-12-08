@@ -21,9 +21,7 @@ const isApacheLicense = (title: string, raw: string, url: string) => /apache/i.t
 let apacheTextPromise: Promise<string> | null = null;
 const loadApacheLicense = (): Promise<string> => {
 	if (!apacheTextPromise) {
-		apacheTextPromise = import("../../LICENSE?raw")
-			.then(mod => mod.default.trim())
-			.catch(() => "");
+		apacheTextPromise = import("../../LICENSE?raw").then(mod => mod.default.trim()).catch(() => "");
 	}
 	return apacheTextPromise;
 };
@@ -110,13 +108,7 @@ export const ThemeLicenseModal = ({ theme, licenseTitle, licenseRaw, licenseUrl,
 							</HolyRich>
 						</div>
 					</div>
-					<button
-						type="button"
-						ref={closeRef}
-						{...closeAttrs}
-						onClick={onClose}
-						className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150 shrink-0"
-					>
+					<button type="button" ref={closeRef} {...closeAttrs} onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150 shrink-0">
 						<XMarkIcon className="size-5" />
 					</button>
 				</div>
@@ -128,36 +120,22 @@ export const ThemeLicenseModal = ({ theme, licenseTitle, licenseRaw, licenseUrl,
 							<HolyText className="text-sm text-(--text-tertiary)" text="Loading license…" />
 						</div>
 					) : apache ? (
-						<pre className={`p-4 rounded-xl border ${bodyBgCls} text-xs leading-relaxed font-mono text-(--text-secondary) whitespace-pre-wrap break-words select-text`}>
-							{licenseText}
-						</pre>
+						<pre className={`p-4 rounded-xl border ${bodyBgCls} text-xs leading-relaxed font-mono text-(--text-secondary) whitespace-pre-wrap break-words select-text`}>{licenseText}</pre>
 					) : (
 						<div className={`flex flex-col gap-2.5 p-4 rounded-xl border ${bodyBgCls} select-text`}>
 							<p className="text-sm font-semibold text-(--text-primary)">{licenseTitle}</p>
-							{licenseUrl ? (
-								<p className="text-xs font-mono text-(--text-secondary) break-all">{licenseUrl}</p>
-							) : (
-								<p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap break-words">{licenseText}</p>
-							)}
+							{licenseUrl ? <p className="text-xs font-mono text-(--text-secondary) break-all">{licenseUrl}</p> : <p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap break-words">{licenseText}</p>}
 						</div>
 					)}
 				</div>
 
 				{/* Footer */}
 				<div className={`flex items-center justify-between gap-2 px-4 py-3 border-t ${borderCls}`}>
-					<button
-						type="button"
-						onClick={handleCopy}
-						className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) bg-(--text-primary)/8 hover:bg-(--text-primary)/15 cursor-pointer duration-150"
-					>
+					<button type="button" onClick={handleCopy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) bg-(--text-primary)/8 hover:bg-(--text-primary)/15 cursor-pointer duration-150">
 						{copied ? <CheckIcon className="size-4 text-emerald-500" /> : <ClipboardDocumentIcon className="size-4" />}
 						<HolyText text={copied ? "Copied" : "Copy license"} />
 					</button>
-					<button
-						type="button"
-						onClick={onClose}
-						className="px-4 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-					>
+					<button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 						<HolyText text="Close" />
 					</button>
 				</div>

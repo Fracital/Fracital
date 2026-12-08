@@ -30,38 +30,12 @@ import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { ExtensionCreator, type ExtensionCreatorDraft } from "../components/ExtensionCreator";
 import { StoreExtensionCard, StoreExtensionDetailModal, SubmitExtensionModal } from "../components/StoreExtensionUI";
 import { ThemeCreator, type ThemeCreatorDraft } from "../components/ThemeCreator";
-import {
-	deleteUserExtension,
-	initUserExtensions,
-	installStoreExtension,
-	useUserExtensionsStore,
-	type UserExtensionRecord,
-} from "../extensions/userExtensions";
+import { deleteUserExtension, initUserExtensions, installStoreExtension, useUserExtensionsStore, type UserExtensionRecord } from "../extensions/userExtensions";
 import { getMe, type Me } from "../libs/auth";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
-import {
-	deleteStoreItem,
-	listStoreItems,
-	publishStoreTheme,
-	recordStoreInstall,
-	reportStoreItem,
-	toggleStoreLike,
-	type StoreItem,
-	type StoreKind,
-	type StoreSort,
-} from "../libs/storeApi";
-import {
-	buildThemeCss,
-	DEFAULT_DARK_PALETTE,
-	installStoreTheme,
-	listThemes,
-	loadTheme,
-	previewThemeCss,
-	saveCustomTheme,
-	type ThemePalette,
-	type ThemeRecord,
-} from "../libs/theme";
+import { deleteStoreItem, listStoreItems, publishStoreTheme, recordStoreInstall, reportStoreItem, toggleStoreLike, type StoreItem, type StoreKind, type StoreSort } from "../libs/storeApi";
+import { buildThemeCss, DEFAULT_DARK_PALETTE, installStoreTheme, listThemes, loadTheme, previewThemeCss, saveCustomTheme, type ThemePalette, type ThemeRecord } from "../libs/theme";
 import { useSettingsStore, useTabsStore } from "../store";
 
 type FilterMode = "all" | "featured" | "dark" | "light" | "mine";
@@ -78,10 +52,7 @@ const MiniThemePreview = ({ palette, tall = false }: { palette: ThemePalette; ta
 	const textFaint = isLight ? "rgba(0,0,0,0.22)" : "rgba(255,255,255,0.20)";
 
 	return (
-		<div
-			className={`relative w-full p-2.5 flex flex-col gap-2 select-none overflow-hidden ${tall ? "h-40 rounded-lg" : "h-28"}`}
-			style={{ backgroundColor: palette.primary }}
-		>
+		<div className={`relative w-full p-2.5 flex flex-col gap-2 select-none overflow-hidden ${tall ? "h-40 rounded-lg" : "h-28"}`} style={{ backgroundColor: palette.primary }}>
 			{/* Mini top bar */}
 			<div className="flex items-center gap-1.5 h-6 px-2 rounded-lg shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${ring}` }}>
 				<span className="size-3 rounded-full shrink-0" style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }} />
@@ -137,206 +108,168 @@ interface StoreThemeCardProps {
 	onLike: (item: StoreItem) => void;
 }
 
-const StoreThemeCard = memo(
-	({ item, appDark, installedTheme, isActive, isPreviewing, installing, onOpenDetail, onPreview, onInstall, onLike }: StoreThemeCardProps) => {
-		const palette = item.payload?.palette ?? DEFAULT_DARK_PALETTE;
-		const isLight = palette.brightness === "light";
-		const swatches = [palette.primary, palette.secondary, palette.tertiary, palette.accent, palette.logoSecondary];
-		const authorHandle = item.author.username ? `@${item.author.username}` : item.author.name;
+const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPreviewing, installing, onOpenDetail, onPreview, onInstall, onLike }: StoreThemeCardProps) => {
+	const palette = item.payload?.palette ?? DEFAULT_DARK_PALETTE;
+	const isLight = palette.brightness === "light";
+	const swatches = [palette.primary, palette.secondary, palette.tertiary, palette.accent, palette.logoSecondary];
+	const authorHandle = item.author.username ? `@${item.author.username}` : item.author.name;
 
-		const { ref: previewBtnRef, placeholder: previewBtnAttrs } = useHolyAttr({
-			title: isPreviewing ? "Stop live preview" : "Preview live on app",
-			"aria-label": isPreviewing ? "Stop live preview" : "Preview live on app",
-		});
-		const { ref: likeBtnRef, placeholder: likeBtnAttrs } = useHolyAttr({
-			title: item.liked ? "Unlike theme" : "Like theme",
-			"aria-label": item.liked ? "Unlike theme" : "Like theme",
-		});
+	const { ref: previewBtnRef, placeholder: previewBtnAttrs } = useHolyAttr({
+		title: isPreviewing ? "Stop live preview" : "Preview live on app",
+		"aria-label": isPreviewing ? "Stop live preview" : "Preview live on app",
+	});
+	const { ref: likeBtnRef, placeholder: likeBtnAttrs } = useHolyAttr({
+		title: item.liked ? "Unlike theme" : "Like theme",
+		"aria-label": item.liked ? "Unlike theme" : "Like theme",
+	});
 
-		return (
-			<div
-				role="button"
-				tabIndex={0}
-				onClick={() => onOpenDetail(item)}
-				onKeyDown={e => {
-					if (e.key === "Enter" || e.key === " ") {
-						e.preventDefault();
-						onOpenDetail(item);
-					}
-				}}
-				className={`group relative flex flex-col rounded-xl overflow-hidden text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
-					isPreviewing || isActive
-						? "ring-2 ring-(--accent) shadow-lg"
-						: appDark
-							? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30]"
-							: "ring-1 ring-[#00000018] hover:ring-[#00000038]"
-				} ${appDark ? "bg-[#ffffff0b]" : "bg-[#0000000f]"}`}
-			>
-				{/* Preview Banner */}
-				<div className="relative">
-					<MiniThemePreview palette={palette} />
+	return (
+		<div
+			role="button"
+			tabIndex={0}
+			onClick={() => onOpenDetail(item)}
+			onKeyDown={e => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					onOpenDetail(item);
+				}
+			}}
+			className={`group relative flex flex-col rounded-xl overflow-hidden text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
+				isPreviewing || isActive ? "ring-2 ring-(--accent) shadow-lg" : appDark ? "ring-1 ring-[#ffffff14] hover:ring-[#ffffff30]" : "ring-1 ring-[#00000018] hover:ring-[#00000038]"
+			} ${appDark ? "bg-[#ffffff0b]" : "bg-[#0000000f]"}`}
+		>
+			{/* Preview Banner */}
+			<div className="relative">
+				<MiniThemePreview palette={palette} />
 
-					{item.featured && (
-						<span className="absolute top-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-black shadow-md">
-							<StarIcon className="size-3" />
-							<HolyText text="Featured" />
-						</span>
-					)}
+				{item.featured && (
+					<span className="absolute top-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-black shadow-md">
+						<StarIcon className="size-3" />
+						<HolyText text="Featured" />
+					</span>
+				)}
 
-					{isActive ? (
-						<span
-							className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white shadow-md"
-							style={{ backgroundColor: palette.accent }}
-						>
-							<CheckCircleIcon className="size-3.5" />
-							<HolyText text="Active" />
-						</span>
-					) : isPreviewing ? (
-						<span className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-(--accent) text-white shadow-md">
-							<EyeIcon className="size-3.5" />
-							<HolyText text="Previewing" />
-						</span>
-					) : (
-						<span
-							className="absolute top-2 right-2 flex items-center justify-center size-6 rounded-full backdrop-blur-sm opacity-85"
-							style={{
-								backgroundColor: isLight ? "rgba(255,255,255,0.75)" : "rgba(0,0,0,0.45)",
-								color: isLight ? "#111111" : "#ffffff",
-							}}
-						>
-							{isLight ? <SunIcon className="size-3.5" /> : <MoonIcon className="size-3.5" />}
-						</span>
+				{isActive ? (
+					<span className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white shadow-md" style={{ backgroundColor: palette.accent }}>
+						<CheckCircleIcon className="size-3.5" />
+						<HolyText text="Active" />
+					</span>
+				) : isPreviewing ? (
+					<span className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-(--accent) text-white shadow-md">
+						<EyeIcon className="size-3.5" />
+						<HolyText text="Previewing" />
+					</span>
+				) : (
+					<span
+						className="absolute top-2 right-2 flex items-center justify-center size-6 rounded-full backdrop-blur-sm opacity-85"
+						style={{
+							backgroundColor: isLight ? "rgba(255,255,255,0.75)" : "rgba(0,0,0,0.45)",
+							color: isLight ? "#111111" : "#ffffff",
+						}}
+					>
+						{isLight ? <SunIcon className="size-3.5" /> : <MoonIcon className="size-3.5" />}
+					</span>
+				)}
+			</div>
+
+			{/* Body */}
+			<div className="flex flex-col gap-2.5 p-3.5 flex-1">
+				<div className="flex items-start justify-between gap-2">
+					<div className="min-w-0 flex-1">
+						<span className="block text-base font-bold text-(--text-primary) truncate">{item.name}</span>
+						{item.description && <p className="text-xs text-(--text-secondary) line-clamp-1 mt-0.5">{item.description}</p>}
+					</div>
+					<div className="flex items-center -space-x-1 shrink-0 pt-0.5">
+						{swatches.map((hex, i) => (
+							<span key={`${hex}-${i}`} className="size-3.5 rounded-full ring-1 ring-black/30" style={{ backgroundColor: hex }} />
+						))}
+					</div>
+				</div>
+
+				{/* Author + tags */}
+				<div className="flex items-center justify-between gap-2 min-w-0">
+					<button
+						type="button"
+						onClick={e => {
+							e.stopPropagation();
+							const handle = item.author.username || item.author.id;
+							openAboutTab(`about:user?${encodeURIComponent(handle)}`, authorHandle);
+						}}
+						className="flex items-center gap-1.5 text-xs font-medium text-(--text-tertiary) hover:text-(--text-primary) truncate cursor-pointer duration-150"
+					>
+						{item.author.image ? <img src={item.author.image} alt="" className="size-4 rounded-full object-cover shrink-0" /> : <UserCircleIcon className="size-4 shrink-0 opacity-70" />}
+						<span className="truncate">{authorHandle}</span>
+					</button>
+					{item.tags.length > 0 && (
+						<div className="flex items-center gap-1 shrink-0">
+							{item.tags.slice(0, 2).map(tag => (
+								<span key={tag} className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${appDark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}>
+									#{tag}
+								</span>
+							))}
+						</div>
 					)}
 				</div>
 
-				{/* Body */}
-				<div className="flex flex-col gap-2.5 p-3.5 flex-1">
-					<div className="flex items-start justify-between gap-2">
-						<div className="min-w-0 flex-1">
-							<span className="block text-base font-bold text-(--text-primary) truncate">{item.name}</span>
-							{item.description && <p className="text-xs text-(--text-secondary) line-clamp-1 mt-0.5">{item.description}</p>}
-						</div>
-						<div className="flex items-center -space-x-1 shrink-0 pt-0.5">
-							{swatches.map((hex, i) => (
-								<span key={`${hex}-${i}`} className="size-3.5 rounded-full ring-1 ring-black/30" style={{ backgroundColor: hex }} />
-							))}
-						</div>
-					</div>
-
-					{/* Author + tags */}
-					<div className="flex items-center justify-between gap-2 min-w-0">
+				{/* Footer actions */}
+				<div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-(--text-quaternary)/25">
+					<div className="flex items-center gap-2.5 text-xs font-semibold text-(--text-tertiary)">
 						<button
+							ref={likeBtnRef}
+							{...likeBtnAttrs}
 							type="button"
 							onClick={e => {
 								e.stopPropagation();
-								const handle = item.author.username || item.author.id;
-								openAboutTab(`about:user?${encodeURIComponent(handle)}`, authorHandle);
+								onLike(item);
 							}}
-							className="flex items-center gap-1.5 text-xs font-medium text-(--text-tertiary) hover:text-(--text-primary) truncate cursor-pointer duration-150"
+							className={`flex items-center gap-1 cursor-pointer duration-150 ${item.liked ? "text-pink-400" : "hover:text-(--text-primary)"}`}
 						>
-							{item.author.image ? (
-								<img src={item.author.image} alt="" className="size-4 rounded-full object-cover shrink-0" />
-							) : (
-								<UserCircleIcon className="size-4 shrink-0 opacity-70" />
-							)}
-							<span className="truncate">{authorHandle}</span>
+							{item.liked ? <HeartSolidIcon className="size-4" /> : <HeartOutlineIcon className="size-4" />}
+							<span>{item.likes}</span>
 						</button>
-						{item.tags.length > 0 && (
-							<div className="flex items-center gap-1 shrink-0">
-								{item.tags.slice(0, 2).map(tag => (
-									<span
-										key={tag}
-										className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${appDark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}
-									>
-										#{tag}
-									</span>
-								))}
-							</div>
-						)}
+						<span className="flex items-center gap-1">
+							<ArrowDownTrayIcon className="size-3.5 opacity-80" />
+							<span>{item.installs}</span>
+						</span>
 					</div>
 
-					{/* Footer actions */}
-					<div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-(--text-quaternary)/25">
-						<div className="flex items-center gap-2.5 text-xs font-semibold text-(--text-tertiary)">
-							<button
-								ref={likeBtnRef}
-								{...likeBtnAttrs}
-								type="button"
-								onClick={e => {
-									e.stopPropagation();
-									onLike(item);
-								}}
-								className={`flex items-center gap-1 cursor-pointer duration-150 ${item.liked ? "text-pink-400" : "hover:text-(--text-primary)"}`}
-							>
-								{item.liked ? <HeartSolidIcon className="size-4" /> : <HeartOutlineIcon className="size-4" />}
-								<span>{item.likes}</span>
-							</button>
-							<span className="flex items-center gap-1">
-								<ArrowDownTrayIcon className="size-3.5 opacity-80" />
-								<span>{item.installs}</span>
-							</span>
-						</div>
-
-						<div className="flex items-center gap-1.5">
-							<button
-								ref={previewBtnRef}
-								{...previewBtnAttrs}
-								type="button"
-								onClick={e => {
-									e.stopPropagation();
-									onPreview(item);
-								}}
-								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${
-									isPreviewing
-										? "bg-(--accent) text-white"
-										: appDark
-											? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)"
-											: "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"
-								}`}
-							>
-								<EyeIcon className="size-4" />
-							</button>
-							<button
-								type="button"
-								disabled={installing}
-								onClick={e => {
-									e.stopPropagation();
-									onInstall(item);
-								}}
-								className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 disabled:opacity-50 ${
-									isActive
-										? appDark
-											? "bg-[#ffffff16] text-(--text-primary)"
-											: "bg-[#00000016] text-(--text-primary)"
-										: "bg-(--accent) text-white hover:brightness-110"
-								}`}
-							>
-								<HolyText text={installing ? "Installing…" : isActive ? "Active" : installedTheme ? "Apply" : "Install"} />
-							</button>
-						</div>
+					<div className="flex items-center gap-1.5">
+						<button
+							ref={previewBtnRef}
+							{...previewBtnAttrs}
+							type="button"
+							onClick={e => {
+								e.stopPropagation();
+								onPreview(item);
+							}}
+							className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${
+								isPreviewing ? "bg-(--accent) text-white" : appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"
+							}`}
+						>
+							<EyeIcon className="size-4" />
+						</button>
+						<button
+							type="button"
+							disabled={installing}
+							onClick={e => {
+								e.stopPropagation();
+								onInstall(item);
+							}}
+							className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 disabled:opacity-50 ${isActive ? (appDark ? "bg-[#ffffff16] text-(--text-primary)" : "bg-[#00000016] text-(--text-primary)") : "bg-(--accent) text-white hover:brightness-110"}`}
+						>
+							<HolyText text={installing ? "Installing…" : isActive ? "Active" : installedTheme ? "Apply" : "Install"} />
+						</button>
 					</div>
 				</div>
 			</div>
-		);
-	},
-);
+		</div>
+	);
+});
 
 StoreThemeCard.displayName = "StoreThemeCard";
 
 /** Modal to publish one of the user's local custom themes to the Web Store. */
-const PublishThemeModal = ({
-	localThemes,
-	appDark,
-	onClose,
-	onPublished,
-	onOpenCreator,
-}: {
-	localThemes: ThemeRecord[];
-	appDark: boolean;
-	onClose: () => void;
-	onPublished: (item: StoreItem) => void;
-	onOpenCreator: () => void;
-}) => {
+const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenCreator }: { localThemes: ThemeRecord[]; appDark: boolean; onClose: () => void; onPublished: (item: StoreItem) => void; onOpenCreator: () => void }) => {
 	const customThemes = useMemo(() => localThemes.filter(t => !t.bundled), [localThemes]);
 	const [selectedId, setSelectedId] = useState<string>(customThemes[0]?.id ?? "");
 	const selected = useMemo(() => customThemes.find(t => t.id === selectedId) ?? customThemes[0] ?? null, [customThemes, selectedId]);
@@ -361,9 +294,7 @@ const PublishThemeModal = ({
 	}, [onClose]);
 
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close", "aria-label": "Close publish dialog" });
-	const fieldCls = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${
-		appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"
-	}`;
+	const fieldCls = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`;
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -412,10 +343,7 @@ const PublishThemeModal = ({
 			}}
 			className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
 		>
-			<form
-				onSubmit={handleSubmit}
-				className="flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden"
-			>
+			<form onSubmit={handleSubmit} className="flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden">
 				<div className="flex items-center justify-between px-5 py-4 border-b border-(--text-quaternary)/25">
 					<div className="flex items-center gap-2.5">
 						<CloudArrowUpIcon className="size-6 text-(--accent)" />
@@ -455,9 +383,7 @@ const PublishThemeModal = ({
 												key={t.id}
 												type="button"
 												onClick={() => setSelectedId(t.id)}
-												className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-													picked ? "bg-(--accent) text-white" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"
-												}`}
+												className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${picked ? "bg-(--accent) text-white" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`}
 											>
 												<span className="size-3 rounded-full ring-1 ring-black/25" style={{ background: `linear-gradient(135deg, ${t.palette.primary} 50%, ${t.palette.accent} 50%)` }} />
 												<span>{t.name}</span>
@@ -496,11 +422,7 @@ const PublishThemeModal = ({
 							<button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer">
 								<HolyText text="Cancel" />
 							</button>
-							<button
-								type="submit"
-								disabled={!selected || !name.trim() || busy}
-								className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer"
-							>
+							<button type="submit" disabled={!selected || !name.trim() || busy} className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer">
 								<HolyText text={busy ? "Publishing…" : "Publish Live"} />
 							</button>
 						</div>
@@ -662,12 +584,7 @@ const StoreThemeDetailModal = ({
 						<HolyText as="span" text="Palette (click any swatch to copy hex)" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
 						<div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
 							{swatches.map(s => (
-								<button
-									key={s.label}
-									type="button"
-									onClick={() => void copyHex(s.hex)}
-									className={`flex items-center gap-2 p-2 rounded-lg text-left cursor-pointer duration-150 ${appDark ? "bg-[#ffffff0b] hover:bg-[#ffffff16]" : "bg-[#0000000d] hover:bg-[#00000018]"}`}
-								>
+								<button key={s.label} type="button" onClick={() => void copyHex(s.hex)} className={`flex items-center gap-2 p-2 rounded-lg text-left cursor-pointer duration-150 ${appDark ? "bg-[#ffffff0b] hover:bg-[#ffffff16]" : "bg-[#0000000d] hover:bg-[#00000018]"}`}>
 									<span className="size-6 rounded-lg ring-1 ring-black/25 shrink-0" style={{ backgroundColor: s.hex }} />
 									<div className="min-w-0">
 										<HolyText as="span" text={s.label} className="block text-[11px] font-semibold text-(--text-secondary) truncate" />
@@ -705,13 +622,7 @@ const StoreThemeDetailModal = ({
 
 				<div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-t border-(--text-quaternary)/25">
 					<div className="flex items-center gap-2">
-						<button
-							type="button"
-							onClick={() => onLike(item)}
-							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-								item.liked ? "bg-pink-500/20 text-pink-400" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"
-							}`}
-						>
+						<button type="button" onClick={() => onLike(item)} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer duration-150 ${item.liked ? "bg-pink-500/20 text-pink-400" : appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`}>
 							{item.liked ? <HeartSolidIcon className="size-4" /> : <HeartOutlineIcon className="size-4" />}
 							<span>{item.likes}</span>
 						</button>
@@ -721,19 +632,13 @@ const StoreThemeDetailModal = ({
 								onClose();
 								onRemix(item);
 							}}
-							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-								appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"
-							}`}
+							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`}
 						>
 							<DocumentDuplicateIcon className="size-4" />
 							<HolyText text="Remix" />
 						</button>
 						{me && !item.mine && !reportSent && (
-							<button
-								type="button"
-								onClick={() => setReporting(v => !v)}
-								className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/10 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => setReporting(v => !v)} className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/10 cursor-pointer duration-150">
 								<FlagIcon className="size-3.5" />
 								<HolyText text="Report" />
 							</button>
@@ -744,11 +649,7 @@ const StoreThemeDetailModal = ({
 									<HolyText text="Confirm Unpublish" />
 								</button>
 							) : (
-								<button
-									type="button"
-									onClick={() => setConfirmDelete(true)}
-									className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/15 cursor-pointer duration-150"
-								>
+								<button type="button" onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/15 cursor-pointer duration-150">
 									<TrashIcon className="size-3.5" />
 									<HolyText text="Unpublish" />
 								</button>
@@ -759,19 +660,12 @@ const StoreThemeDetailModal = ({
 						<button
 							type="button"
 							onClick={() => onPreview(item)}
-							className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-								isPreviewing ? "bg-(--accent)/20 text-(--accent)" : appDark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"
-							}`}
+							className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer duration-150 ${isPreviewing ? "bg-(--accent)/20 text-(--accent)" : appDark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"}`}
 						>
 							<EyeIcon className="size-4" />
 							<HolyText text={isPreviewing ? "Stop Preview" : "Preview Live"} />
 						</button>
-						<button
-							type="button"
-							disabled={installing}
-							onClick={() => onInstall(item)}
-							className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-50 cursor-pointer duration-150"
-						>
+						<button type="button" disabled={installing} onClick={() => onInstall(item)} className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-50 cursor-pointer duration-150">
 							<HolyText text={installing ? "Installing…" : isActive ? "Active" : installedTheme ? "Apply Theme" : "Install & Apply"} />
 						</button>
 					</div>
@@ -836,7 +730,9 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 	}, []);
 
 	useEffect(() => {
-		void getMe().then(setMe).catch(() => setMe(null));
+		void getMe()
+			.then(setMe)
+			.catch(() => setMe(null));
 		void refreshLocalThemes();
 		void initUserExtensions();
 	}, [refreshLocalThemes]);
@@ -1070,10 +966,7 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 		}
 	};
 
-	const pillCls = (on: boolean) =>
-		`relative z-10 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-			on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-		}`;
+	const pillCls = (on: boolean) => `relative z-10 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`;
 
 	return (
 		<div className={`size-full overflow-y-auto p-5 @tab-sm/tab:p-6 ${className}`}>
@@ -1094,18 +987,12 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 						<button
 							type="button"
 							onClick={() => openAboutTab(kind === "extension" ? "about:extensions" : "about:settings", kind === "extension" ? "Extensions" : "Settings")}
-							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-								dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000012] hover:bg-[#0000001e]"
-							}`}
+							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000012] hover:bg-[#0000001e]"}`}
 						>
 							<Cog6ToothIcon className="size-4 text-(--text-secondary)" />
 							<HolyText text={kind === "extension" ? "Manage Extensions" : "Local Themes"} />
 						</button>
-						<button
-							type="button"
-							onClick={handleOpenPublish}
-							className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={handleOpenPublish} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 							<CloudArrowUpIcon className="size-4" />
 							<HolyText text={!me ? "Sign in to Publish" : kind === "extension" ? "Submit Extension" : "Publish Theme"} />
 						</button>
@@ -1114,39 +1001,21 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 
 				{/* Kind Tabs: Themes / Extensions */}
 				<div className="flex flex-wrap items-center gap-2 border-b border-(--text-quaternary)/25 pb-3">
-					<SlidingPillGroup
-						value={kind}
-						watchKey={`${available}-${total}`}
-						className={`inline-flex items-center gap-1 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`}
-						thumbClassName="rounded-lg bg-(--accent)"
-					>
-						<button
-							type="button"
-							data-pill-value="theme"
-							onClick={() => switchKind("theme")}
-							className={`relative z-10 flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${
-								kind === "theme" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-							}`}
-						>
+					<SlidingPillGroup value={kind} watchKey={`${available}-${total}`} className={`inline-flex items-center gap-1 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`} thumbClassName="rounded-lg bg-(--accent)">
+						<button type="button" data-pill-value="theme" onClick={() => switchKind("theme")} className={`relative z-10 flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${kind === "theme" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 							<SwatchIcon className="size-4" />
 							<HolyText text="Themes" />
-							{kind === "theme" && available && total > 0 && (
-								<span className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/20 text-white">{total}</span>
-							)}
+							{kind === "theme" && available && total > 0 && <span className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/20 text-white">{total}</span>}
 						</button>
 						<button
 							type="button"
 							data-pill-value="extension"
 							onClick={() => switchKind("extension")}
-							className={`relative z-10 flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${
-								kind === "extension" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-							}`}
+							className={`relative z-10 flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${kind === "extension" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 						>
 							<PuzzlePieceIcon className="size-4" />
 							<HolyText text="Extensions" />
-							{kind === "extension" && available && total > 0 && (
-								<span className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/20 text-white">{total}</span>
-							)}
+							{kind === "extension" && available && total > 0 && <span className="px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-white/20 text-white">{total}</span>}
 						</button>
 					</SlidingPillGroup>
 				</div>
@@ -1160,18 +1029,11 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 							aria-label={kind === "extension" ? "Search store extensions" : "Search store themes"}
 							value={query}
 							onChange={e => setQuery(e.target.value)}
-							className={`w-full pl-9 pr-3 py-2 rounded-lg text-sm font-medium text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${
-								dark ? "bg-[#ffffff10]" : "bg-[#00000010]"
-							}`}
+							className={`w-full pl-9 pr-3 py-2 rounded-lg text-sm font-medium text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
 						/>
 					</div>
 
-					<SlidingPillGroup
-						value={filter}
-						watchKey={`${kind}-${Boolean(me)}`}
-						className={`inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`}
-						thumbClassName="rounded-lg bg-(--accent)"
-					>
+					<SlidingPillGroup value={filter} watchKey={`${kind}-${Boolean(me)}`} className={`inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`} thumbClassName="rounded-lg bg-(--accent)">
 						<button type="button" data-pill-value="all" className={pillCls(filter === "all")} onClick={() => setFilter("all")}>
 							<HolyText text="All" />
 						</button>
@@ -1197,11 +1059,7 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 
 					<div className="flex items-center gap-1.5">
 						<HolyText as="span" text="Sort:" className="text-xs font-semibold text-(--text-tertiary)" />
-						<SlidingPillGroup
-							value={sort}
-							className={`inline-flex items-center gap-0.5 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`}
-							thumbClassName="rounded-lg bg-(--accent)"
-						>
+						<SlidingPillGroup value={sort} className={`inline-flex items-center gap-0.5 p-1 rounded-xl ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`} thumbClassName="rounded-lg bg-(--accent)">
 							{(
 								[
 									["popular", "Popular"],
@@ -1243,20 +1101,12 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 						<HolyText as="h2" text="Community Store is Offline" className="text-lg font-bold" />
 						<HolyText
 							as="p"
-							text={
-								kind === "extension"
-									? "The online catalog isn't connected on this server yet. You can still build, import, and export custom extensions locally."
-									: "The online catalog isn't connected on this server yet. You can still design, import, and export custom themes locally."
-							}
+							text={kind === "extension" ? "The online catalog isn't connected on this server yet. You can still build, import, and export custom extensions locally." : "The online catalog isn't connected on this server yet. You can still design, import, and export custom themes locally."}
 							className="text-sm text-(--text-secondary) max-w-md"
 						/>
 						<button
 							type="button"
-							onClick={() =>
-								kind === "extension"
-									? setExtCreatorDraft({ name: "", description: "", author: "You", version: "1.0.0", matches: ["*"], runAt: "document-end", accentColor: "#fb74fe" })
-									: setCreatorDraft({ name: "", description: "", author: "You", palette: { ...DEFAULT_DARK_PALETTE } })
-							}
+							onClick={() => (kind === "extension" ? setExtCreatorDraft({ name: "", description: "", author: "You", version: "1.0.0", matches: ["*"], runAt: "document-end", accentColor: "#fb74fe" }) : setCreatorDraft({ name: "", description: "", author: "You", palette: { ...DEFAULT_DARK_PALETTE } }))}
 							className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
 						>
 							<HolyText text={kind === "extension" ? "Open Extension Creator" : "Open Theme Creator"} />
@@ -1267,28 +1117,10 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 				) : items.length === 0 ? (
 					<div className={`flex flex-col items-center gap-3 p-10 rounded-xl text-center ${dark ? "bg-[#ffffff08] ring-1 ring-[#ffffff12]" : "bg-[#00000008] ring-1 ring-[#00000012]"}`}>
 						{kind === "extension" ? <PuzzlePieceIcon className="size-10 text-(--accent) opacity-80" /> : <SwatchIcon className="size-10 text-(--accent) opacity-80" />}
-						<HolyText
-							as="h2"
-							text={
-								debouncedQuery || filter !== "all"
-									? kind === "extension"
-										? "No matching extensions"
-										: "No matching themes"
-									: kind === "extension"
-										? "Be the first to submit an extension"
-										: "Be the first to publish a theme"
-							}
-							className="text-lg font-bold"
-						/>
+						<HolyText as="h2" text={debouncedQuery || filter !== "all" ? (kind === "extension" ? "No matching extensions" : "No matching themes") : kind === "extension" ? "Be the first to submit an extension" : "Be the first to publish a theme"} className="text-lg font-bold" />
 						<HolyText
 							as="p"
-							text={
-								debouncedQuery || filter !== "all"
-									? "Try clearing your search or switching filters."
-									: kind === "extension"
-										? "Create a site style, userscript, or block rule pack and submit it for moderator review."
-										: "Build a palette in the Theme Creator and share it with everyone."
-							}
+							text={debouncedQuery || filter !== "all" ? "Try clearing your search or switching filters." : kind === "extension" ? "Create a site style, userscript, or block rule pack and submit it for moderator review." : "Build a palette in the Theme Creator and share it with everyone."}
 							className="text-sm text-(--text-secondary) max-w-md"
 						/>
 						<div className="flex items-center gap-2 pt-1">
@@ -1304,11 +1136,7 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 									<HolyText text="Reset Filters" />
 								</button>
 							)}
-							<button
-								type="button"
-								onClick={handleOpenPublish}
-								className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={handleOpenPublish} className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<HolyText text={!me ? "Sign in to Publish" : kind === "extension" ? "Submit an Extension" : "Publish a Theme"} />
 							</button>
 						</div>
@@ -1317,16 +1145,7 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 					<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-lg/tab:grid-cols-3 gap-4">
 						{items.map(item =>
 							item.kind === "extension" ? (
-								<StoreExtensionCard
-									key={item.id}
-									item={item}
-									appDark={dark}
-									installed={installedExtByStoreId.get(item.id)}
-									installing={installingId === item.id}
-									onOpenDetail={setDetailItem}
-									onInstall={handleInstallExtension}
-									onLike={handleLike}
-								/>
+								<StoreExtensionCard key={item.id} item={item} appDark={dark} installed={installedExtByStoreId.get(item.id)} installing={installingId === item.id} onOpenDetail={setDetailItem} onInstall={handleInstallExtension} onLike={handleLike} />
 							) : (
 								<StoreThemeCard
 									key={item.id}
@@ -1355,18 +1174,10 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 						<HolyRich as="span" className="text-xs sm:text-sm font-semibold">
 							Previewing <HolyDynamic className="font-bold">{previewItem.name}</HolyDynamic>
 						</HolyRich>
-						<button
-							type="button"
-							onClick={() => void handleInstall(previewItem)}
-							className="px-3 py-1 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={() => void handleInstall(previewItem)} className="px-3 py-1 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 							<HolyText text="Install" />
 						</button>
-						<button
-							type="button"
-							onClick={stopPreview}
-							className="px-2.5 py-1 rounded-lg text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={stopPreview} className="px-2.5 py-1 rounded-lg text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150">
 							<HolyText text="Stop" />
 						</button>
 					</div>,

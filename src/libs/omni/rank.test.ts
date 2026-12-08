@@ -115,11 +115,7 @@ test("top picks: jump back in, top sites and open tabs, at most eight, no defaul
 });
 
 test("inlineGhostCompletion returns the rest of sentence preserving typed casing and trailing space", () => {
-	const rows: Suggestion[] = [
-		defaultRow("How to get ketchup stains", searchOpts),
-		row("completion", "c:1", 0.68, { title: "how to get ketchup stains out of clothes" }),
-		row("completion", "c:2", 0.66, { title: "how to get ketchup stains out of white shirt" }),
-	];
+	const rows: Suggestion[] = [defaultRow("How to get ketchup stains", searchOpts), row("completion", "c:1", 0.68, { title: "how to get ketchup stains out of clothes" }), row("completion", "c:2", 0.66, { title: "how to get ketchup stains out of white shirt" })];
 	assert.deepEqual(inlineGhostCompletion("How to get ketchup stains", rows, -1), {
 		suffix: " out of clothes",
 		full: "How to get ketchup stains out of clothes",

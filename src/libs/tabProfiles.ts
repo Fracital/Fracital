@@ -146,7 +146,10 @@ export const switchProfile = (id: string) => {
 		groups: next.groups ?? [],
 		groupsOrdered: !!next.groupsOrdered,
 		layout: next.layout ?? [],
-		splits: sanitizeSplits(next.splits, nextTabs.map(t => t.id)),
+		splits: sanitizeSplits(
+			next.splits,
+			nextTabs.map(t => t.id),
+		),
 	});
 };
 

@@ -201,11 +201,7 @@ export const RufflePlayer = ({
 				<div className="absolute inset-0 flex items-center justify-center bg-(--primary) overflow-hidden">
 					{artwork && <img src={artwork} alt="" aria-hidden="true" className="absolute inset-0 size-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none select-none" />}
 					<div className="relative z-10 flex flex-col items-center gap-3 px-6 text-center">
-						{artwork ? (
-							<img src={artwork} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" />
-						) : (
-							<div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
-						)}
+						{artwork ? <img src={artwork} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" /> : <div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />}
 						<div className="flex flex-col items-center gap-1">
 							{title && <span className="text-base font-bold text-(--text-primary)">{title}</span>}
 							<span className="text-xs font-medium text-(--text-secondary)">
@@ -225,11 +221,7 @@ export const RufflePlayer = ({
 							<HolyText text="Could not load game" />
 						</span>
 						<span className="text-sm text-(--text-secondary)">{error}</span>
-						<button
-							type="button"
-							onClick={() => setRetryCount(c => c + 1)}
-							className="mt-1 px-4 py-1.5 rounded-lg bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={() => setRetryCount(c => c + 1)} className="mt-1 px-4 py-1.5 rounded-lg bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150">
 							<HolyText text="Try again" />
 						</button>
 					</div>

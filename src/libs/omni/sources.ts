@@ -237,10 +237,7 @@ export const pickParts = (): PickParts => {
 		.filter(s => !open.has(s.canonical))
 		.map(s => siteRow(s.url, s.title, s.icon, 1));
 	const { entries, trending, remove } = useSearchHistory.getState();
-	const topSearches: Suggestion[] = [
-		...topPersonalSearches(entries).map((e, i) => completionRow(e.query, 1 - i * 0.01, "history", () => remove(e.key))),
-		...trending.map((t, i) => completionRow(t, 0.8 - i * 0.01, "trending")),
-	];
+	const topSearches: Suggestion[] = [...topPersonalSearches(entries).map((e, i) => completionRow(e.query, 1 - i * 0.01, "history", () => remove(e.key))), ...trending.map((t, i) => completionRow(t, 0.8 - i * 0.01, "trending"))];
 	return {
 		recentGames,
 		lastSong: last ? playerSongRow(last, 1) : null,

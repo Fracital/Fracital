@@ -51,23 +51,7 @@ export const GameBarButton = ({
 };
 
 /** Dropdown popover anchored inside the GameStage bar; holds an auto-hiding floating HUD open while visible. */
-export const GameBarPopover = ({
-	open,
-	onClose,
-	trigger,
-	align = "right",
-	widthClass = "w-56",
-	dark,
-	children,
-}: {
-	open: boolean;
-	onClose: () => void;
-	trigger: ReactNode;
-	align?: "left" | "right";
-	widthClass?: string;
-	dark: boolean;
-	children: ReactNode;
-}) => {
+export const GameBarPopover = ({ open, onClose, trigger, align = "right", widthClass = "w-56", dark, children }: { open: boolean; onClose: () => void; trigger: ReactNode; align?: "left" | "right"; widthClass?: string; dark: boolean; children: ReactNode }) => {
 	const wrapRef = useRef<HTMLDivElement>(null);
 	useHoldBar(open);
 
@@ -91,12 +75,7 @@ export const GameBarPopover = ({
 		<div ref={wrapRef} className="relative flex items-center">
 			{trigger}
 			{open && (
-				<div
-					role="dialog"
-					className={`absolute top-full mt-4 z-40 ${align === "right" ? "right-0" : "left-0"} ${widthClass} p-3 rounded-xl shadow-[0_14px_38px_#00000068] backdrop-blur-md ${
-						dark ? "bg-(--secondary)/96 border border-[#ffffff1a]" : "bg-(--secondary)/96 border border-[#00000018]"
-					}`}
-				>
+				<div role="dialog" className={`absolute top-full mt-4 z-40 ${align === "right" ? "right-0" : "left-0"} ${widthClass} p-3 rounded-xl shadow-[0_14px_38px_#00000068] backdrop-blur-md ${dark ? "bg-(--secondary)/96 border border-[#ffffff1a]" : "bg-(--secondary)/96 border border-[#00000018]"}`}>
 					{children}
 				</div>
 			)}
@@ -196,23 +175,15 @@ export const GameStage = ({ containerRef, barStart, barEnd, overlay, ambientArtw
 	const barVisible = bar.inFlow || bar.shown;
 
 	const surfaceClass = floating
-		? `w-fit max-w-[calc(100%-1rem)] rounded-full px-2.5 py-1.5 backdrop-blur-md shadow-[0_12px_34px_#00000068] ${
-				dark ? "bg-(--secondary)/92 border border-[#ffffff1c]" : "bg-(--secondary)/94 border border-[#00000016]"
-			}`
-		: `w-full rounded-xl px-2 py-1.5 shadow-none ${
-				dark ? "bg-[#ffffff10] border border-[#ffffff10]" : "bg-[#0000000d] border border-[#00000010]"
-			}`;
+		? `w-fit max-w-[calc(100%-1rem)] rounded-full px-2.5 py-1.5 backdrop-blur-md shadow-[0_12px_34px_#00000068] ${dark ? "bg-(--secondary)/92 border border-[#ffffff1c]" : "bg-(--secondary)/94 border border-[#00000016]"}`
+		: `w-full rounded-xl px-2 py-1.5 shadow-none ${dark ? "bg-[#ffffff10] border border-[#ffffff10]" : "bg-[#0000000d] border border-[#00000010]"}`;
 
 	const topPosClass = bar.inFlow ? (fullscreen ? "top-2" : "top-0") : fullscreen ? "top-4.5" : "top-2.5";
 
 	return (
 		<div ref={containerRef} className={`relative flex flex-1 flex-col min-h-0 overflow-clip ${fullscreen ? "bg-(--primary) p-2" : ""}`}>
 			{/* Smoothly reserves top space while the bar is locked in flow, collapsing cleanly when unlocked to float. */}
-			<div
-				aria-hidden="true"
-				className="shrink-0 transition-[height,margin] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
-				style={{ height: bar.inFlow ? barHeight : 0, marginBottom: bar.inFlow ? 8 : 0 }}
-			/>
+			<div aria-hidden="true" className="shrink-0 transition-[height,margin] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ height: bar.inFlow ? barHeight : 0, marginBottom: bar.inFlow ? 8 : 0 }} />
 
 			{/* Single always-mounted bar: morphs smoothly between docked top bar and floating HUD pill, and slides smoothly in/out. */}
 			<BarHoldContext.Provider value={bar.hold}>
@@ -223,12 +194,7 @@ export const GameStage = ({ containerRef, barStart, barEnd, overlay, ambientArtw
 						barVisible ? "translate-y-0 scale-100 opacity-100" : "-translate-y-[calc(100%+1.5rem)] scale-[0.95] opacity-0"
 					}`}
 				>
-					<div
-						ref={barRef}
-						className={`flex items-center justify-between gap-2 transition-[width,border-radius,padding,background-color,box-shadow,border-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							barVisible ? "pointer-events-auto" : "pointer-events-none"
-						} ${surfaceClass}`}
-					>
+					<div ref={barRef} className={`flex items-center justify-between gap-2 transition-[width,border-radius,padding,background-color,box-shadow,border-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${barVisible ? "pointer-events-auto" : "pointer-events-none"} ${surfaceClass}`}>
 						<div className="flex min-w-0 items-center gap-2">{barStart}</div>
 						<div className="flex shrink-0 items-center gap-1">
 							{barEnd}
@@ -263,24 +229,11 @@ export const GameStage = ({ containerRef, barStart, barEnd, overlay, ambientArtw
 													{bar.pinned ? <LockClosedIcon className="size-4.5" /> : <LockOpenIcon className="size-4.5" />}
 												</GameBarButton>
 											) : (
-												<GameBarButton
-													label="Hide the bar"
-													shape={floating ? "p-1.5 rounded-full" : "p-2 rounded-lg"}
-													onClick={() => bar.setOpen(false)}
-													onContextMenu={openMenu}
-													dark={dark}
-												>
+												<GameBarButton label="Hide the bar" shape={floating ? "p-1.5 rounded-full" : "p-2 rounded-lg"} onClick={() => bar.setOpen(false)} onContextMenu={openMenu} dark={dark}>
 													<ChevronUpIcon className="size-4.5" />
 												</GameBarButton>
 											)}
-											<GameBarButton
-												label="Bar settings"
-												expanded={open}
-												quiet
-												shape={floating ? "self-stretch pl-0.5 pr-1.5 rounded-r-full" : "self-stretch pl-0.5 pr-1.5 rounded-r-lg"}
-												onClick={toggle}
-												dark={dark}
-											>
+											<GameBarButton label="Bar settings" expanded={open} quiet shape={floating ? "self-stretch pl-0.5 pr-1.5 rounded-r-full" : "self-stretch pl-0.5 pr-1.5 rounded-r-lg"} onClick={toggle} dark={dark}>
 												<ChevronDownIcon className={`size-3.5 duration-200 ${open ? "rotate-180" : "group-hover:translate-y-0.5"}`} />
 											</GameBarButton>
 										</div>
@@ -293,14 +246,7 @@ export const GameStage = ({ containerRef, barStart, barEnd, overlay, ambientArtw
 			</BarHoldContext.Provider>
 
 			<div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black">
-				{ambientArtwork && (
-					<img
-						src={ambientArtwork}
-						alt=""
-						aria-hidden="true"
-						className="pointer-events-none select-none absolute inset-0 size-full object-cover scale-125 blur-3xl opacity-28"
-					/>
-				)}
+				{ambientArtwork && <img src={ambientArtwork} alt="" aria-hidden="true" className="pointer-events-none select-none absolute inset-0 size-full object-cover scale-125 blur-3xl opacity-28" />}
 				<div className="relative z-10 flex items-center justify-center size-full">{children}</div>
 				{/* Unlocked: subtle top-center grab nub that fades out smoothly as the floating HUD glides down. */}
 				{bar.autoHide && (

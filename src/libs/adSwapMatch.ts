@@ -113,16 +113,7 @@ export function hasAdToken(id: string, className: string): boolean {
  * single renderer main thread as Fracital. In-page ad injections still run on these hosts, but
  * capped to 1 delayed slot so they never starve playback or freeze low-spec Chromebooks.
  */
-const HEAVY_SPA_HOSTS = [
-	"youtube.com",
-	"youtu.be",
-	"twitch.tv",
-	"discord.com",
-	"tiktok.com",
-	"kick.com",
-	"netflix.com",
-	"spotify.com",
-];
+const HEAVY_SPA_HOSTS = ["youtube.com", "youtu.be", "twitch.tv", "discord.com", "tiktok.com", "kick.com", "netflix.com", "spotify.com"];
 
 export function isHeavySpaHost(pageUrl: string): boolean {
 	try {
@@ -199,11 +190,7 @@ export function matchNativePlacement(pageUrl: string): NativePlacementSpec | nul
 				revSlot: "leaderboard-swap-1",
 				width: 728,
 				height: 90,
-				selectors: [
-					"ytd-browse[page-subtype='home'] ytd-rich-grid-renderer > #contents",
-					"ytd-browse[page-subtype='home'] ytd-rich-grid-renderer #contents",
-					"ytd-rich-grid-renderer > #contents",
-				],
+				selectors: ["ytd-browse[page-subtype='home'] ytd-rich-grid-renderer > #contents", "ytd-browse[page-subtype='home'] ytd-rich-grid-renderer #contents", "ytd-rich-grid-renderer > #contents"],
 				insertMode: "before",
 				minContainerWidth: 730,
 				maxCardWidth: 760,

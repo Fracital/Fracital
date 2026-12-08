@@ -21,7 +21,10 @@ const toHexColor = (raw: string | null | undefined, fallback: string): string =>
 	}
 	const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(value);
 	if (rgb) {
-		const hex = (n: string) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0");
+		const hex = (n: string) =>
+			Math.max(0, Math.min(255, Number(n)))
+				.toString(16)
+				.padStart(2, "0");
 		return `#${hex(rgb[1])}${hex(rgb[2])}${hex(rgb[3])}`;
 	}
 	return fallback;
@@ -123,15 +126,7 @@ export const registerStudioLanguages = (monaco: Monaco): void => {
 						insertTextRules,
 						range,
 						detail: "Fracital Extension · Watch DOM mutations",
-						insertText: [
-							"const run = () => {",
-							"\tdocument.querySelectorAll(\"${1:.selector}\").forEach(el => {",
-							"\t\t${2:el.remove();}",
-							"\t});",
-							"};",
-							"run();",
-							"new MutationObserver(run).observe(document.documentElement, { childList: true, subtree: true });",
-						].join("\n"),
+						insertText: ["const run = () => {", '\tdocument.querySelectorAll("${1:.selector}").forEach(el => {', "\t\t${2:el.remove();}", "\t});", "};", "run();", "new MutationObserver(run).observe(document.documentElement, { childList: true, subtree: true });"].join("\n"),
 					},
 					{
 						label: "fr-shortcut",
@@ -139,14 +134,7 @@ export const registerStudioLanguages = (monaco: Monaco): void => {
 						insertTextRules,
 						range,
 						detail: "Fracital Extension · Keyboard shortcut listener",
-						insertText: [
-							"window.addEventListener(\"keydown\", (e) => {",
-							"\tif (e.altKey && e.key.toLowerCase() === \"${1:f}\") {",
-							"\t\te.preventDefault();",
-							"\t\t${2:document.documentElement.classList.toggle(\"fr-active\");}",
-							"\t}",
-							"});",
-						].join("\n"),
+						insertText: ['window.addEventListener("keydown", (e) => {', '\tif (e.altKey && e.key.toLowerCase() === "${1:f}") {', "\t\te.preventDefault();", '\t\t${2:document.documentElement.classList.toggle("fr-active");}', "\t}", "});"].join("\n"),
 					},
 					{
 						label: "fr-style",
@@ -154,11 +142,7 @@ export const registerStudioLanguages = (monaco: Monaco): void => {
 						insertTextRules,
 						range,
 						detail: "Fracital Extension · Inject dynamic <style> tag",
-						insertText: [
-							"const style = document.createElement(\"style\");",
-							"style.textContent = `${1:body { outline: none; }}`;",
-							"(document.head || document.documentElement).appendChild(style);",
-						].join("\n"),
+						insertText: ['const style = document.createElement("style");', "style.textContent = `${1:body { outline: none; }}`;", "(document.head || document.documentElement).appendChild(style);"].join("\n"),
 					},
 				],
 			};
@@ -206,14 +190,7 @@ export const EXTENSION_TEMPLATES: readonly ExtensionTemplate[] = [
 		accentColor: "#34d399",
 		matches: ["*"],
 		runAt: "document-start",
-		blockRules: [
-			"# Common analytics & telemetry endpoints",
-			"*://*.google-analytics.com/*",
-			"*://*.googletagmanager.com/*",
-			"*://*.doubleclick.net/*",
-			"*://*.hotjar.com/*",
-			"*://*.segment.io/*",
-		],
+		blockRules: ["# Common analytics & telemetry endpoints", "*://*.google-analytics.com/*", "*://*.googletagmanager.com/*", "*://*.doubleclick.net/*", "*://*.hotjar.com/*", "*://*.segment.io/*"],
 	},
 	{
 		id: "reading-helper",

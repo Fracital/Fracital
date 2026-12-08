@@ -254,10 +254,7 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 						void controllerPromise
 							.then(ctrl => {
 								const siteOriginFn = (ctrl as unknown as { siteOrigin?: (url: string) => Promise<string | null> }).siteOrigin;
-								return Promise.all([
-									ctrl.route(adUrl),
-									ctrl.siteMode && typeof siteOriginFn === "function" ? siteOriginFn.call(ctrl, adUrl).catch(() => null) : Promise.resolve(null),
-								]);
+								return Promise.all([ctrl.route(adUrl), ctrl.siteMode && typeof siteOriginFn === "function" ? siteOriginFn.call(ctrl, adUrl).catch(() => null) : Promise.resolve(null)]);
 							})
 							.then(([routed, siteOrigin]) => {
 								if (siteOrigin && siteOrigin !== window.location.origin) {

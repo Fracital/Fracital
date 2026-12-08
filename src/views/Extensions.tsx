@@ -1,18 +1,4 @@
-import {
-	ArrowDownTrayIcon,
-	ArrowUpTrayIcon,
-	CloudArrowUpIcon,
-	CodeBracketIcon,
-	PaintBrushIcon,
-	PauseIcon,
-	PencilSquareIcon,
-	PlusIcon,
-	PuzzlePieceIcon,
-	ShieldExclamationIcon,
-	ShoppingBagIcon,
-	TrashIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, CloudArrowUpIcon, CodeBracketIcon, PaintBrushIcon, PauseIcon, PencilSquareIcon, PlusIcon, PuzzlePieceIcon, ShieldExclamationIcon, ShoppingBagIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useRef, useState } from "react";
 import { ExtensionCreator, type ExtensionCreatorDraft } from "../components/ExtensionCreator";
@@ -23,16 +9,7 @@ import { EXTENSIONS } from "../extensions/registry";
 import { useExtensionsStore } from "../extensions/runtime";
 import { saveExtensionSettings, useExtensionSettings } from "../extensions/state";
 import type { Extension, ExtensionSettings } from "../extensions/types";
-import {
-	deleteUserExtension,
-	exportExtensionJson,
-	initUserExtensions,
-	parseImportedExtension,
-	saveUserExtension,
-	updateUserExtensionSettings,
-	useUserExtensionsStore,
-	type UserExtensionRecord,
-} from "../extensions/userExtensions";
+import { deleteUserExtension, exportExtensionJson, initUserExtensions, parseImportedExtension, saveUserExtension, updateUserExtensionSettings, useUserExtensionsStore, type UserExtensionRecord } from "../extensions/userExtensions";
 import { getMe } from "../libs/auth";
 import { useHolyAttr } from "../libs/holy-attr";
 import { openInStudio } from "../libs/studioNav";
@@ -114,9 +91,7 @@ const Extensions = ({ className = "" }: { className?: string }) => {
 		}
 	};
 
-	const btnGhost = `flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 shrink-0 ${
-		dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000012] hover:bg-[#0000001e]"
-	}`;
+	const btnGhost = `flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 shrink-0 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000012] hover:bg-[#0000001e]"}`;
 
 	return (
 		<div className={`size-full overflow-y-auto p-6 ${className}`}>
@@ -124,19 +99,11 @@ const Extensions = ({ className = "" }: { className?: string }) => {
 				<div className="flex flex-wrap items-start justify-between gap-3">
 					<div className="flex flex-col gap-1">
 						<HolyText as="h1" className="text-3xl font-bold" text="Extensions" />
-						<HolyText
-							as="p"
-							className="text-sm text-(--text-secondary)"
-							text="Add styles, userscripts, and block rules to the sites you visit. Extensions run only inside proxied tabs, and you can pause any of them per site."
-						/>
+						<HolyText as="p" className="text-sm text-(--text-secondary)" text="Add styles, userscripts, and block rules to the sites you visit. Extensions run only inside proxied tabs, and you can pause any of them per site." />
 					</div>
 					<div className="flex flex-wrap items-center gap-2 shrink-0">
 						<input ref={importRef} type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
-						<button
-							type="button"
-							onClick={() => openInStudio({ newExt: true })}
-							className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 shrink-0"
-						>
+						<button type="button" onClick={() => openInStudio({ newExt: true })} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 shrink-0">
 							<CodeBracketIcon className="size-4" />
 							<HolyText text="Code in Studio" />
 						</button>
@@ -254,30 +221,14 @@ const ActionBtn = ({ label, onClick, danger = false, children }: { label: string
 			{...placeholder}
 			type="button"
 			onClick={onClick}
-			className={`flex items-center justify-center size-8 rounded-lg cursor-pointer duration-150 ${
-				danger ? "text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/15" : "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-(--text-primary)/10"
-			}`}
+			className={`flex items-center justify-center size-8 rounded-lg cursor-pointer duration-150 ${danger ? "text-(--text-tertiary) hover:text-red-400 hover:bg-red-500/15" : "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-(--text-primary)/10"}`}
 		>
 			{children}
 		</button>
 	);
 };
 
-const UserExtensionCard = ({
-	ext,
-	dark,
-	sharing,
-	onEdit,
-	onShare,
-	onDelete,
-}: {
-	ext: UserExtensionRecord;
-	dark: boolean;
-	sharing: boolean;
-	onEdit: () => void;
-	onShare: () => void;
-	onDelete: () => void;
-}) => {
+const UserExtensionCard = ({ ext, dark, sharing, onEdit, onShare, onDelete }: { ext: UserExtensionRecord; dark: boolean; sharing: boolean; onEdit: () => void; onShare: () => void; onDelete: () => void }) => {
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const blocked = useExtensionsStore(state => state.blocked[`user:${ext.id}`] ?? 0);
 
@@ -299,19 +250,12 @@ const UserExtensionCard = ({
 		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 	};
 
-	const siteLabel = ext.matches.includes("*")
-		? "All sites"
-		: ext.matches.length <= 2
-			? ext.matches.join(", ")
-			: `${ext.matches.slice(0, 2).join(", ")} +${ext.matches.length - 2}`;
+	const siteLabel = ext.matches.includes("*") ? "All sites" : ext.matches.length <= 2 ? ext.matches.join(", ") : `${ext.matches.slice(0, 2).join(", ")} +${ext.matches.length - 2}`;
 
 	return (
 		<section className={`flex flex-col gap-3.5 p-4 rounded-xl inset-shadow-(--inset-shadow-secondary) ${dark ? "bg-[#ffffff08]" : "bg-[#00000008]"}`}>
 			<div className="flex items-start gap-3">
-				<span
-					className="flex size-11 shrink-0 items-center justify-center rounded-lg text-white duration-150 shadow-sm"
-					style={{ backgroundColor: ext.enabled ? ext.accentColor : undefined, opacity: ext.enabled ? 1 : 0.45 }}
-				>
+				<span className="flex size-11 shrink-0 items-center justify-center rounded-lg text-white duration-150 shadow-sm" style={{ backgroundColor: ext.enabled ? ext.accentColor : undefined, opacity: ext.enabled ? 1 : 0.45 }}>
 					<PuzzlePieceIcon className="size-6" />
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -319,9 +263,7 @@ const UserExtensionCard = ({
 						{/* Extension name and version: data values. */}
 						<h3 className="text-lg font-bold truncate">{ext.name}</h3>
 						<span className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold ${dark ? "bg-[#ffffff12]" : "bg-[#00000010]"}`}>v{ext.version}</span>
-						{ext.storeId && (
-							<HolyText as="span" text="Store" className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-(--accent)/20 text-(--accent)" />
-						)}
+						{ext.storeId && <HolyText as="span" text="Store" className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-(--accent)/20 text-(--accent)" />}
 					</div>
 					{ext.description && <p className="text-sm text-(--text-secondary)">{ext.description}</p>}
 					<div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-(--text-tertiary)">

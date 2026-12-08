@@ -59,19 +59,7 @@ window.__setMuted=function(m){M=!!m;apply()};
 window.__setVolume=function(v){var n=Number(v);V=Number.isFinite(n)?Math.max(0,Math.min(1,n)):1;apply()};
 })()<\/script>`;
 
-export const HTMLPlayer = ({
-	folderPath,
-	gameFile = "index.html",
-	className = "",
-	width = "100%",
-	height = "100%",
-	muted = false,
-	volume = 1,
-	crispPixels = false,
-	title,
-	artwork,
-	frameRef,
-}: HTMLPlayerProps) => {
+export const HTMLPlayer = ({ folderPath, gameFile = "index.html", className = "", width = "100%", height = "100%", muted = false, volume = 1, crispPixels = false, title, artwork, frameRef }: HTMLPlayerProps) => {
 	const internalRef = useRef<HTMLIFrameElement>(null);
 	const iframeRef = frameRef ?? internalRef;
 	const [error, setError] = useState<string | null>(null);
@@ -205,25 +193,13 @@ export const HTMLPlayer = ({
 	return (
 		<div className={`relative flex items-center justify-center ${className}`} style={{ width, height }}>
 			{htmlContent && (
-				<iframe
-					ref={iframeRef}
-					srcDoc={htmlContent}
-					className={`w-full h-full ${crispPixels ? "[image-rendering:pixelated]" : ""}`}
-					title={title || "HTML Game"}
-					sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock"
-					onLoad={handleIframeLoad}
-					onError={handleIframeError}
-				/>
+				<iframe ref={iframeRef} srcDoc={htmlContent} className={`w-full h-full ${crispPixels ? "[image-rendering:pixelated]" : ""}`} title={title || "HTML Game"} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock" onLoad={handleIframeLoad} onError={handleIframeError} />
 			)}
 			{loading && (
 				<div className="absolute inset-0 flex items-center justify-center bg-(--primary) overflow-hidden">
 					{artwork && <img src={artwork} alt="" aria-hidden="true" className="absolute inset-0 size-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none select-none" />}
 					<div className="relative z-10 flex flex-col items-center gap-3 px-6 text-center">
-						{artwork ? (
-							<img src={artwork} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" />
-						) : (
-							<div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
-						)}
+						{artwork ? <img src={artwork} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" /> : <div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />}
 						<div className="flex flex-col items-center gap-1">
 							{title && <span className="text-base font-bold text-(--text-primary)">{title}</span>}
 							<span className="text-xs font-medium text-(--text-secondary)">
@@ -243,11 +219,7 @@ export const HTMLPlayer = ({
 							<HolyText text="Could not load game" />
 						</span>
 						<span className="text-sm text-(--text-secondary)">{error}</span>
-						<button
-							type="button"
-							onClick={() => setRetryCount(c => c + 1)}
-							className="mt-1 px-4 py-1.5 rounded-lg bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={() => setRetryCount(c => c + 1)} className="mt-1 px-4 py-1.5 rounded-lg bg-(--accent-opaque) text-white text-xs font-semibold hover:brightness-110 cursor-pointer duration-150">
 							<HolyText text="Try again" />
 						</button>
 					</div>

@@ -972,22 +972,14 @@ export const HomeSnow = memo(function HomeSnow({ showSnow, maxParticles, festive
 					<div
 						className="absolute inset-x-0 top-0 h-64"
 						style={{
-							background: dark
-								? "radial-gradient(65% 85% at 50% 0%, rgba(230, 57, 70, 0.14) 0%, rgba(251, 191, 36, 0.06) 42%, rgba(56, 189, 248, 0.04) 68%, transparent 100%)"
-								: "radial-gradient(65% 85% at 50% 0%, rgba(56, 189, 248, 0.16) 0%, rgba(214, 40, 57, 0.07) 48%, transparent 100%)",
+							background: dark ? "radial-gradient(65% 85% at 50% 0%, rgba(230, 57, 70, 0.14) 0%, rgba(251, 191, 36, 0.06) 42%, rgba(56, 189, 248, 0.04) 68%, transparent 100%)" : "radial-gradient(65% 85% at 50% 0%, rgba(56, 189, 248, 0.16) 0%, rgba(214, 40, 57, 0.07) 48%, transparent 100%)",
 						}}
 					/>
 
 					{/* Delicate twinkling holiday string lights along the top edge */}
 					<div className="absolute inset-x-0 top-0 h-10">
 						<svg viewBox={`0 0 100 ${WIRE_VIEW_H}`} preserveAspectRatio="none" className="size-full opacity-90">
-							<path
-								d={WIRE_PATH_D}
-								fill="none"
-								stroke={dark ? "rgba(255,255,255,0.18)" : "rgba(18,38,32,0.22)"}
-								strokeWidth="1.25"
-								vectorEffect="non-scaling-stroke"
-							/>
+							<path d={WIRE_PATH_D} fill="none" stroke={dark ? "rgba(255,255,255,0.18)" : "rgba(18,38,32,0.22)"} strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
 						</svg>
 						{LIGHT_BULBS.map((b, idx) => (
 							<span

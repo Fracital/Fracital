@@ -324,18 +324,7 @@ export function fsrv() {
 					type: albumType(r.collectionName),
 				}));
 			// Profile pictures come from Deezer (cached); iTunes has none.
-			const briefRawArtists = brief
-				? rankArtists(
-						q,
-						[
-							...new Map(
-								tracks
-									.filter((t: any) => t.artistId && t.artist)
-									.map((t: any) => [String(t.artist).trim().toLowerCase(), { id: t.artistId as string, name: t.artist as string, picture: "" }]),
-							).values(),
-						],
-					).slice(0, 3)
-				: [];
+			const briefRawArtists = brief ? rankArtists(q, [...new Map(tracks.filter((t: any) => t.artistId && t.artist).map((t: any) => [String(t.artist).trim().toLowerCase(), { id: t.artistId as string, name: t.artist as string, picture: "" }])).values()]).slice(0, 3) : [];
 			const artists = brief
 				? await Promise.all(
 						briefRawArtists.map(async a => {
@@ -601,9 +590,7 @@ export function fsrv() {
 		];
 		if (boot.accent) vars.push(`--accent:${boot.accent}`);
 		const bootStyle = `<style id="${SSR_BOOT_STYLE_ID}">:root{${vars.join(";")}}</style>`;
-		let out = html
-			.replace(/(<html\b[^>]*style=["'][^"']*background\s*:\s*)#[0-9a-f]{3,8}/i, `$1${bg}`)
-			.replace(/(<meta\s+name=(?:"theme-color"|theme-color)\s+content=)(?:"#[0-9a-f]{3,8}"|#[0-9a-f]{3,8})/i, `$1${bg}`);
+		let out = html.replace(/(<html\b[^>]*style=["'][^"']*background\s*:\s*)#[0-9a-f]{3,8}/i, `$1${bg}`).replace(/(<meta\s+name=(?:"theme-color"|theme-color)\s+content=)(?:"#[0-9a-f]{3,8}"|#[0-9a-f]{3,8})/i, `$1${bg}`);
 		if (/<\/head>/i.test(out)) return out.replace(/<\/head>/i, () => `${bootStyle}</head>`);
 		if (/<body\b/i.test(out)) return out.replace(/<body\b/i, m => `${bootStyle}${m}`);
 		return `${bootStyle}${out}`;

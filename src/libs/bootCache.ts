@@ -16,8 +16,7 @@ export interface BootLayout {
 	tabsPos?: BootTabsPosition;
 }
 
-const normalizeTabsPos = (value: unknown, fallbackLeft = false): BootTabsPosition =>
-	value === "left" || value === "right" || value === "top" || value === "bottom" ? value : fallbackLeft ? "left" : "right";
+const normalizeTabsPos = (value: unknown, fallbackLeft = false): BootTabsPosition => (value === "left" || value === "right" || value === "top" || value === "bottom" ? value : fallbackLeft ? "left" : "right");
 
 export interface BootAccount {
 	id: string;

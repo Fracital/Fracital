@@ -51,11 +51,7 @@ const tick = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 const fmtAvg = (v: number) => (v === 0 ? "0" : v < 10 ? String(Math.round(v * 10) / 10) : formatCount(Math.round(v)));
 
 const ViewToggle = ({ view, onChange, dark }: { view: View; onChange: (v: View) => void; dark: boolean }) => (
-	<SlidingPillGroup
-		value={view}
-		className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`}
-		thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}
-	>
+	<SlidingPillGroup value={view} className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`} thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}>
 		{(["week", "pattern"] as const).map(v => {
 			const active = view === v;
 			return (
@@ -63,9 +59,7 @@ const ViewToggle = ({ view, onChange, dark }: { view: View; onChange: (v: View) 
 					key={v}
 					type="button"
 					data-pill-value={v}
-					className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-						active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"
-					}`}
+					className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 					onClick={() => onChange(v)}
 				>
 					<HolyText text={v === "week" ? "Week" : "Pattern"} />
@@ -111,13 +105,7 @@ export const ActivityPanel = ({ hours: data, dark }: { hours: ActivityHour[] | n
 							onClick={() => setSeries(s.key)}
 							aria-pressed={on}
 							className={`flex flex-col gap-0.5 rounded-xl border p-3 text-left cursor-pointer duration-150 ${
-								dark
-									? on
-										? "bg-[#ffffff14] border-transparent"
-										: "bg-[#ffffff07] border-[#ffffff18] hover:bg-[#ffffff10] hover:border-[#ffffff2c]"
-									: on
-										? "bg-[#0000000e] border-transparent"
-										: "bg-[#00000005] border-[#00000018] hover:bg-[#0000000a] hover:border-[#0000002c]"
+								dark ? (on ? "bg-[#ffffff14] border-transparent" : "bg-[#ffffff07] border-[#ffffff18] hover:bg-[#ffffff10] hover:border-[#ffffff2c]") : on ? "bg-[#0000000e] border-transparent" : "bg-[#00000005] border-[#00000018] hover:bg-[#0000000a] hover:border-[#0000002c]"
 							}`}
 							style={on ? { borderColor: color(s.key), boxShadow: `inset 0 0 0 1px ${color(s.key)}` } : undefined}
 						>
@@ -214,38 +202,18 @@ const useCellHover = (rows: number, cols: number, initial: Cell | null) => {
 	return { cell, pos, bind, cellProps };
 };
 
-const ChartTip = ({
-	pos,
-	heading,
-	range,
-	subtitle,
-	rows,
-	selected,
-	dark,
-}: {
-	pos: TipPos;
-	heading: React.ReactNode;
-	range: string;
-	subtitle?: React.ReactNode;
-	rows: { key: Series; label: string; value: string; color: string }[];
-	selected: Series;
-	dark: boolean;
-}) => (
+const ChartTip = ({ pos, heading, range, subtitle, rows, selected, dark }: { pos: TipPos; heading: React.ReactNode; range: string; subtitle?: React.ReactNode; rows: { key: Series; label: string; value: string; color: string }[]; selected: Series; dark: boolean }) => (
 	<div
 		role="tooltip"
 		className={`absolute z-20 pointer-events-none rounded-xl border backdrop-blur-md transition-[left,top] duration-100 ease-out ${
-			dark
-				? "bg-(--secondary)/95 border-[#ffffff24] text-(--text-primary) shadow-[0_14px_34px_rgba(0,0,0,0.5)] inset-shadow-[0_1px_0_rgba(255,255,255,0.08)]"
-				: "bg-(--secondary)/95 border-[#0000001c] text-(--text-primary) shadow-[0_12px_28px_rgba(0,0,0,0.14)]"
+			dark ? "bg-(--secondary)/95 border-[#ffffff24] text-(--text-primary) shadow-[0_14px_34px_rgba(0,0,0,0.5)] inset-shadow-[0_1px_0_rgba(255,255,255,0.08)]" : "bg-(--secondary)/95 border-[#0000001c] text-(--text-primary) shadow-[0_12px_28px_rgba(0,0,0,0.14)]"
 		}`}
 		style={{ width: TIP_WIDTH, left: pos.x, top: pos.y, transform: "translate(-50%, calc(-100% - 10px))" }}
 	>
 		<div className={`px-3 pt-2.5 pb-2 border-b ${dark ? "border-[#ffffff14]" : "border-[#00000012]"}`}>
 			<div className="flex items-center justify-between gap-2">
 				<span className="text-[11px] font-bold tracking-tight truncate">{heading}</span>
-				<span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000b] text-(--text-secondary)"}`}>
-					{range}
-				</span>
+				<span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000b] text-(--text-secondary)"}`}>{range}</span>
 			</div>
 			{subtitle && <div className="mt-0.5 text-[10px] text-(--text-tertiary)">{subtitle}</div>}
 		</div>
@@ -253,21 +221,9 @@ const ChartTip = ({
 			{rows.map(r => {
 				const active = r.key === selected;
 				return (
-					<div
-						key={r.key}
-						className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-xs ${
-							active
-								? dark
-									? "bg-[#ffffff12] text-(--text-primary) font-semibold"
-									: "bg-[#00000009] text-(--text-primary) font-semibold"
-								: "text-(--text-secondary)"
-						}`}
-					>
+					<div key={r.key} className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-xs ${active ? (dark ? "bg-[#ffffff12] text-(--text-primary) font-semibold" : "bg-[#00000009] text-(--text-primary) font-semibold") : "text-(--text-secondary)"}`}>
 						<span className="flex items-center gap-2 min-w-0">
-							<span
-								className="size-2 rounded-full shrink-0"
-								style={{ background: r.color, boxShadow: active ? `0 0 8px ${r.color}99` : undefined }}
-							/>
+							<span className="size-2 rounded-full shrink-0" style={{ background: r.color, boxShadow: active ? `0 0 8px ${r.color}99` : undefined }} />
 							<HolyText className="truncate" text={r.label} />
 						</span>
 						<span className={`tabular-nums shrink-0 ${active ? "font-extrabold text-(--text-primary)" : "font-semibold"}`}>{r.value}</span>
@@ -275,11 +231,7 @@ const ChartTip = ({
 				);
 			})}
 		</div>
-		<span
-			aria-hidden="true"
-			className={`absolute -bottom-[5px] size-2.5 rotate-45 border-r border-b transition-[left] duration-100 ease-out ${dark ? "bg-(--secondary) border-[#ffffff24]" : "bg-(--secondary) border-[#0000001c]"}`}
-			style={{ left: pos.arrowX - 5 }}
-		/>
+		<span aria-hidden="true" className={`absolute -bottom-[5px] size-2.5 rotate-45 border-r border-b transition-[left] duration-100 ease-out ${dark ? "bg-(--secondary) border-[#ffffff24]" : "bg-(--secondary) border-[#0000001c]"}`} style={{ left: pos.arrowX - 5 }} />
 	</div>
 );
 

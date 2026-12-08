@@ -31,7 +31,10 @@ interface CachedIcon {
 const iconCache = new Map<string, CachedIcon>();
 
 const isSafePublicHost = (raw: string): string | null => {
-	const host = raw.trim().toLowerCase().replace(/^www\./, "");
+	const host = raw
+		.trim()
+		.toLowerCase()
+		.replace(/^www\./, "");
 	if (!host || host.length > 253 || !PUBLIC_HOST.test(host)) return null;
 	// Reject raw IPv4 / numeric-only TLDs.
 	if (/^\d+(?:\.\d+)*$/.test(host)) return null;

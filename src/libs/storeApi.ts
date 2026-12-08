@@ -68,17 +68,7 @@ async function readJson<T>(res: Response): Promise<T> {
 	return data;
 }
 
-export async function listStoreItems(params: {
-	kind?: StoreKind;
-	q?: string;
-	brightness?: ThemeBrightness;
-	sort?: StoreSort;
-	featured?: boolean;
-	mine?: boolean;
-	by?: string;
-	limit?: number;
-	offset?: number;
-} = {}): Promise<{ items: StoreItem[]; total: number; available: boolean }> {
+export async function listStoreItems(params: { kind?: StoreKind; q?: string; brightness?: ThemeBrightness; sort?: StoreSort; featured?: boolean; mine?: boolean; by?: string; limit?: number; offset?: number } = {}): Promise<{ items: StoreItem[]; total: number; available: boolean }> {
 	const sp = new URLSearchParams();
 	if (params.kind) sp.set("kind", params.kind);
 	if (params.q) sp.set("q", params.q);
@@ -119,14 +109,7 @@ export async function recordStoreInstall(slug: string): Promise<{ installs: numb
 	return readJson(res);
 }
 
-export async function publishStoreTheme(input: {
-	name: string;
-	description: string;
-	version?: string;
-	tags?: string[];
-	palette: ThemePalette;
-	extraCss?: string;
-}): Promise<StoreItem> {
+export async function publishStoreTheme(input: { name: string; description: string; version?: string; tags?: string[]; palette: ThemePalette; extraCss?: string }): Promise<StoreItem> {
 	const res = await cryptoFetch("/api/me/store", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
@@ -163,18 +146,7 @@ export async function updateStoreTheme(
 	await readJson(res);
 }
 
-export async function publishStoreExtension(input: {
-	name: string;
-	description: string;
-	version?: string;
-	tags?: string[];
-	matches: string[];
-	css?: string;
-	js?: string;
-	blockRules?: string[];
-	runAt?: ExtensionRunAt;
-	accentColor?: string;
-}): Promise<StoreItem> {
+export async function publishStoreExtension(input: { name: string; description: string; version?: string; tags?: string[]; matches: string[]; css?: string; js?: string; blockRules?: string[]; runAt?: ExtensionRunAt; accentColor?: string }): Promise<StoreItem> {
 	const res = await cryptoFetch("/api/me/store", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
@@ -244,10 +216,7 @@ export async function adminListStore(): Promise<AdminStoreItem[]> {
 	return data.items;
 }
 
-export async function adminUpdateStoreItem(
-	id: string,
-	changes: { status?: StoreStatus; featured?: boolean; moderationNote?: string; clearReports?: boolean },
-): Promise<void> {
+export async function adminUpdateStoreItem(id: string, changes: { status?: StoreStatus; featured?: boolean; moderationNote?: string; clearReports?: boolean }): Promise<void> {
 	const res = await cryptoFetch(`/api/admin/store/${encodeURIComponent(id)}`, {
 		method: "PATCH",
 		headers: { "content-type": "application/json" },

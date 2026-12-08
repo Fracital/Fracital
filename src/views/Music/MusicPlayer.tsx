@@ -242,16 +242,7 @@ const EqControl = ({ dark, buttonClassName }: { dark: boolean; buttonClassName: 
 									</span>
 								</span>
 								{/* The fill grows out from 0 dB in the middle. */}
-								<Slider
-									origin="center"
-									min={-12}
-									max={12}
-									step={0.5}
-									value={value}
-									trackClassName={trackTone}
-									onChange={next => usePlaybackStore.getState()[band.set](next)}
-									onDoubleClick={() => usePlaybackStore.getState()[band.set](0)}
-								/>
+								<Slider origin="center" min={-12} max={12} step={0.5} value={value} trackClassName={trackTone} onChange={next => usePlaybackStore.getState()[band.set](next)} onDoubleClick={() => usePlaybackStore.getState()[band.set](0)} />
 							</label>
 						);
 					})}
@@ -365,9 +356,7 @@ const LyricsPanel = ({ lyrics, compact = false }: { lyrics: Lyrics | null | unde
 							ref={el => {
 								lineRefs.current[i] = el;
 							}}
-							className={`text-left font-bold leading-snug origin-left cursor-pointer duration-300 ${
-								compact ? "text-lg @lg:text-xl @4xl:text-2xl" : "text-xl @lg:text-2xl @4xl:text-3xl"
-							} ${line.breakBefore ? "mt-6" : ""} ${
+							className={`text-left font-bold leading-snug origin-left cursor-pointer duration-300 ${compact ? "text-lg @lg:text-xl @4xl:text-2xl" : "text-xl @lg:text-2xl @4xl:text-3xl"} ${line.breakBefore ? "mt-6" : ""} ${
 								i === active ? "text-(--text-primary) scale-100" : i < active ? "text-(--text-tertiary) opacity-70 hover:opacity-100 scale-95" : "text-(--text-secondary) opacity-60 hover:opacity-100 scale-95"
 							}`}
 							onClick={() => {
@@ -951,21 +940,10 @@ const FullscreenLyricsCaption = ({ lyrics, hudVisible }: { lyrics: Lyrics; hudVi
 	const upcoming = lyrics.lines[active + 1]?.text?.trim();
 
 	return (
-		<div
-			aria-live="polite"
-			className={`pointer-events-none absolute inset-x-0 z-15 flex justify-center px-8 transition-[bottom] duration-300 ease-out ${
-				hudVisible ? "bottom-34" : "bottom-10"
-			}`}
-		>
+		<div aria-live="polite" className={`pointer-events-none absolute inset-x-0 z-15 flex justify-center px-8 transition-[bottom] duration-300 ease-out ${hudVisible ? "bottom-34" : "bottom-10"}`}>
 			<div className="flex max-w-4xl flex-col items-center gap-1 rounded-2xl bg-black/58 px-6 py-2.5 text-center backdrop-blur-md ring-1 ring-white/12 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
-				<span className="text-xl @md:text-2xl @3xl:text-3xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-					{current}
-				</span>
-				{upcoming && (
-					<span className="text-xs @md:text-sm font-semibold leading-snug text-white/60 line-clamp-1">
-						{upcoming}
-					</span>
-				)}
+				<span className="text-xl @md:text-2xl @3xl:text-3xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">{current}</span>
+				{upcoming && <span className="text-xs @md:text-sm font-semibold leading-snug text-white/60 line-clamp-1">{upcoming}</span>}
 			</div>
 		</div>
 	);
@@ -1134,20 +1112,11 @@ const VideoFullscreenStage = ({
 					: undefined
 			}
 			className={`group/vid @container relative overflow-hidden bg-black ${
-				isFullscreen
-					? `size-full rounded-none flex items-center justify-center ${hudVisible ? "cursor-pointer" : "cursor-none"}`
-					: "aspect-video w-[min(100cqw,calc(100cqh*16/9))] rounded-3xl shadow-[0_16px_56px_0px_#00000095] ring-1 ring-white/15 cursor-pointer"
+				isFullscreen ? `size-full rounded-none flex items-center justify-center ${hudVisible ? "cursor-pointer" : "cursor-none"}` : "aspect-video w-[min(100cqw,calc(100cqh*16/9))] rounded-3xl shadow-[0_16px_56px_0px_#00000095] ring-1 ring-white/15 cursor-pointer"
 			}`}
 		>
 			{showVideo && videoId ? (
-				<MusicVideo
-					key={`${track.id}:${videoId}`}
-					track={track}
-					videoId={videoId}
-					seconds={seconds}
-					onUnplayable={onUnplayable}
-					className={isFullscreen ? "aspect-video w-[min(100vw,calc(100vh*16/9))] max-w-full max-h-full" : "size-full"}
-				/>
+				<MusicVideo key={`${track.id}:${videoId}`} track={track} videoId={videoId} seconds={seconds} onUnplayable={onUnplayable} className={isFullscreen ? "aspect-video w-[min(100vw,calc(100vh*16/9))] max-w-full max-h-full" : "size-full"} />
 			) : (
 				<div className="relative size-full bg-black">
 					<VideoPoster track={track} />
@@ -1172,11 +1141,7 @@ const VideoFullscreenStage = ({
 
 			{/* Auto-hiding cinema HUD overlay while in native fullscreen */}
 			{isFullscreen && (
-				<div
-					className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-300 ${
-						hudVisible ? "opacity-100" : "opacity-0"
-					}`}
-				>
+				<div className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-300 ${hudVisible ? "opacity-100" : "opacity-0"}`}>
 					{/* Top gradient & track identity */}
 					<div
 						onClick={e => e.stopPropagation()}
@@ -1202,13 +1167,7 @@ const VideoFullscreenStage = ({
 								</div>
 							</div>
 						</div>
-						<button
-							ref={fsTopExitRef}
-							{...fsTopExitAttrs}
-							type="button"
-							onClick={toggleVideoFullscreen}
-							className="flex items-center justify-center size-10 shrink-0 rounded-full bg-white/14 hover:bg-white/24 text-white backdrop-blur-md cursor-pointer duration-150"
-						>
+						<button ref={fsTopExitRef} {...fsTopExitAttrs} type="button" onClick={toggleVideoFullscreen} className="flex items-center justify-center size-10 shrink-0 rounded-full bg-white/14 hover:bg-white/24 text-white backdrop-blur-md cursor-pointer duration-150">
 							<ArrowsPointingInIcon className="size-5" />
 						</button>
 					</div>
@@ -1228,13 +1187,7 @@ const VideoFullscreenStage = ({
 									<SongFeedback track={track} buttonClassName={fsIconBtn} iconClassName="size-6" />
 								</div>
 								<div className="flex shrink-0 items-center justify-center gap-4">
-									<button
-										type="button"
-										title={loop ? "Repeat: on" : "Repeat: off"}
-										aria-pressed={loop}
-										className={`${fsIconBtn} ${loop ? "text-(--accent)! bg-white/15" : ""}`}
-										onClick={toggleLoop}
-									>
+									<button type="button" title={loop ? "Repeat: on" : "Repeat: off"} aria-pressed={loop} className={`${fsIconBtn} ${loop ? "text-(--accent)! bg-white/15" : ""}`} onClick={toggleLoop}>
 										<ArrowPathRoundedSquareIcon className="size-6" />
 									</button>
 									<button type="button" title="Previous" className={fsTransportBtn} onClick={previous}>
@@ -1267,9 +1220,7 @@ const VideoFullscreenStage = ({
 										type="button"
 										disabled={!hasSyncedLyrics}
 										aria-pressed={hasSyncedLyrics && captionsOn}
-										className={`${fsIconBtn} disabled:opacity-35 disabled:cursor-default ${
-											hasSyncedLyrics && captionsOn ? "text-(--accent)! bg-white/15" : ""
-										}`}
+										className={`${fsIconBtn} disabled:opacity-35 disabled:cursor-default ${hasSyncedLyrics && captionsOn ? "text-(--accent)! bg-white/15" : ""}`}
 										onClick={onToggleCaptions}
 									>
 										<ChatBubbleBottomCenterTextIcon className="size-6" />
@@ -1336,21 +1287,11 @@ const PlayerModePill = ({
 	const { ref: commentsRef, placeholder: commentsAttrs } = useHolyAttr({ title: "Comments" });
 	const lyricsAlongside = shown === "video" && videoLyrics;
 	const { ref: lyricsRef, placeholder: lyricsAttrs } = useHolyAttr({
-		title: lyrics.lyrics
-			? shown === "video"
-				? videoLyrics
-					? "Hide lyrics alongside video"
-					: "Show lyrics alongside video"
-				: "Lyrics"
-			: lyrics.loading
-				? "Looking for lyrics…"
-				: "No lyrics for this song",
+		title: lyrics.lyrics ? (shown === "video" ? (videoLyrics ? "Hide lyrics alongside video" : "Show lyrics alongside video") : "Lyrics") : lyrics.loading ? "Looking for lyrics…" : "No lyrics for this song",
 	});
 	const segment = (on: boolean) =>
 		dock
-			? `relative z-10 flex flex-1 h-8.5 items-center justify-center rounded-full cursor-pointer transition-colors duration-200 disabled:opacity-35 disabled:cursor-default ${
-					on ? "text-(--text-primary)" : "text-(--text-secondary) enabled:hover:text-(--text-primary)"
-				}`
+			? `relative z-10 flex flex-1 h-8.5 items-center justify-center rounded-full cursor-pointer transition-colors duration-200 disabled:opacity-35 disabled:cursor-default ${on ? "text-(--text-primary)" : "text-(--text-secondary) enabled:hover:text-(--text-primary)"}`
 			: `relative z-10 flex h-8.5 items-center justify-center gap-1.5 rounded-full cursor-pointer whitespace-nowrap transition-colors duration-200 disabled:opacity-32 disabled:cursor-default ${
 					on ? "px-3.5 text-(--text-primary) font-semibold text-xs" : "px-2.5 text-(--text-secondary) enabled:hover:text-(--text-primary)"
 				}`;
@@ -1382,9 +1323,7 @@ const PlayerModePill = ({
 				{...lyricsAttrs}
 				aria-pressed={shown === "lyrics" || lyricsAlongside}
 				disabled={!lyrics.lyrics && shown !== "lyrics" && !lyricsAlongside}
-				className={`${segment(shown === "lyrics" || lyricsAlongside)} ${
-					lyricsAlongside ? (dark ? "bg-(--accent)/25 ring-1 ring-(--accent)/50" : "bg-(--accent)/18 ring-1 ring-(--accent)/40") : ""
-				}`}
+				className={`${segment(shown === "lyrics" || lyricsAlongside)} ${lyricsAlongside ? (dark ? "bg-(--accent)/25 ring-1 ring-(--accent)/50" : "bg-(--accent)/18 ring-1 ring-(--accent)/40") : ""}`}
 				onClick={() => onChangeMode("lyrics")}
 			>
 				<ChatBubbleBottomCenterTextIcon className={`size-4.5 shrink-0 ${lyricsAlongside ? "text-(--accent)" : ""}`} />
@@ -1483,12 +1422,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 	}, [onClose]);
 
 	const showVisualizer = settings["fullscreen-player-visualizer"] !== false && settings["disable-visualizers"] !== true;
-	const shown: PlayerMode =
-		mode === "video" && !video.videoId && !video.loading
-			? "cover"
-			: mode === "lyrics" && !lyrics.lyrics && !lyrics.loading
-				? "cover"
-				: mode;
+	const shown: PlayerMode = mode === "video" && !video.videoId && !video.loading ? "cover" : mode === "lyrics" && !lyrics.lyrics && !lyrics.loading ? "cover" : mode;
 	const panelOpen = shown !== "cover";
 	const cinemaVideo = shown === "video";
 	const showVideoLyrics = cinemaVideo && videoLyrics && (!!lyrics.lyrics || lyrics.loading);
@@ -1565,21 +1499,9 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 			{/* Multi-layer slow-drifting ambient artwork glow + cinema vignette scrim */}
 			{currentTrack?.cover && (
 				<div className="pointer-events-none select-none absolute inset-0 overflow-hidden" aria-hidden="true">
-					<img
-						src={currentTrack.cover}
-						alt=""
-						className={`absolute inset-0 size-full object-cover scale-125 blur-3xl saturate-150 ${dark ? "opacity-45" : "opacity-32"}`}
-					/>
-					<img
-						src={currentTrack.cover}
-						alt=""
-						className={`player-ambient-a absolute -left-1/4 -top-1/4 w-[85%] h-[85%] rounded-full object-cover blur-[96px] saturate-180 ${dark ? "opacity-45" : "opacity-30"}`}
-					/>
-					<img
-						src={currentTrack.cover}
-						alt=""
-						className={`player-ambient-b absolute -right-1/4 -bottom-1/4 w-[80%] h-[80%] rounded-full object-cover blur-[108px] saturate-165 ${dark ? "opacity-40" : "opacity-26"}`}
-					/>
+					<img src={currentTrack.cover} alt="" className={`absolute inset-0 size-full object-cover scale-125 blur-3xl saturate-150 ${dark ? "opacity-45" : "opacity-32"}`} />
+					<img src={currentTrack.cover} alt="" className={`player-ambient-a absolute -left-1/4 -top-1/4 w-[85%] h-[85%] rounded-full object-cover blur-[96px] saturate-180 ${dark ? "opacity-45" : "opacity-30"}`} />
+					<img src={currentTrack.cover} alt="" className={`player-ambient-b absolute -right-1/4 -bottom-1/4 w-[80%] h-[80%] rounded-full object-cover blur-[108px] saturate-165 ${dark ? "opacity-40" : "opacity-26"}`} />
 				</div>
 			)}
 			<div
@@ -1626,25 +1548,11 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 				) : (
 					<>
 						{/* Stage: Cover hero centered; Side panels split cover left + elevated glass panel right; Video mode goes full Cinema center stage on @3xl+ (no duplicate static cover!). */}
-						<div
-							className={`flex flex-1 min-h-0 flex-col @3xl:flex-row items-stretch @3xl:items-center @3xl:justify-center px-4 @lg:px-8 @3xl:px-12 pt-1.5 @3xl:pt-3 pb-1 transition-[gap] duration-300 ease-out ${
-								sidePanelOpen ? "gap-3 @3xl:gap-10" : cinemaVideo ? "gap-3 @3xl:gap-0" : "gap-0"
-							}`}
-						>
+						<div className={`flex flex-1 min-h-0 flex-col @3xl:flex-row items-stretch @3xl:items-center @3xl:justify-center px-4 @lg:px-8 @3xl:px-12 pt-1.5 @3xl:pt-3 pb-1 transition-[gap] duration-300 ease-out ${sidePanelOpen ? "gap-3 @3xl:gap-10" : cinemaVideo ? "gap-3 @3xl:gap-0" : "gap-0"}`}>
 							{/* Small-screen compact track header when any panel/video is open */}
 							{panelOpen && (
-								<div
-									className={`flex @3xl:hidden shrink-0 items-center gap-2.5 px-2.5 py-2 rounded-2xl border ${
-										dark ? "border-[#ffffff1f] bg-[#ffffff12]" : "border-[#00000018] bg-[#ffffff50]"
-									} backdrop-blur-md`}
-								>
-									<button
-										type="button"
-										ref={backCoverRef}
-										{...backCoverAttrs}
-										onClick={() => changeMode("cover")}
-										className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group"
-									>
+								<div className={`flex @3xl:hidden shrink-0 items-center gap-2.5 px-2.5 py-2 rounded-2xl border ${dark ? "border-[#ffffff1f] bg-[#ffffff12]" : "border-[#00000018] bg-[#ffffff50]"} backdrop-blur-md`}>
+									<button type="button" ref={backCoverRef} {...backCoverAttrs} onClick={() => changeMode("cover")} className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group">
 										<Cover track={currentTrack} className="size-11 shrink-0 rounded-xl shadow-md group-hover:scale-105 duration-150" />
 										<div className="flex min-w-0 flex-1 flex-col leading-tight">
 											<span className="truncate text-sm font-bold text-(--text-primary)">{currentTrack.title}</span>
@@ -1661,11 +1569,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 							)}
 
 							{/* Cover Hero Column (hidden on @3xl+ in Cinema Video mode so the 16:9 video owns center stage) */}
-							<div
-								className={`${
-									cinemaVideo ? "hidden" : sidePanelOpen ? "hidden @3xl:flex @3xl:flex-[0.9] @3xl:max-w-[27rem]" : "flex @3xl:max-w-[36rem]"
-								} min-w-0 basis-0 grow h-full flex-col items-center justify-center-safe gap-4 @lg:gap-5 min-h-0`}
-							>
+							<div className={`${cinemaVideo ? "hidden" : sidePanelOpen ? "hidden @3xl:flex @3xl:flex-[0.9] @3xl:max-w-[27rem]" : "flex @3xl:max-w-[36rem]"} min-w-0 basis-0 grow h-full flex-col items-center justify-center-safe gap-4 @lg:gap-5 min-h-0`}>
 								{/* The cover shrinks with the free space so the info below always fits. */}
 								<div className={`@container-size relative flex w-full flex-1 min-h-24 items-center justify-center ${sidePanelOpen ? "max-h-[23rem]" : "max-h-[26rem] @3xl:max-h-[29rem]"}`}>
 									<div
@@ -1675,11 +1579,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 									>
 										<Cover track={currentTrack} className="size-full" />
 										{showVisualizer && (
-											<div
-												className={`absolute bottom-3.5 left-1/2 -translate-x-1/2 pointer-events-none px-3 py-1 rounded-full bg-black/35 backdrop-blur-md ring-1 ring-white/12 shadow-lg transition-opacity duration-300 ${
-													isPlaying ? "opacity-100" : "opacity-0"
-												}`}
-											>
+											<div className={`absolute bottom-3.5 left-1/2 -translate-x-1/2 pointer-events-none px-3 py-1 rounded-full bg-black/35 backdrop-blur-md ring-1 ring-white/12 shadow-lg transition-opacity duration-300 ${isPlaying ? "opacity-100" : "opacity-0"}`}>
 												<AudvisVisualizer analyser={analyser} isPlaying={isPlaying} width={180} height={30} color="#FFFFFF" opacity={0.92} />
 											</div>
 										)}
@@ -1730,10 +1630,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 												<div className="flex items-center gap-3 min-w-0">
 													<Cover track={currentTrack} className="size-11 shrink-0 rounded-xl shadow-md ring-1 ring-white/15" />
 													<div className="flex flex-col min-w-0 leading-tight">
-														<span
-															className={`truncate text-lg font-extrabold tracking-tight text-(--text-primary) ${linkable ? "cursor-pointer hover:underline" : ""}`}
-															onClick={linkable ? () => openTrackAlbum(currentTrack) : undefined}
-														>
+														<span className={`truncate text-lg font-extrabold tracking-tight text-(--text-primary) ${linkable ? "cursor-pointer hover:underline" : ""}`} onClick={linkable ? () => openTrackAlbum(currentTrack) : undefined}>
 															{currentTrack.title}
 														</span>
 														<div className="flex items-center gap-2 text-xs font-semibold text-(--text-secondary) truncate">
@@ -1807,11 +1704,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 										)}
 									</div>
 								) : (
-									<div
-										className={`size-full rounded-2xl @3xl:rounded-[28px] border shadow-[0_24px_60px_-18px_rgba(0,0,0,0.45)] ${
-											dark ? "border-[#ffffff22] bg-[#ffffff0e]" : "border-[#00000018] bg-[#ffffff66]"
-										} backdrop-blur-2xl overflow-hidden`}
-									>
+									<div className={`size-full rounded-2xl @3xl:rounded-[28px] border shadow-[0_24px_60px_-18px_rgba(0,0,0,0.45)] ${dark ? "border-[#ffffff22] bg-[#ffffff0e]" : "border-[#00000018] bg-[#ffffff66]"} backdrop-blur-2xl overflow-hidden`}>
 										{panel === "lyrics" ? (
 											<LyricsPanel lyrics={lyrics.lyrics} />
 										) : panel === "info" ? (
@@ -1841,11 +1734,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 									<button title="Previous" className={transportButton} onClick={previous}>
 										<BackwardIcon className="size-8" />
 									</button>
-									<button
-										title={isPlaying ? "Pause" : "Play"}
-										className={`${transportButton} size-13 rounded-full ${dark ? "bg-[#ffffff1f] hover:bg-[#ffffff2b]" : "bg-[#00000012] hover:bg-[#0000001c]"}`}
-										onClick={() => void togglePlay()}
-									>
+									<button title={isPlaying ? "Pause" : "Play"} className={`${transportButton} size-13 rounded-full ${dark ? "bg-[#ffffff1f] hover:bg-[#ffffff2b]" : "bg-[#00000012] hover:bg-[#0000001c]"}`} onClick={() => void togglePlay()}>
 										{isPlaying && buffering ? (
 											<span aria-hidden className="block size-8 p-1">
 												<span className="block size-full rounded-full border-3 border-current border-t-transparent animate-spin" />
@@ -1898,9 +1787,7 @@ export const MusicPlayer = ({ query, className, header, onClose }: MusicPlayerPr
 									</div>
 									<div className="flex items-center justify-end gap-1">
 										<VolumeControl dark={dark} buttonClassName={iconButton} iconClassName="size-6.5" />
-										{currentTrack.title && artistText(currentTrack) && (
-											<AddToPlaylistButton track={trackFromPlayer(currentTrack)} buttonClassName={iconButton} iconClassName="size-6.5" align="end" />
-										)}
+										{currentTrack.title && artistText(currentTrack) && <AddToPlaylistButton track={trackFromPlayer(currentTrack)} buttonClassName={iconButton} iconClassName="size-6.5" align="end" />}
 									</div>
 								</div>
 							</div>

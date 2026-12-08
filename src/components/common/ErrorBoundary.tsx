@@ -101,27 +101,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 							</div>
 							<div className="min-w-0">
 								<HolyText as="h2" className="text-base sm:text-lg font-extrabold leading-snug" text={isApp ? "Fracital crashed" : "This tab crashed"} />
-								<HolyText
-									as="p"
-									className="text-xs sm:text-sm text-(--text-secondary) mt-0.5"
-									text={isApp ? "An uncaught error stopped the app from rendering. Copy the stack trace below or reload." : "An uncaught error occurred in this tab. Your other tabs and music are unaffected."}
-								/>
+								<HolyText as="p" className="text-xs sm:text-sm text-(--text-secondary) mt-0.5" text={isApp ? "An uncaught error stopped the app from rendering. Copy the stack trace below or reload." : "An uncaught error occurred in this tab. Your other tabs and music are unaffected."} />
 							</div>
 						</div>
 						<div className="flex flex-wrap items-center gap-2 shrink-0">
-							<button
-								type="button"
-								onClick={() => this.copyReport(report)}
-								className="inline-flex items-center gap-1.5 rounded-xl bg-(--tertiary) px-3 py-1.5 text-xs font-semibold text-(--text-primary) hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => this.copyReport(report)} className="inline-flex items-center gap-1.5 rounded-xl bg-(--tertiary) px-3 py-1.5 text-xs font-semibold text-(--text-primary) hover:brightness-110 cursor-pointer duration-150">
 								{copied ? <CheckIcon className="size-3.5 text-emerald-400" /> : <ClipboardDocumentIcon className="size-3.5" />}
 								<HolyText text={copied ? "Copied" : "Copy error"} />
 							</button>
-							<button
-								type="button"
-								onClick={isApp ? () => window.location.reload() : this.retry}
-								className="inline-flex items-center gap-1.5 rounded-xl bg-(--accent) px-3.5 py-1.5 text-xs font-bold text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={isApp ? () => window.location.reload() : this.retry} className="inline-flex items-center gap-1.5 rounded-xl bg-(--accent) px-3.5 py-1.5 text-xs font-bold text-white hover:brightness-110 cursor-pointer duration-150">
 								<ArrowPathIcon className="size-3.5" />
 								<HolyText text={isApp ? "Reload Fracital" : "Try again"} />
 							</button>

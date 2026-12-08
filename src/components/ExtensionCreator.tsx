@@ -1,16 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-	CheckIcon,
-	CodeBracketIcon,
-	GlobeAltIcon,
-	PaintBrushIcon,
-	PlusIcon,
-	PuzzlePieceIcon,
-	ShieldExclamationIcon,
-	SparklesIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { CheckIcon, CodeBracketIcon, GlobeAltIcon, PaintBrushIcon, PlusIcon, PuzzlePieceIcon, ShieldExclamationIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { saveUserExtension, type UserExtensionRecord } from "../extensions/userExtensions";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
@@ -158,12 +148,8 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 	});
 	const { ref: colorRef, placeholder: colorAttrs } = useHolyAttr({ title: "Pick custom icon color", "aria-label": "Pick custom icon color" });
 
-	const fieldClass = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${
-		dark ? "bg-[#ffffff10]" : "bg-[#00000010]"
-	}`;
-	const codeAreaClass = `w-full min-h-48 px-3 py-2.5 rounded-lg font-mono text-xs leading-relaxed text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) resize-y ${
-		dark ? "bg-[#00000040]" : "bg-[#0000000e]"
-	}`;
+	const fieldClass = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`;
+	const codeAreaClass = `w-full min-h-48 px-3 py-2.5 rounded-lg font-mono text-xs leading-relaxed text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) resize-y ${dark ? "bg-[#00000040]" : "bg-[#0000000e]"}`;
 
 	return createPortal(
 		<div
@@ -174,10 +160,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 			}}
 			className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm"
 		>
-			<form
-				onSubmit={handleSave}
-				className="flex flex-col w-full max-w-3xl max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden"
-			>
+			<form onSubmit={handleSave} className="flex flex-col w-full max-w-3xl max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden">
 				{/* Header */}
 				<div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-(--text-quaternary)/25 shrink-0">
 					<div className="flex items-center gap-3 min-w-0">
@@ -189,13 +172,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 							<HolyText as="p" text="Add custom site styles, userscripts, or URL block rules for proxied pages." className="text-xs text-(--text-secondary)" />
 						</div>
 					</div>
-					<button
-						ref={closeRef}
-						{...closeAttrs}
-						type="button"
-						onClick={onClose}
-						className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150 shrink-0"
-					>
+					<button ref={closeRef} {...closeAttrs} type="button" onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150 shrink-0">
 						<XMarkIcon className="size-5" />
 					</button>
 				</div>
@@ -206,48 +183,19 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 					<div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
 						<label className="flex flex-col gap-1.5 sm:col-span-2">
 							<HolyText as="span" text="Extension Name" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-							<HolyInput
-								placeholder="Focus Mode for YouTube"
-								aria-label="Extension name"
-								value={name}
-								maxLength={40}
-								required
-								onChange={e => setName(e.target.value)}
-								className={fieldClass}
-							/>
+							<HolyInput placeholder="Focus Mode for YouTube" aria-label="Extension name" value={name} maxLength={40} required onChange={e => setName(e.target.value)} className={fieldClass} />
 						</label>
 						<label className="flex flex-col gap-1.5">
 							<HolyText as="span" text="Version" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-							<HolyInput
-								placeholder="1.0.0"
-								aria-label="Version"
-								value={version}
-								maxLength={16}
-								onChange={e => setVersion(e.target.value)}
-								className={`${fieldClass} font-mono`}
-							/>
+							<HolyInput placeholder="1.0.0" aria-label="Version" value={version} maxLength={16} onChange={e => setVersion(e.target.value)} className={`${fieldClass} font-mono`} />
 						</label>
 						<label className="flex flex-col gap-1.5">
 							<HolyText as="span" text="Author" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-							<HolyInput
-								placeholder="Your name"
-								aria-label="Author"
-								value={author}
-								maxLength={32}
-								onChange={e => setAuthor(e.target.value)}
-								className={fieldClass}
-							/>
+							<HolyInput placeholder="Your name" aria-label="Author" value={author} maxLength={32} onChange={e => setAuthor(e.target.value)} className={fieldClass} />
 						</label>
 						<label className="flex flex-col gap-1.5 sm:col-span-2">
 							<HolyText as="span" text="Description" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-							<HolyInput
-								placeholder="What does this extension do on matching sites?"
-								aria-label="Description"
-								value={description}
-								maxLength={160}
-								onChange={e => setDescription(e.target.value)}
-								className={fieldClass}
-							/>
+							<HolyInput placeholder="What does this extension do on matching sites?" aria-label="Description" value={description} maxLength={160} onChange={e => setDescription(e.target.value)} className={fieldClass} />
 						</label>
 					</div>
 
@@ -255,20 +203,9 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 					<div className="flex flex-wrap items-center gap-2">
 						<HolyText as="span" text="Badge Color" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary) mr-1" />
 						{ACCENT_SWATCHES.map(hex => (
-							<button
-								key={hex}
-								type="button"
-								onClick={() => setAccentColor(hex)}
-								className={`size-6 rounded-full cursor-pointer duration-150 ${accentColor.toLowerCase() === hex ? "ring-2 ring-white scale-110" : "ring-1 ring-black/25 opacity-85 hover:opacity-100"}`}
-								style={{ backgroundColor: hex }}
-							/>
+							<button key={hex} type="button" onClick={() => setAccentColor(hex)} className={`size-6 rounded-full cursor-pointer duration-150 ${accentColor.toLowerCase() === hex ? "ring-2 ring-white scale-110" : "ring-1 ring-black/25 opacity-85 hover:opacity-100"}`} style={{ backgroundColor: hex }} />
 						))}
-						<label
-							ref={colorRef}
-							{...colorAttrs}
-							className="relative size-6 rounded-full cursor-pointer ring-1 ring-white/30 overflow-hidden"
-							style={{ background: "conic-gradient(#fb74fe, #38bdf8, #34d399, #fbbf24, #fb7185, #fb74fe)" }}
-						>
+						<label ref={colorRef} {...colorAttrs} className="relative size-6 rounded-full cursor-pointer ring-1 ring-white/30 overflow-hidden" style={{ background: "conic-gradient(#fb74fe, #38bdf8, #34d399, #fbbf24, #fb7185, #fb74fe)" }}>
 							<input type="color" value={accentColor} onChange={e => setAccentColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" />
 						</label>
 					</div>
@@ -283,11 +220,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 							{matches.map(site => (
 								<span key={site} className={`flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-mono font-semibold ${dark ? "bg-[#ffffff14]" : "bg-[#00000012]"}`}>
 									{site === "*" ? <HolyText text="All sites (*)" /> : site}
-									<button
-										type="button"
-										onClick={() => removeMatch(site)}
-										className="p-0.5 rounded-full text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer"
-									>
+									<button type="button" onClick={() => removeMatch(site)} className="p-0.5 rounded-full text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer">
 										<XMarkIcon className="size-3" />
 									</button>
 								</span>
@@ -308,12 +241,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 									}}
 									className={`${fieldClass} font-mono text-xs`}
 								/>
-								<button
-									type="button"
-									onClick={() => addMatch(siteInput)}
-									disabled={!siteInput.trim()}
-									className="flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 shrink-0"
-								>
+								<button type="button" onClick={() => addMatch(siteInput)} disabled={!siteInput.trim()} className="flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 shrink-0">
 									<PlusIcon className="size-3.5" />
 									<HolyText text="Add" />
 								</button>
@@ -324,9 +252,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 										key={site}
 										type="button"
 										onClick={() => addMatch(site)}
-										className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold cursor-pointer duration-150 ${
-											dark ? "bg-[#ffffff0d] hover:bg-[#ffffff1a] text-(--text-secondary)" : "bg-[#0000000d] hover:bg-[#00000018] text-(--text-secondary)"
-										}`}
+										className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff0d] hover:bg-[#ffffff1a] text-(--text-secondary)" : "bg-[#0000000d] hover:bg-[#00000018] text-(--text-secondary)"}`}
 									>
 										{site === "*" ? "*" : site}
 									</button>
@@ -338,32 +264,13 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 					{/* Capabilities Tabs */}
 					<div className="flex flex-col gap-2.5">
 						<div className="flex flex-wrap items-center justify-between gap-2">
-							<SlidingPillGroup
-								value={tab}
-								watchKey={`${css.trim().length > 0}-${js.trim().length > 0}-${blockRules.length}`}
-								className={`flex p-1 rounded-lg gap-1 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
-								thumbClassName="rounded-lg bg-(--accent)"
-							>
-								<button
-									type="button"
-									data-pill-value="css"
-									onClick={() => setTab("css")}
-									className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-										tab === "css" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+							<SlidingPillGroup value={tab} watchKey={`${css.trim().length > 0}-${js.trim().length > 0}-${blockRules.length}`} className={`flex p-1 rounded-lg gap-1 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`} thumbClassName="rounded-lg bg-(--accent)">
+								<button type="button" data-pill-value="css" onClick={() => setTab("css")} className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${tab === "css" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<PaintBrushIcon className="size-3.5" />
 									<HolyText text="Site CSS" />
 									{css.trim() && <span className={`size-1.5 rounded-full ${tab === "css" ? "bg-white" : "bg-(--accent)"}`} />}
 								</button>
-								<button
-									type="button"
-									data-pill-value="js"
-									onClick={() => setTab("js")}
-									className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-										tab === "js" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+								<button type="button" data-pill-value="js" onClick={() => setTab("js")} className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${tab === "js" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<CodeBracketIcon className="size-3.5" />
 									<HolyText text="Userscript (JS)" />
 									{js.trim() && <span className={`size-1.5 rounded-full ${tab === "js" ? "bg-white" : "bg-(--accent)"}`} />}
@@ -372,17 +279,11 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 									type="button"
 									data-pill-value="block"
 									onClick={() => setTab("block")}
-									className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-										tab === "block" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
+									className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${tab === "block" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 								>
 									<ShieldExclamationIcon className="size-3.5" />
 									<HolyText text="Block Rules" />
-									{blockRules.length > 0 && (
-										<span className={`px-1.5 rounded-md text-[10px] font-bold ${tab === "block" ? "bg-white/25 text-white" : "bg-(--accent)/20 text-(--accent)"}`}>
-											{blockRules.length}
-										</span>
-									)}
+									{blockRules.length > 0 && <span className={`px-1.5 rounded-md text-[10px] font-bold ${tab === "block" ? "bg-white/25 text-white" : "bg-(--accent)/20 text-(--accent)"}`}>{blockRules.length}</span>}
 								</button>
 							</SlidingPillGroup>
 
@@ -416,11 +317,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 									<HolyText text="Runs inside the proxied page's document, wrapped in an isolated try/catch." className="text-xs text-(--text-secondary)" />
 									<div className="flex items-center gap-1.5">
 										<HolyText as="span" text="Run at:" className="text-xs font-semibold text-(--text-tertiary)" />
-										<SlidingPillGroup
-											value={runAt}
-											className={`flex p-0.5 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
-											thumbClassName="rounded-md bg-(--accent)"
-										>
+										<SlidingPillGroup value={runAt} className={`flex p-0.5 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`} thumbClassName="rounded-md bg-(--accent)">
 											{(
 												[
 													["document-end", "Document End"],
@@ -432,9 +329,7 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 													type="button"
 													data-pill-value={val}
 													onClick={() => setRunAt(val)}
-													className={`relative z-10 px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${
-														runAt === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-													}`}
+													className={`relative z-10 px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${runAt === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 												>
 													<HolyText text={label} />
 												</button>
@@ -477,20 +372,10 @@ export const ExtensionCreator = ({ initial, onClose, onSaved }: ExtensionCreator
 						<HolyText text="Open in Studio" />
 					</button>
 					<div className="flex items-center gap-2">
-						<button
-							type="button"
-							onClick={onClose}
-							className={`px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-								dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary)"
-							}`}
-						>
+						<button type="button" onClick={onClose} className={`px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary)"}`}>
 							<HolyText text="Cancel" />
 						</button>
-						<button
-							type="submit"
-							disabled={saving || name.trim().length < 2}
-							className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 disabled:opacity-50"
-						>
+						<button type="submit" disabled={saving || name.trim().length < 2} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 disabled:opacity-50">
 							<CheckIcon className="size-4" />
 							<HolyText text={saving ? "Saving…" : editing ? "Save Changes" : "Save Extension"} />
 						</button>

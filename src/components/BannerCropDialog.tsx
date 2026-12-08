@@ -124,18 +124,7 @@ export const BannerCropDialog = ({ file, premium, onDone }: { file: File; premiu
 			<HolyText as="p" className="text-xs text-(--text-secondary)" text="Drag the frame or its corners to choose what shows. Drag outside it to move the image; scroll to zoom." />
 			<div className="flex items-center gap-2 text-xs text-(--text-secondary)">
 				<HolyText text="Zoom" />
-				<Slider
-					inputRef={zoomRef}
-					inputProps={zoomAttrs}
-					min={fit || 0}
-					max={(fit || 1) * ZOOM_MAX}
-					step={(fit || 1) / 100}
-					value={zoom}
-					disabled={!fit}
-					size="compact"
-					className="flex-1"
-					onChange={next => cropper.current?.zoomTo(next)}
-				/>
+				<Slider inputRef={zoomRef} inputProps={zoomAttrs} min={fit || 0} max={(fit || 1) * ZOOM_MAX} step={(fit || 1) / 100} value={zoom} disabled={!fit} size="compact" className="flex-1" onChange={next => cropper.current?.zoomTo(next)} />
 				<button type="button" className={`${button} bg-(--text-primary)/10 hover:bg-(--text-primary)/18`} onClick={() => cropper.current?.reset()}>
 					<HolyText text="Fit" />
 				</button>

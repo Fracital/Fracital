@@ -210,7 +210,9 @@ const KEYWORD_TAGS: readonly [RegExp, readonly string[]][] = [
 const CATALOG_BY_HOST = new Map<string, CatalogSite>(CATALOG.map(s => [s.host, s]));
 
 const normalizeHost = (raw: string): string => {
-	const h = hostOf(raw).toLowerCase().replace(/^www\./, "");
+	const h = hostOf(raw)
+		.toLowerCase()
+		.replace(/^www\./, "");
 	return h;
 };
 

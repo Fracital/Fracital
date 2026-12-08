@@ -21,8 +21,7 @@ interface SlidingPillGroupProps {
 	children: ReactNode;
 }
 
-const sameRect = (a: ThumbRect | null, b: ThumbRect | null) =>
-	a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+const sameRect = (a: ThumbRect | null, b: ThumbRect | null) => a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 
 /**
  * Animated segmented option slider: measures the active child option and glides a
@@ -31,15 +30,7 @@ const sameRect = (a: ThumbRect | null, b: ThumbRect | null) =>
  * - Re-measures on resize (e.g. badge count changes or responsive layout shifts).
  * - Automatically honors `[data-motion="reduce"]` via global CSS.
  */
-export function SlidingPillGroup({
-	value,
-	watchKey,
-	className = "",
-	thumbClassName = "rounded-md bg-(--accent)",
-	role,
-	"aria-label": ariaLabel,
-	children,
-}: SlidingPillGroupProps) {
+export function SlidingPillGroup({ value, watchKey, className = "", thumbClassName = "rounded-md bg-(--accent)", role, "aria-label": ariaLabel, children }: SlidingPillGroupProps) {
 	const groupRef = useRef<HTMLDivElement>(null);
 	const [thumb, setThumb] = useState<ThumbRect | null>(null);
 	const [ready, setReady] = useState(false);
@@ -47,14 +38,9 @@ export function SlidingPillGroup({
 	const measure = () => {
 		const group = groupRef.current;
 		if (!group) return;
-		const selector =
-			value !== undefined
-				? `[data-pill-value="${CSS.escape(String(value))}"]`
-				: `[data-pill-active="true"]`;
+		const selector = value !== undefined ? `[data-pill-value="${CSS.escape(String(value))}"]` : `[data-pill-active="true"]`;
 		const pill = group.querySelector<HTMLElement>(selector);
-		const next: ThumbRect | null = pill
-			? { left: pill.offsetLeft, top: pill.offsetTop, width: pill.offsetWidth, height: pill.offsetHeight }
-			: null;
+		const next: ThumbRect | null = pill ? { left: pill.offsetLeft, top: pill.offsetTop, width: pill.offsetWidth, height: pill.offsetHeight } : null;
 		setThumb(prev => (sameRect(prev, next) ? prev : next));
 	};
 
@@ -77,10 +63,7 @@ export function SlidingPillGroup({
 			}
 		};
 		observeBorderBox(group);
-		const selector =
-			value !== undefined
-				? `[data-pill-value="${CSS.escape(String(value))}"]`
-				: `[data-pill-active="true"]`;
+		const selector = value !== undefined ? `[data-pill-value="${CSS.escape(String(value))}"]` : `[data-pill-active="true"]`;
 		const activeEl = group.querySelector<HTMLElement>(selector);
 		if (activeEl) observeBorderBox(activeEl);
 		group.addEventListener("transitionend", measure);
@@ -100,9 +83,7 @@ export function SlidingPillGroup({
 			{thumb && (
 				<span
 					aria-hidden="true"
-					className={`absolute left-0 top-0 pointer-events-none z-0 ${
-						ready ? "transition-[transform,width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]" : "transition-none"
-					} ${thumbClassName}`}
+					className={`absolute left-0 top-0 pointer-events-none z-0 ${ready ? "transition-[transform,width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]" : "transition-none"} ${thumbClassName}`}
 					style={{
 						width: thumb.width,
 						height: thumb.height,

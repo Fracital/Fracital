@@ -87,17 +87,7 @@ export function usePlaylistMenu(): (track: MusicTrack) => MenuItem {
 }
 
 /** Plus-circle icon button that opens a playlist picker menu to add `track` directly to a playlist. */
-export const AddToPlaylistButton = ({
-	track,
-	buttonClassName,
-	iconClassName = "size-5",
-	align = "end",
-}: {
-	track: MusicTrack;
-	buttonClassName: string;
-	iconClassName?: string;
-	align?: "start" | "end";
-}) => {
+export const AddToPlaylistButton = ({ track, buttonClassName, iconClassName = "size-5", align = "end" }: { track: MusicTrack; buttonClassName: string; iconClassName?: string; align?: "start" | "end" }) => {
 	const { openModal } = useModal();
 	const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 	const { ref, placeholder } = useHolyAttr({ title: "Add to playlist", "aria-label": "Add to playlist" });

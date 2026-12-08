@@ -19,22 +19,7 @@ let appliedThemeId: string | null = typeof hmrState.appliedThemeId === "string" 
 let appliedThemeCss: string = typeof hmrState.appliedThemeCss === "string" ? hmrState.appliedThemeCss : "";
 let appliedThemeBrightness: "dark" | "light" = hmrState.appliedThemeBrightness === "light" ? "light" : "dark";
 
-export const BUNDLED_THEMES = [
-	"default",
-	"light",
-	"eb8ndjiefb",
-	"k4m9x2p7qw",
-	"r7v3n8c5tz",
-	"p2w6j9h4yb",
-	"m5q8f3x2dk",
-	"n9t4b7v6lc",
-	"c6h2z8r5gp",
-	"w3d7k5m9sf",
-	"y8p4s2n6vx",
-	"v5j9t3q8wm",
-	"x7m4p9c2vn",
-	"f4s8k2w6cr",
-] as const;
+export const BUNDLED_THEMES = ["default", "light", "eb8ndjiefb", "k4m9x2p7qw", "r7v3n8c5tz", "p2w6j9h4yb", "m5q8f3x2dk", "n9t4b7v6lc", "c6h2z8r5gp", "w3d7k5m9sf", "y8p4s2n6vx", "v5j9t3q8wm", "x7m4p9c2vn", "f4s8k2w6cr"] as const;
 
 export const CHRISTMAS_THEME_IDS = new Set(["x7m4p9c2vn", "f4s8k2w6cr"]);
 
@@ -359,7 +344,10 @@ export function hexToRgb(hex: string): [number, number, number] {
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {
-	const c = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+	const c = (n: number) =>
+		Math.max(0, Math.min(255, Math.round(n)))
+			.toString(16)
+			.padStart(2, "0");
 	return `#${c(r)}${c(g)}${c(b)}`;
 }
 
@@ -735,16 +723,7 @@ export async function saveCustomTheme(input: SaveThemeInput): Promise<ThemeRecor
 }
 
 /** Installs (or updates in place) a theme from the Web Store and activates it immediately. */
-export async function installStoreTheme(input: {
-	storeId: string;
-	storeSlug: string;
-	name: string;
-	description: string;
-	author: string;
-	version: string;
-	palette: ThemePalette;
-	extraCss?: string;
-}): Promise<ThemeRecord> {
+export async function installStoreTheme(input: { storeId: string; storeSlug: string; name: string; description: string; author: string; version: string; palette: ThemePalette; extraCss?: string }): Promise<ThemeRecord> {
 	const existing = (await listThemes()).find(t => !t.bundled && t.storeId === input.storeId);
 	const saved = await saveCustomTheme({
 		id: existing?.id,

@@ -1,41 +1,10 @@
-import {
-	BoltIcon,
-	CalendarDaysIcon,
-	CheckIcon,
-	ClockIcon,
-	FireIcon,
-	GiftIcon,
-	PencilIcon,
-	PlayIcon,
-	PlusIcon,
-	SparklesIcon,
-	StopIcon,
-	TagIcon,
-	TrashIcon,
-	TrophyIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { BoltIcon, CalendarDaysIcon, CheckIcon, ClockIcon, FireIcon, GiftIcon, PencilIcon, PlayIcon, PlusIcon, SparklesIcon, StopIcon, TagIcon, TrashIcon, TrophyIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { useHolyAttr } from "../libs/holy-attr";
-import {
-	type AdminPromoCampaign,
-	type AdminPromoCampaignInput,
-	type AdminPromoEntryWinner,
-	adminPromos,
-	describeReward,
-	describeRuleList,
-	PROMO_ACCENTS,
-	PROMO_ACTION_LABELS,
-	PROMO_PRESETS,
-	type PromoActionKind,
-	type PromoDropMode,
-	type PromoRewardType,
-	type PromoStatus,
-	type PromoTrigger,
-} from "../libs/promos";
+import { type AdminPromoCampaign, type AdminPromoCampaignInput, type AdminPromoEntryWinner, adminPromos, describeReward, describeRuleList, PROMO_ACCENTS, PROMO_ACTION_LABELS, PROMO_PRESETS, type PromoActionKind, type PromoDropMode, type PromoRewardType, type PromoStatus, type PromoTrigger } from "../libs/promos";
 
 type DrawerMode = { kind: "edit"; id: string | null } | { kind: "winners"; id: string } | null;
 type FulfillFilter = "all" | "pending" | "fulfilled";
@@ -106,23 +75,7 @@ const Panel = ({ dark, children, className = "", flush = false }: { dark: boolea
 	<div className={`rounded-xl border ${flush ? "overflow-hidden" : "p-4"} ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"} ${className}`}>{children}</div>
 );
 
-const Btn = ({
-	dark,
-	children,
-	onClick,
-	kind = "secondary",
-	disabled,
-	title,
-	className = "",
-}: {
-	dark: boolean;
-	children: ReactNode;
-	onClick: () => void;
-	kind?: "primary" | "secondary" | "danger" | "good";
-	disabled?: boolean;
-	title?: string;
-	className?: string;
-}) => {
+const Btn = ({ dark, children, onClick, kind = "secondary", disabled, title, className = "" }: { dark: boolean; children: ReactNode; onClick: () => void; kind?: "primary" | "secondary" | "danger" | "good"; disabled?: boolean; title?: string; className?: string }) => {
 	const { ref, placeholder } = useHolyAttr(title ? { title, "aria-label": title } : {});
 	const cls =
 		kind === "primary"
@@ -141,7 +94,14 @@ const Btn = ({
 						? "bg-[#ffffff10] border-[#ffffff1e] text-(--text-primary) hover:bg-[#ffffff1c] hover:border-[#ffffff30]"
 						: "bg-[#00000008] border-[#0000001c] text-(--text-primary) hover:bg-[#00000012] hover:border-[#0000002e]";
 	return (
-		<button ref={ref} {...placeholder} type="button" disabled={disabled} onClick={onClick} className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer duration-150 whitespace-nowrap ${cls} ${className}`}>
+		<button
+			ref={ref}
+			{...placeholder}
+			type="button"
+			disabled={disabled}
+			onClick={onClick}
+			className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer duration-150 whitespace-nowrap ${cls} ${className}`}
+		>
 			{children}
 		</button>
 	);
@@ -290,14 +250,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 	};
 
 	const addTrigger = (type: PromoTrigger["type"]) => {
-		const next: PromoTrigger =
-			type === "streak"
-				? { type: "streak", days: 5 }
-				: type === "time"
-					? { type: "time", minutes: 60 }
-					: type === "action"
-						? { type: "action", action: "songs_played", target: 25 }
-						: { type: "drop", claimMode: "checkin" };
+		const next: PromoTrigger = type === "streak" ? { type: "streak", days: 5 } : type === "time" ? { type: "time", minutes: 60 } : type === "action" ? { type: "action", action: "songs_played", target: 25 } : { type: "drop", claimMode: "checkin" };
 		setDraft(d => ({ ...d, triggers: [...d.triggers, next].slice(0, 8) }));
 	};
 
@@ -313,15 +266,16 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 		return <Panel dark={dark}>{error ? <span className="text-sm text-red-400">{error}</span> : <HolyText className="text-sm text-(--text-tertiary)" text="Loading promos…" />}</Panel>;
 	}
 
-	const drawerPromo = drawer?.id ? promos.find(p => p.id === drawer.id) ?? null : null;
-	const drawerWinners = drawer?.kind === "winners"
-		? winners.filter(w => {
-				if (w.promoId !== drawer.id) return false;
-				if (fulfillFilter === "pending") return !w.fulfilled;
-				if (fulfillFilter === "fulfilled") return w.fulfilled;
-				return true;
-			})
-		: [];
+	const drawerPromo = drawer?.id ? (promos.find(p => p.id === drawer.id) ?? null) : null;
+	const drawerWinners =
+		drawer?.kind === "winners"
+			? winners.filter(w => {
+					if (w.promoId !== drawer.id) return false;
+					if (fulfillFilter === "pending") return !w.fulfilled;
+					if (fulfillFilter === "fulfilled") return w.fulfilled;
+					return true;
+				})
+			: [];
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -358,11 +312,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 				</button>
 			</div>
 
-			{error && (
-				<div className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${dark ? "bg-red-500/12 border-red-500/30 text-red-300" : "bg-red-500/10 border-red-600/25 text-red-700"}`}>
-					{error}
-				</div>
-			)}
+			{error && <div className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${dark ? "bg-red-500/12 border-red-500/30 text-red-300" : "bg-red-500/10 border-red-600/25 text-red-700"}`}>{error}</div>}
 
 			{/* Command Table + Slide-Over Drawer */}
 			<div className={`grid grid-cols-1 gap-4 items-start ${drawer ? "@tab-xl/tab:grid-cols-[1.15fr_0.85fr]" : ""}`}>
@@ -404,18 +354,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 								const ruleText = describeRuleList(p.triggers, p.matchLogic);
 								const rewardText = describeReward(p);
 								return (
-									<div
-										key={p.id}
-										className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 duration-150 ${
-											selected
-												? dark
-													? "bg-[#ffffff0d]"
-													: "bg-[#00000008]"
-												: dark
-													? "hover:bg-[#ffffff06]"
-													: "hover:bg-[#00000004]"
-										}`}
-									>
+									<div key={p.id} className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 duration-150 ${selected ? (dark ? "bg-[#ffffff0d]" : "bg-[#00000008]") : dark ? "hover:bg-[#ffffff06]" : "hover:bg-[#00000004]"}`}>
 										<div className="min-w-[210px] flex-1">
 											<div className="flex items-center gap-2 flex-wrap">
 												<span className="size-2.5 rounded-full shrink-0" style={{ background: p.accent }} />
@@ -424,11 +363,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 													<HolyText text={statusLabel(p.status)} />
 												</span>
 												{p.pendingFulfillment > 0 && (
-													<button
-														type="button"
-														onClick={() => openWinners(p.id, "pending")}
-														className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${dark ? "bg-amber-500/20 text-amber-300" : "bg-amber-500/15 text-amber-700"}`}
-													>
+													<button type="button" onClick={() => openWinners(p.id, "pending")} className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${dark ? "bg-amber-500/20 text-amber-300" : "bg-amber-500/15 text-amber-700"}`}>
 														<HolyRich>
 															<HolyDynamic>{p.pendingFulfillment}</HolyDynamic> to deliver
 														</HolyRich>
@@ -524,11 +459,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 						</div>
 
 						{/* 4-Step Segmented Tabs */}
-						<SlidingPillGroup
-							value={step}
-							className={`grid grid-cols-4 gap-1 p-1 rounded-xl border text-xs ${dark ? "bg-[#ffffff07] border-[#ffffff16]" : "bg-[#00000007] border-[#00000014]"}`}
-							thumbClassName={dark ? "rounded-lg bg-white" : "rounded-lg bg-black"}
-						>
+						<SlidingPillGroup value={step} className={`grid grid-cols-4 gap-1 p-1 rounded-xl border text-xs ${dark ? "bg-[#ffffff07] border-[#ffffff16]" : "bg-[#00000007] border-[#00000014]"}`} thumbClassName={dark ? "rounded-lg bg-white" : "rounded-lg bg-black"}>
 							{(
 								[
 									[1, "1. Basics"],
@@ -537,15 +468,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									[4, "4. Preview"],
 								] as const
 							).map(([num, label]) => (
-								<button
-									key={num}
-									type="button"
-									data-pill-value={num}
-									onClick={() => setStep(num)}
-									className={`relative z-10 py-1.5 rounded-lg font-bold cursor-pointer duration-150 ${
-										step === num ? (dark ? "text-black" : "text-white") : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+								<button key={num} type="button" data-pill-value={num} onClick={() => setStep(num)} className={`relative z-10 py-1.5 rounded-lg font-bold cursor-pointer duration-150 ${step === num ? (dark ? "text-black" : "text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<HolyText text={label} />
 								</button>
 							))}
@@ -556,25 +479,11 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 							<div className="flex flex-col gap-3">
 								<label className="flex flex-col gap-1 text-xs">
 									<HolyText className="font-semibold text-(--text-secondary)" text="Promo title" />
-									<input
-										ref={titleAttr.ref}
-										{...titleAttr.placeholder}
-										type="text"
-										value={draft.title}
-										onChange={e => setDraft(d => ({ ...d, title: e.target.value }))}
-										className={`${inputCls} font-semibold`}
-									/>
+									<input ref={titleAttr.ref} {...titleAttr.placeholder} type="text" value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} className={`${inputCls} font-semibold`} />
 								</label>
 								<label className="flex flex-col gap-1 text-xs">
 									<HolyText className="font-semibold text-(--text-secondary)" text="Banner subtitle" />
-									<input
-										ref={subAttr.ref}
-										{...subAttr.placeholder}
-										type="text"
-										value={draft.subtitle}
-										onChange={e => setDraft(d => ({ ...d, subtitle: e.target.value }))}
-										className={inputCls}
-									/>
+									<input ref={subAttr.ref} {...subAttr.placeholder} type="text" value={draft.subtitle} onChange={e => setDraft(d => ({ ...d, subtitle: e.target.value }))} className={inputCls} />
 								</label>
 
 								<div className="flex items-center justify-between gap-2 text-xs">
@@ -598,51 +507,25 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 								<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-2.5">
 									<label className="flex flex-col gap-1 text-xs">
 										<HolyText className="font-semibold text-(--text-secondary)" text="Starts at (optional)" />
-										<input
-											type="datetime-local"
-											value={toLocalDatetime(draft.startsAt)}
-											onChange={e => setDraft(d => ({ ...d, startsAt: fromLocalDatetime(e.target.value) }))}
-											className={inputCls}
-										/>
+										<input type="datetime-local" value={toLocalDatetime(draft.startsAt)} onChange={e => setDraft(d => ({ ...d, startsAt: fromLocalDatetime(e.target.value) }))} className={inputCls} />
 									</label>
 									<label className="flex flex-col gap-1 text-xs">
 										<HolyText className="font-semibold text-(--text-secondary)" text="Ends at (optional)" />
-										<input
-											type="datetime-local"
-											value={toLocalDatetime(draft.endsAt)}
-											onChange={e => setDraft(d => ({ ...d, endsAt: fromLocalDatetime(e.target.value) }))}
-											className={inputCls}
-										/>
+										<input type="datetime-local" value={toLocalDatetime(draft.endsAt)} onChange={e => setDraft(d => ({ ...d, endsAt: fromLocalDatetime(e.target.value) }))} className={inputCls} />
 									</label>
 								</div>
 
 								<div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
 									<div className="flex items-center gap-2">
 										<HolyText className="font-semibold text-(--text-secondary)" text="Winner slots" />
-										<input
-											type="number"
-											min={1}
-											max={100000}
-											disabled={draft.unlimitedSlots}
-											value={draft.slots}
-											onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))}
-											className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`}
-										/>
+										<input type="number" min={1} max={100000} disabled={draft.unlimitedSlots} value={draft.slots} onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))} className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`} />
 										<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
-											<input
-												type="checkbox"
-												checked={draft.unlimitedSlots}
-												onChange={e => setDraft(d => ({ ...d, unlimitedSlots: e.target.checked }))}
-											/>
+											<input type="checkbox" checked={draft.unlimitedSlots} onChange={e => setDraft(d => ({ ...d, unlimitedSlots: e.target.checked }))} />
 											<HolyText text="Unlimited" />
 										</label>
 									</div>
 									<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
-										<input
-											type="checkbox"
-											checked={draft.showOnHome}
-											onChange={e => setDraft(d => ({ ...d, showOnHome: e.target.checked }))}
-										/>
+										<input type="checkbox" checked={draft.showOnHome} onChange={e => setDraft(d => ({ ...d, showOnHome: e.target.checked }))} />
 										<HolyText text="Show banner on Home" />
 									</label>
 								</div>
@@ -661,15 +544,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 												key={logic}
 												type="button"
 												onClick={() => setDraft(d => ({ ...d, matchLogic: logic }))}
-												className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${
-													draft.matchLogic === logic
-														? dark
-															? "bg-white text-black"
-															: "bg-black text-white"
-														: dark
-															? "bg-[#ffffff10] text-(--text-secondary)"
-															: "bg-[#0000000a] text-(--text-secondary)"
-												}`}
+												className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${draft.matchLogic === logic ? (dark ? "bg-white text-black" : "bg-black text-white") : dark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#0000000a] text-(--text-secondary)"}`}
 											>
 												<HolyText text={logic === "all" ? "ALL (AND)" : "ANY (OR)"} />
 											</button>
@@ -683,17 +558,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											<div className="flex items-center justify-between gap-2">
 												<span className="inline-flex items-center gap-1.5 text-xs font-bold">
 													{triggerIcon(t.type)}
-													<HolyText
-														text={
-															t.type === "streak"
-																? "Streak milestone"
-																: t.type === "time"
-																	? "Active time"
-																	: t.type === "action"
-																		? "User action"
-																		: "Timed drop"
-														}
-													/>
+													<HolyText text={t.type === "streak" ? "Streak milestone" : t.type === "time" ? "Active time" : t.type === "action" ? "User action" : "Timed drop"} />
 												</span>
 												<button type="button" onClick={() => removeTrigger(idx)} className="text-[11px] font-semibold text-red-400 hover:underline cursor-pointer">
 													<HolyText text="Remove" />
@@ -703,14 +568,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											{t.type === "streak" && (
 												<label className="flex items-center gap-2 text-xs">
 													<HolyText className="text-(--text-secondary)" text="Target days" />
-													<input
-														type="number"
-														min={1}
-														max={365}
-														value={t.days}
-														onChange={e => updateTrigger(idx, { type: "streak", days: Math.max(1, Number(e.target.value) || 1) })}
-														className={`${inputCls} w-20 font-bold tabular-nums`}
-													/>
+													<input type="number" min={1} max={365} value={t.days} onChange={e => updateTrigger(idx, { type: "streak", days: Math.max(1, Number(e.target.value) || 1) })} className={`${inputCls} w-20 font-bold tabular-nums`} />
 													<HolyText className="text-(--text-tertiary)" text="school days in a row" />
 												</label>
 											)}
@@ -718,25 +576,14 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											{t.type === "time" && (
 												<label className="flex items-center gap-2 text-xs">
 													<HolyText className="text-(--text-secondary)" text="Active duration" />
-													<input
-														type="number"
-														min={1}
-														max={100000}
-														value={t.minutes}
-														onChange={e => updateTrigger(idx, { type: "time", minutes: Math.max(1, Number(e.target.value) || 1) })}
-														className={`${inputCls} w-24 font-bold tabular-nums`}
-													/>
+													<input type="number" min={1} max={100000} value={t.minutes} onChange={e => updateTrigger(idx, { type: "time", minutes: Math.max(1, Number(e.target.value) || 1) })} className={`${inputCls} w-24 font-bold tabular-nums`} />
 													<HolyText className="text-(--text-tertiary)" text="minutes while app is visible" />
 												</label>
 											)}
 
 											{t.type === "action" && (
 												<div className="flex flex-wrap items-center gap-2 text-xs">
-													<select
-														value={t.action}
-														onChange={e => updateTrigger(idx, { type: "action", action: e.target.value as PromoActionKind, target: t.target })}
-														className={`${inputCls} font-semibold`}
-													>
+													<select value={t.action} onChange={e => updateTrigger(idx, { type: "action", action: e.target.value as PromoActionKind, target: t.target })} className={`${inputCls} font-semibold`}>
 														{(Object.entries(PROMO_ACTION_LABELS) as [PromoActionKind, string][]).map(([k, label]) => (
 															<option key={k} value={k}>
 																{label}
@@ -744,25 +591,14 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 														))}
 													</select>
 													<span className="text-(--text-tertiary)">≥</span>
-													<input
-														type="number"
-														min={1}
-														max={100000}
-														value={t.target}
-														onChange={e => updateTrigger(idx, { type: "action", action: t.action, target: Math.max(1, Number(e.target.value) || 1) })}
-														className={`${inputCls} w-20 font-bold tabular-nums`}
-													/>
+													<input type="number" min={1} max={100000} value={t.target} onChange={e => updateTrigger(idx, { type: "action", action: t.action, target: Math.max(1, Number(e.target.value) || 1) })} className={`${inputCls} w-20 font-bold tabular-nums`} />
 												</div>
 											)}
 
 											{t.type === "drop" && (
 												<div className="flex flex-wrap items-center gap-2 text-xs">
 													<HolyText className="text-(--text-secondary)" text="Qualification:" />
-													<select
-														value={t.claimMode}
-														onChange={e => updateTrigger(idx, { type: "drop", claimMode: e.target.value as PromoDropMode })}
-														className={`${inputCls} font-semibold`}
-													>
+													<select value={t.claimMode} onChange={e => updateTrigger(idx, { type: "drop", claimMode: e.target.value as PromoDropMode })} className={`${inputCls} font-semibold`}>
 														<option value="checkin">Click "Claim" while window is open</option>
 														<option value="signup">New accounts signed up during window</option>
 													</select>
@@ -810,13 +646,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 												key={type}
 												type="button"
 												onClick={() => setDraft(d => ({ ...d, rewardType: type }))}
-												className={`text-left p-2.5 rounded-xl border cursor-pointer duration-150 ${
-													on
-														? "bg-(--accent)/15 border-(--accent)"
-														: dark
-															? "bg-[#ffffff07] border-[#ffffff16] hover:bg-[#ffffff10]"
-															: "bg-[#00000004] border-[#00000014] hover:bg-[#0000000a]"
-												}`}
+												className={`text-left p-2.5 rounded-xl border cursor-pointer duration-150 ${on ? "bg-(--accent)/15 border-(--accent)" : dark ? "bg-[#ffffff07] border-[#ffffff16] hover:bg-[#ffffff10]" : "bg-[#00000004] border-[#00000014] hover:bg-[#0000000a]"}`}
 											>
 												<div className="flex items-center gap-1.5 text-xs font-extrabold">
 													{rewardIcon(type)}
@@ -831,14 +661,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 								{draft.rewardType === "premium" && (
 									<label className="flex items-center gap-2 text-xs pt-1">
 										<HolyText className="font-semibold text-(--text-secondary)" text="Premium duration" />
-										<input
-											type="number"
-											min={1}
-											max={3650}
-											value={draft.rewardDays}
-											onChange={e => setDraft(d => ({ ...d, rewardDays: Math.max(1, Number(e.target.value) || 1) }))}
-											className={`${inputCls} w-20 font-bold tabular-nums`}
-										/>
+										<input type="number" min={1} max={3650} value={draft.rewardDays} onChange={e => setDraft(d => ({ ...d, rewardDays: Math.max(1, Number(e.target.value) || 1) }))} className={`${inputCls} w-20 font-bold tabular-nums`} />
 										<HolyText className="text-(--text-tertiary)" text="days (extends existing expiry)" />
 									</label>
 								)}
@@ -847,24 +670,12 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-2.5 pt-1">
 										<label className="flex flex-col gap-1 text-xs">
 											<HolyText className="font-semibold text-(--text-secondary)" text="Badge title" />
-											<input
-												ref={badgeAttr.ref}
-												{...badgeAttr.placeholder}
-												type="text"
-												value={draft.badgeTitle ?? ""}
-												onChange={e => setDraft(d => ({ ...d, badgeTitle: e.target.value }))}
-												className={`${inputCls} font-semibold`}
-											/>
+											<input ref={badgeAttr.ref} {...badgeAttr.placeholder} type="text" value={draft.badgeTitle ?? ""} onChange={e => setDraft(d => ({ ...d, badgeTitle: e.target.value }))} className={`${inputCls} font-semibold`} />
 										</label>
 										<div className="flex flex-col gap-1 text-xs">
 											<HolyText className="font-semibold text-(--text-secondary)" text="Badge preview" />
 											<div className="flex items-center gap-2">
-												<input
-													type="color"
-													value={draft.badgeColor || draft.accent}
-													onChange={e => setDraft(d => ({ ...d, badgeColor: e.target.value }))}
-													className="h-8 w-10 rounded bg-transparent border-0 cursor-pointer"
-												/>
+												<input type="color" value={draft.badgeColor || draft.accent} onChange={e => setDraft(d => ({ ...d, badgeColor: e.target.value }))} className="h-8 w-10 rounded bg-transparent border-0 cursor-pointer" />
 												<span
 													className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border"
 													style={{
@@ -885,25 +696,11 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									<div className="flex flex-col gap-2.5 pt-1">
 										<label className="flex flex-col gap-1 text-xs">
 											<HolyText className="font-semibold text-(--text-secondary)" text="Custom prize label" />
-											<input
-												ref={customTitleAttr.ref}
-												{...customTitleAttr.placeholder}
-												type="text"
-												value={draft.customTitle ?? ""}
-												onChange={e => setDraft(d => ({ ...d, customTitle: e.target.value }))}
-												className={`${inputCls} font-semibold`}
-											/>
+											<input ref={customTitleAttr.ref} {...customTitleAttr.placeholder} type="text" value={draft.customTitle ?? ""} onChange={e => setDraft(d => ({ ...d, customTitle: e.target.value }))} className={`${inputCls} font-semibold`} />
 										</label>
 										<label className="flex flex-col gap-1 text-xs">
 											<HolyText className="font-semibold text-(--text-secondary)" text="Claim prompt / delivery instructions" />
-											<input
-												ref={customInstrAttr.ref}
-												{...customInstrAttr.placeholder}
-												type="text"
-												value={draft.customInstructions ?? ""}
-												onChange={e => setDraft(d => ({ ...d, customInstructions: e.target.value }))}
-												className={inputCls}
-											/>
+											<input ref={customInstrAttr.ref} {...customInstrAttr.placeholder} type="text" value={draft.customInstructions ?? ""} onChange={e => setDraft(d => ({ ...d, customInstructions: e.target.value }))} className={inputCls} />
 										</label>
 									</div>
 								)}
@@ -930,13 +727,9 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 													{draft.unlimitedSlots ? "Unlimited spots" : `${draft.slots} spots`}
 												</span>
 											</div>
-											<p className="text-xs text-(--text-secondary) mt-1">
-												{draft.subtitle.trim() || `${describeRuleList(draft.triggers, draft.matchLogic)} to win ${describeReward(draft)}.`}
-											</p>
+											<p className="text-xs text-(--text-secondary) mt-1">{draft.subtitle.trim() || `${describeRuleList(draft.triggers, draft.matchLogic)} to win ${describeReward(draft)}.`}</p>
 											<div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
-												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff10]" : "bg-[#0000000a]"}`}>
-													{describeRuleList(draft.triggers, draft.matchLogic)}
-												</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff10]" : "bg-[#0000000a]"}`}>{describeRuleList(draft.triggers, draft.matchLogic)}</span>
 												<span className="text-(--text-tertiary)">→</span>
 												<span className="px-2 py-0.5 rounded-md font-bold" style={{ background: `${draft.accent}24`, color: draft.accent }}>
 													{describeReward(draft)}
@@ -954,7 +747,9 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									<div className={`rounded-xl p-3.5 border flex flex-col gap-2 ${dark ? "bg-[#ffffff07] border-[#ffffff16]" : "bg-[#00000004] border-[#00000014]"}`}>
 										<div className="flex items-center justify-between text-xs">
 											<span className="font-bold">{draft.title.trim() || "Untitled Promo"}</span>
-											<span className="font-bold tabular-nums" style={{ color: draft.accent }}>65%</span>
+											<span className="font-bold tabular-nums" style={{ color: draft.accent }}>
+												65%
+											</span>
 										</div>
 										<div className={`h-2 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000012]"}`}>
 											<div className="h-full rounded-full" style={{ width: "65%", background: draft.accent }} />
@@ -1018,14 +813,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									["fulfilled", "Fulfilled"],
 								] as const
 							).map(([f, label]) => (
-								<button
-									key={f}
-									type="button"
-									onClick={() => setFulfillFilter(f)}
-									className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${
-										fulfillFilter === f ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+								<button key={f} type="button" onClick={() => setFulfillFilter(f)} className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${fulfillFilter === f ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<HolyText text={label} />
 								</button>
 							))}
@@ -1066,12 +854,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 													</div>
 												</div>
 												<div className="flex items-center gap-1.5 shrink-0">
-													<Btn
-														dark={dark}
-														kind={w.fulfilled ? "secondary" : "good"}
-														disabled={busy}
-														onClick={() => void runAction(adminPromos.setWinnerFulfilled(w.promoId, w.userId, !w.fulfilled, noteVal.trim() || undefined))}
-													>
+													<Btn dark={dark} kind={w.fulfilled ? "secondary" : "good"} disabled={busy} onClick={() => void runAction(adminPromos.setWinnerFulfilled(w.promoId, w.userId, !w.fulfilled, noteVal.trim() || undefined))}>
 														<CheckIcon className="size-3.5" />
 														<HolyText text={w.fulfilled ? "Undo" : "Mark fulfilled"} />
 													</Btn>
@@ -1091,11 +874,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 
 											{drawerPromo.rewardType === "custom" && (
 												<div className="pl-8 flex items-center gap-1.5">
-													<FulfillmentNoteInput
-														value={noteVal}
-														onChange={v => setNoteDrafts(m => ({ ...m, [noteKey]: v }))}
-														className={`${inputCls} flex-1 py-1 text-[11px]`}
-													/>
+													<FulfillmentNoteInput value={noteVal} onChange={v => setNoteDrafts(m => ({ ...m, [noteKey]: v }))} className={`${inputCls} flex-1 py-1 text-[11px]`} />
 												</div>
 											)}
 										</div>

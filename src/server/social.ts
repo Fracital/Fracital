@@ -354,10 +354,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		const filter = c.req.query("filter") === "following" ? "following" : "all";
 		const offset = Math.max(0, Math.min(1000, Number(c.req.query("offset")) || 0));
 		const fresh = `p.created_at > now() - interval '${FEED_TTL_HOURS} hours'`;
-		const where =
-			filter === "following"
-				? `where ${fresh} and (p.user_id = $1 or exists (select 1 from fracital_user_follows f where f.follower_id = $1 and f.followee_id = p.user_id))`
-				: `where ${fresh}`;
+		const where = filter === "following" ? `where ${fresh} and (p.user_id = $1 or exists (select 1 from fracital_user_follows f where f.follower_id = $1 and f.followee_id = p.user_id))` : `where ${fresh}`;
 		try {
 			const { rows } = await pool.query<PostRow>(`${POST_SELECT} ${where} order by p.created_at desc, p.id desc limit ${POSTS_PAGE + 1} offset $2`, [user.id, offset]);
 			return c.json({
@@ -387,10 +384,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (hitRate(sentPost, user.id, POST_GAP_MS, POST_PER_MINUTE)) return c.json({ error: "You're posting too fast — wait a few seconds" }, 429);
 		const pool = c.get("pool");
 		const { isAdmin } = await userMeta(pool, user);
-		const { rows: ins } = await pool.query<{ id: string }>(
-			"insert into fracital_social_posts (user_id, tag, body, song) values ($1, $2, $3, $4) returning id",
-			[user.id, parsed.data.tag, text, attached ? JSON.stringify(attached) : null],
-		);
+		const { rows: ins } = await pool.query<{ id: string }>("insert into fracital_social_posts (user_id, tag, body, song) values ($1, $2, $3, $4) returning id", [user.id, parsed.data.tag, text, attached ? JSON.stringify(attached) : null]);
 		const { rows } = await pool.query<PostRow>(`${POST_SELECT} where p.id = $2`, [user.id, ins[0].id]);
 		return c.json({ post: postJson(rows[0], user.id, isAdmin) }, 201);
 	});
@@ -401,9 +395,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		const user = c.get("user");
 		const pool = c.get("pool");
 		const { isAdmin } = await userMeta(pool, user);
-		const { rowCount } = isAdmin
-			? await pool.query("delete from fracital_social_posts where id = $1", [id])
-			: await pool.query("delete from fracital_social_posts where id = $1 and user_id = $2", [id, user.id]);
+		const { rowCount } = isAdmin ? await pool.query("delete from fracital_social_posts where id = $1", [id]) : await pool.query("delete from fracital_social_posts where id = $1 and user_id = $2", [id, user.id]);
 		return rowCount ? c.json({ ok: true }) : c.json({ error: "Post not found" }, 404);
 	});
 
@@ -449,10 +441,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (hitRate(sentMsg, user.id, RATE_GAP_MS, RATE_PER_MINUTE)) return c.json({ error: "You're replying too fast" }, 429);
 		const pool = c.get("pool");
 		const { isAdmin } = await userMeta(pool, user);
-		const { rows: ins } = await pool.query<{ id: string }>(
-			"insert into fracital_social_post_replies (post_id, user_id, body) select id, $2, $3 from fracital_social_posts where id = $1 returning id",
-			[id, user.id, parsed.data.body],
-		);
+		const { rows: ins } = await pool.query<{ id: string }>("insert into fracital_social_post_replies (post_id, user_id, body) select id, $2, $3 from fracital_social_posts where id = $1 returning id", [id, user.id, parsed.data.body]);
 		if (!ins.length) return c.json({ error: "Post not found" }, 404);
 		const { rows } = await pool.query<ReplyRow>(`${REPLY_SELECT} where rp.id = $1`, [ins[0].id]);
 		return c.json({ reply: replyJson(rows[0], user.id, isAdmin) }, 201);
@@ -464,9 +453,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		const user = c.get("user");
 		const pool = c.get("pool");
 		const { isAdmin } = await userMeta(pool, user);
-		const { rowCount } = isAdmin
-			? await pool.query("delete from fracital_social_post_replies where id = $1", [replyId])
-			: await pool.query("delete from fracital_social_post_replies where id = $1 and user_id = $2", [replyId, user.id]);
+		const { rowCount } = isAdmin ? await pool.query("delete from fracital_social_post_replies where id = $1", [replyId]) : await pool.query("delete from fracital_social_post_replies where id = $1 and user_id = $2", [replyId, user.id]);
 		return rowCount ? c.json({ ok: true }) : c.json({ error: "Reply not found" }, 404);
 	});
 
@@ -544,10 +531,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (parsed.data.days > DM_FREE_DAYS && !ret.premium) {
 			return c.json({ error: "Premium is required to keep DMs longer than 7 days" }, 403);
 		}
-		await pool.query(
-			"insert into fracital_social_dm_prefs (user_id, retention_days) values ($1, $2) on conflict (user_id) do update set retention_days = $2",
-			[user.id, parsed.data.days],
-		);
+		await pool.query("insert into fracital_social_dm_prefs (user_id, retention_days) values ($1, $2) on conflict (user_id) do update set retention_days = $2", [user.id, parsed.data.days]);
 		return c.json({ ok: true, retentionDays: parsed.data.days, maxRetentionDays: ret.maxRetentionDays, premium: ret.premium });
 	});
 
@@ -624,10 +608,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (hitRate(sentMsg, user.id, RATE_GAP_MS, RATE_PER_MINUTE)) return c.json({ error: "You're sending messages too fast" }, 429);
 
 		const pool = c.get("pool");
-		const { rows: target } = await pool.query<{ id: string; banned: boolean }>(
-			`select u.id, (um.banned_at is not null) banned from "user" u left join fracital_user_meta um on um.user_id = u.id where u.id = $1`,
-			[peerId],
-		);
+		const { rows: target } = await pool.query<{ id: string; banned: boolean }>(`select u.id, (um.banned_at is not null) banned from "user" u left join fracital_user_meta um on um.user_id = u.id where u.id = $1`, [peerId]);
 		if (!target[0] || target[0].banned) return c.json({ error: "User not found" }, 404);
 
 		const [myRet, peerRet] = await Promise.all([effectiveDmRetention(pool, user.id), effectiveDmRetention(pool, peerId)]);
@@ -662,10 +643,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (!parsed.success) return c.json({ error: "Invalid emoji" }, 400);
 		const user = c.get("user");
 		const pool = c.get("pool");
-		const { rows: dmCheck } = await pool.query<{ id: string }>(
-			"select id from fracital_social_dms where id = $1 and expires_at > now() and (sender_id = $2 or recipient_id = $2)",
-			[id, user.id],
-		);
+		const { rows: dmCheck } = await pool.query<{ id: string }>("select id from fracital_social_dms where id = $1 and expires_at > now() and (sender_id = $2 or recipient_id = $2)", [id, user.id]);
 		if (!dmCheck.length) return c.json({ error: "Message not found" }, 404);
 		const { rowCount: deleted } = await pool.query("delete from fracital_social_dm_reactions where dm_id = $1 and user_id = $2 and emoji = $3", [id, user.id, parsed.data.emoji]);
 		if (!deleted) {
@@ -681,9 +659,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		const user = c.get("user");
 		const pool = c.get("pool");
 		const { isAdmin } = await userMeta(pool, user);
-		const { rowCount } = isAdmin
-			? await pool.query("delete from fracital_social_dms where id = $1", [id])
-			: await pool.query("delete from fracital_social_dms where id = $1 and sender_id = $2", [id, user.id]);
+		const { rowCount } = isAdmin ? await pool.query("delete from fracital_social_dms where id = $1", [id]) : await pool.query("delete from fracital_social_dms where id = $1 and sender_id = $2", [id, user.id]);
 		return rowCount ? c.json({ ok: true }) : c.json({ error: "Message not found" }, 404);
 	});
 
@@ -763,9 +739,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 				left join fracital_user_meta um on um.user_id = m.user_id
 				left join fracital_streaks st on st.user_id = m.user_id`;
 			const { rows } =
-				Number.isSafeInteger(after) && after > 0
-					? await pool.query<MessageRow>(`${legacySelect} where ${fresh} and m.id > $1 order by m.id asc limit ${PAGE}`, [after])
-					: await pool.query<MessageRow>(`${legacySelect} where ${fresh} order by m.id desc limit ${PAGE}`).then(r => ({ rows: r.rows.reverse() }));
+				Number.isSafeInteger(after) && after > 0 ? await pool.query<MessageRow>(`${legacySelect} where ${fresh} and m.id > $1 order by m.id asc limit ${PAGE}`, [after]) : await pool.query<MessageRow>(`${legacySelect} where ${fresh} order by m.id desc limit ${PAGE}`).then(r => ({ rows: r.rows.reverse() }));
 			return c.json({ messages: rows.map(messageJson), ttlHours: LOUNGE_TTL_HOURS });
 		}
 	});
@@ -796,11 +770,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 		if (!parsed.success) return c.json({ error: `Messages are 1 to ${MESSAGE_MAX} characters` }, 400);
 		const user = c.get("user");
 		const pool = c.get("pool");
-		const { rowCount } = await pool.query(`update fracital_social_messages set body = $3, edited_at = now() where id = $1 and user_id = $2 and created_at > now() - interval '${LOUNGE_TTL_HOURS} hours'`, [
-			id,
-			user.id,
-			parsed.data.body,
-		]);
+		const { rowCount } = await pool.query(`update fracital_social_messages set body = $3, edited_at = now() where id = $1 and user_id = $2 and created_at > now() - interval '${LOUNGE_TTL_HOURS} hours'`, [id, user.id, parsed.data.body]);
 		if (!rowCount) return c.json({ error: "You can only edit your own messages" }, 403);
 		const { rows } = await pool.query<MessageRow>(`${MESSAGE_SELECT} where m.id = $2`, [user.id, id]);
 		return c.json({ message: messageJson(rows[0]) });
@@ -854,12 +824,7 @@ export function registerSocialRoutes(app: Hono<Env>) {
 	app.put("/api/me/social/share", async c => {
 		const body = z.object({ share: z.boolean() }).safeParse(await c.req.json().catch(() => null));
 		if (!body.success) return c.json({ error: "Invalid request" }, 400);
-		await c
-			.get("pool")
-			.query("insert into fracital_social_status (user_id, share, song, updated_at) values ($1, $2, null, now()) on conflict (user_id) do update set share = $2, song = case when $2 then fracital_social_status.song else null end, updated_at = now()", [
-				c.get("user").id,
-				body.data.share,
-			]);
+		await c.get("pool").query("insert into fracital_social_status (user_id, share, song, updated_at) values ($1, $2, null, now()) on conflict (user_id) do update set share = $2, song = case when $2 then fracital_social_status.song else null end, updated_at = now()", [c.get("user").id, body.data.share]);
 		return c.json({ share: body.data.share });
 	});
 

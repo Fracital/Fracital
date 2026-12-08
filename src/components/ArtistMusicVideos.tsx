@@ -1,10 +1,4 @@
-import {
-	BarsArrowUpIcon,
-	EllipsisHorizontalIcon,
-	FilmIcon,
-	PlayIcon,
-	QueueListIcon,
-} from "@heroicons/react/24/solid";
+import { BarsArrowUpIcon, EllipsisHorizontalIcon, FilmIcon, PlayIcon, QueueListIcon } from "@heroicons/react/24/solid";
 import { useHolyAttr } from "../libs/holy-attr";
 import { type ArtistMusicVideo, formatCount, formatDuration } from "../libs/music-service";
 import { useMusicStore, usePlaybackStore } from "../store";
@@ -12,25 +6,7 @@ import { HolyDynamic, HolyRich } from "./common/HolyRich";
 import { HolyText } from "./common/HolyText";
 import { Shelf } from "./Shelf";
 
-function MusicVideoTile({
-	video,
-	dark,
-	active,
-	playing,
-	onPlay,
-	onPlayNext,
-	onAddToQueue,
-	onMenu,
-}: {
-	video: ArtistMusicVideo;
-	dark: boolean;
-	active: boolean;
-	playing: boolean;
-	onPlay: () => void;
-	onPlayNext: () => void;
-	onAddToQueue: () => void;
-	onMenu: (e: React.MouseEvent) => void;
-}) {
+function MusicVideoTile({ video, dark, active, playing, onPlay, onPlayNext, onAddToQueue, onMenu }: { video: ArtistMusicVideo; dark: boolean; active: boolean; playing: boolean; onPlay: () => void; onPlayNext: () => void; onAddToQueue: () => void; onMenu: (e: React.MouseEvent) => void }) {
 	const { ref: playNextRef, placeholder: playNextAttrs } = useHolyAttr({ title: "Play next", "aria-label": "Play next" });
 	const { ref: queueRef, placeholder: queueAttrs } = useHolyAttr({ title: "Add to queue", "aria-label": "Add to queue" });
 	const { ref: moreRef, placeholder: moreAttrs } = useHolyAttr({ title: "More options", "aria-label": "More options" });
@@ -53,9 +29,7 @@ function MusicVideoTile({
 				e.preventDefault();
 				onMenu(e);
 			}}
-			className={`group flex flex-col gap-1.5 w-56 shrink-0 p-1.5 rounded-xl text-left cursor-pointer transition-colors duration-150 ${
-				active ? (dark ? "bg-(--accent)/15 ring-1 ring-(--accent)/50" : "bg-(--accent)/12 ring-1 ring-(--accent)/45") : hover
-			}`}
+			className={`group flex flex-col gap-1.5 w-56 shrink-0 p-1.5 rounded-xl text-left cursor-pointer transition-colors duration-150 ${active ? (dark ? "bg-(--accent)/15 ring-1 ring-(--accent)/50" : "bg-(--accent)/12 ring-1 ring-(--accent)/45") : hover}`}
 		>
 			<div className="relative w-full aspect-video rounded-lg overflow-hidden bg-(--tertiary)">
 				<img src={video.thumbnail} alt="" loading="lazy" className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-105" />
@@ -114,11 +88,7 @@ function MusicVideoTile({
 				</div>
 
 				{/* Duration badge */}
-				{video.seconds !== null && (
-					<span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-semibold text-white tabular-nums leading-none">
-						{formatDuration(video.seconds)}
-					</span>
-				)}
+				{video.seconds !== null && <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-semibold text-white tabular-nums leading-none">{formatDuration(video.seconds)}</span>}
 
 				{/* Smooth accent Play button */}
 				<div className="absolute right-2 bottom-2 size-9 rounded-full bg-(--accent) text-white shadow-xl flex items-center justify-center opacity-0 translate-y-2 scale-90 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 transition-[opacity,translate,scale,filter] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]">
@@ -186,23 +156,11 @@ export function ArtistMusicVideosShelf({
 			gridMin={224}
 			action={
 				<div className="flex items-center gap-1 mr-1">
-					<button
-						ref={playAllRef}
-						{...playAllAttrs}
-						type="button"
-						onClick={() => onPlay(0)}
-						className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-					>
+					<button ref={playAllRef} {...playAllAttrs} type="button" onClick={() => onPlay(0)} className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 						<PlayIcon className="size-3 translate-x-px" />
 						<HolyText text="Play all" />
 					</button>
-					<button
-						ref={queueAllRef}
-						{...queueAllAttrs}
-						type="button"
-						onClick={onQueueAll}
-						className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${chip}`}
-					>
+					<button ref={queueAllRef} {...queueAllAttrs} type="button" onClick={onQueueAll} className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${chip}`}>
 						<QueueListIcon className="size-3" />
 						<HolyText text="Queue all" />
 					</button>
@@ -210,17 +168,7 @@ export function ArtistMusicVideosShelf({
 			}
 		>
 			{videos.map((v, i) => (
-				<MusicVideoTile
-					key={v.videoId}
-					video={v}
-					dark={dark}
-					active={currentVideoId === v.videoId}
-					playing={currentVideoId === v.videoId && isPlaying}
-					onPlay={() => onPlay(i)}
-					onPlayNext={() => onPlayNext(v)}
-					onAddToQueue={() => onAddToQueue(v)}
-					onMenu={e => onMenu(e, v, i)}
-				/>
+				<MusicVideoTile key={v.videoId} video={v} dark={dark} active={currentVideoId === v.videoId} playing={currentVideoId === v.videoId && isPlaying} onPlay={() => onPlay(i)} onPlayNext={() => onPlayNext(v)} onAddToQueue={() => onAddToQueue(v)} onMenu={e => onMenu(e, v, i)} />
 			))}
 		</Shelf>
 	);

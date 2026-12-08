@@ -37,16 +37,7 @@ import { type ActivityHour, admin, type AdminBlogPost, type AdminClaim, type Adm
 import { getMe, type Me } from "../libs/auth";
 import { KIND_LABELS, POST_KINDS, type PostKind, postDate, renderMarkdownSafe } from "../libs/blog";
 import { commentAge, comments as commentsApi, type ReportedComment } from "../libs/comments";
-import {
-	feedbackApi,
-	type FeatureRequest,
-	REQUEST_STATUS_LABELS,
-	REQUEST_STATUSES,
-	REQUEST_TYPE_META,
-	REQUEST_TYPES,
-	type RequestStatus,
-	type RequestType,
-} from "../libs/feedback";
+import { feedbackApi, type FeatureRequest, REQUEST_STATUS_LABELS, REQUEST_STATUSES, REQUEST_TYPE_META, REQUEST_TYPES, type RequestStatus, type RequestType } from "../libs/feedback";
 import { useHolyAttr } from "../libs/holy-attr";
 import { formatCount, searchTracks, type MusicArtist } from "../libs/music-service";
 import { adminPromos } from "../libs/promos";
@@ -236,23 +227,7 @@ const Panel = ({ dark, children, className = "", flush = false }: { dark: boolea
 	<div className={`rounded-xl border ${flush ? "overflow-hidden" : "p-4"} ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"} ${className}`}>{children}</div>
 );
 
-const Btn = ({
-	dark,
-	children,
-	onClick,
-	kind = "secondary",
-	disabled,
-	title,
-	className = "",
-}: {
-	dark: boolean;
-	children: ReactNode;
-	onClick: () => void;
-	kind?: "primary" | "secondary" | "danger" | "good";
-	disabled?: boolean;
-	title?: string;
-	className?: string;
-}) => {
+const Btn = ({ dark, children, onClick, kind = "secondary", disabled, title, className = "" }: { dark: boolean; children: ReactNode; onClick: () => void; kind?: "primary" | "secondary" | "danger" | "good"; disabled?: boolean; title?: string; className?: string }) => {
 	const cls =
 		kind === "primary"
 			? dark
@@ -277,10 +252,7 @@ const Btn = ({
 };
 
 const SegGroup = ({ dark, children, className = "" }: { dark: boolean; children: ReactNode; className?: string }) => (
-	<SlidingPillGroup
-		className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"} ${className}`}
-		thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}
-	>
+	<SlidingPillGroup className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"} ${className}`} thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}>
 		{children}
 	</SlidingPillGroup>
 );
@@ -290,9 +262,7 @@ const SegBtn = ({ dark, active, onClick, children }: { dark: boolean; active: bo
 		type="button"
 		data-pill-active={active ? "true" : undefined}
 		onClick={onClick}
-		className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 whitespace-nowrap ${
-			active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"
-		}`}
+		className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 whitespace-nowrap ${active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 	>
 		{children}
 	</button>
@@ -350,9 +320,7 @@ const Overview = ({ dark, goTo, queues, refreshKey, onSyncQueues }: { dark: bool
 	};
 
 	const kpiCls = (clickable: boolean) =>
-		`rounded-xl border p-3.5 flex flex-col gap-1.5 text-left duration-150 ${
-			dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"
-		} ${clickable ? (dark ? "cursor-pointer hover:bg-[#ffffff10] hover:border-[#ffffff30]" : "cursor-pointer hover:bg-[#0000000a] hover:border-[#0000002e]") : ""}`;
+		`rounded-xl border p-3.5 flex flex-col gap-1.5 text-left duration-150 ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"} ${clickable ? (dark ? "cursor-pointer hover:bg-[#ffffff10] hover:border-[#ffffff30]" : "cursor-pointer hover:bg-[#0000000a] hover:border-[#0000002e]") : ""}`;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -416,9 +384,7 @@ const Overview = ({ dark, goTo, queues, refreshKey, onSyncQueues }: { dark: bool
 				<button type="button" onClick={() => goTo("users")} className={kpiCls(true)}>
 					<div className="flex items-center justify-between gap-2 w-full">
 						<HolyText className="text-xs font-semibold text-(--text-tertiary)" text="Users" />
-						<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400 tabular-nums">
-							+{formatCount(data.new_users7)} / 7d
-						</span>
+						<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400 tabular-nums">+{formatCount(data.new_users7)} / 7d</span>
 					</div>
 					<span className="text-2xl font-extrabold tracking-tight tabular-nums">{formatCount(data.users)}</span>
 					<HolyRich className="text-xs text-(--text-tertiary)">
@@ -516,10 +482,7 @@ const Overview = ({ dark, goTo, queues, refreshKey, onSyncQueues }: { dark: bool
 								const pct = Math.max(4, Math.round((a.plays / topMax) * 100));
 								return (
 									<div key={a.artist} className="relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg overflow-hidden">
-										<div
-											className={`pointer-events-none absolute inset-y-0.5 left-0 rounded-md ${dark ? "bg-(--accent)/14" : "bg-(--accent)/12"}`}
-											style={{ width: `${pct}%` }}
-										/>
+										<div className={`pointer-events-none absolute inset-y-0.5 left-0 rounded-md ${dark ? "bg-(--accent)/14" : "bg-(--accent)/12"}`} style={{ width: `${pct}%` }} />
 										<span className="relative z-10 w-5 shrink-0 text-right text-xs font-bold tabular-nums text-(--text-tertiary)">{i + 1}</span>
 										<span className="relative z-10 flex-1 min-w-0 truncate text-sm font-semibold">{a.artist}</span>
 										<span className="relative z-10 shrink-0 text-xs font-medium tabular-nums text-(--text-secondary) whitespace-nowrap">
@@ -606,13 +569,7 @@ const Claims = ({ dark, refreshKey, onMutate }: { dark: boolean; refreshKey: num
 									<button type="button" className="text-base font-extrabold text-left hover:underline cursor-pointer" onClick={() => openTab(`about:library?artist=${encodeURIComponent(c.artistId)}`, c.artistName)}>
 										{c.artistName}
 									</button>
-									<span
-										className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-											c.status === "pending" ? "bg-amber-500/15 text-amber-300" : c.status === "approved" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"
-										}`}
-									>
-										{c.status}
-									</span>
+									<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${c.status === "pending" ? "bg-amber-500/15 text-amber-300" : c.status === "approved" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>{c.status}</span>
 								</div>
 								<span className="text-xs text-(--text-tertiary)">
 									<HolyText text="Claimed as" /> <b>{c.roleTitle}</b> · {ago(c.createdAt)}
@@ -779,13 +736,7 @@ const Artists = ({ dark, refreshKey }: { dark: boolean; refreshKey: number }) =>
 								{a.members.map(m => (
 									<span key={m.userId} className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border text-[11px] font-semibold ${dark ? "bg-[#ffffff0e] border-[#ffffff18]" : "bg-[#00000008] border-[#00000014]"}`}>
 										{m.name} · {m.role}
-										<button
-											type="button"
-											ref={removeTitle.ref}
-											{...removeTitle.placeholder}
-											className="p-0.5 rounded hover:bg-(--text-primary)/14 cursor-pointer"
-											onClick={() => void run(() => admin.removeMember(a.artistId, m.userId))}
-										>
+										<button type="button" ref={removeTitle.ref} {...removeTitle.placeholder} className="p-0.5 rounded hover:bg-(--text-primary)/14 cursor-pointer" onClick={() => void run(() => admin.removeMember(a.artistId, m.userId))}>
 											<XMarkIcon className="size-3" />
 										</button>
 									</span>
@@ -950,9 +901,7 @@ const Users = ({ dark, refreshKey }: { dark: boolean; refreshKey: number }) => {
 									ref={premiumTitle.ref}
 									{...premiumTitle.placeholder}
 									onClick={() => void update(u, { premium: !u.premium })}
-									className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff10] border-[#ffffff1e] hover:bg-[#ffffff1c]" : "bg-[#00000008] border-[#0000001c] hover:bg-[#00000012]"
-									}`}
+									className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] border-[#ffffff1e] hover:bg-[#ffffff1c]" : "bg-[#00000008] border-[#0000001c] hover:bg-[#00000012]"}`}
 								>
 									<HolyText text={u.premium ? "Remove premium" : "Give premium"} />
 								</button>
@@ -1121,7 +1070,12 @@ const BlogAdmin = ({ dark, refreshKey }: { dark: boolean; refreshKey: number }) 
 				<Panel dark={dark} className="flex flex-col gap-2">
 					<div className="flex items-center justify-between gap-2 pb-1">
 						<HolyRich className="text-sm font-bold">
-							Posts {posts ? <span className="text-(--text-tertiary) font-semibold">(<HolyDynamic>{posts.length}</HolyDynamic>)</span> : null}
+							Posts{" "}
+							{posts ? (
+								<span className="text-(--text-tertiary) font-semibold">
+									(<HolyDynamic>{posts.length}</HolyDynamic>)
+								</span>
+							) : null}
 						</HolyRich>
 						<Btn dark={dark} kind="primary" onClick={() => setDraft({ slug: "", title: "", kind: "devlog", summary: "", bodyMd: "", published: false, source: "new" })}>
 							<PlusIcon className="size-3.5" />
@@ -1134,13 +1088,7 @@ const BlogAdmin = ({ dark, refreshKey }: { dark: boolean; refreshKey: number }) 
 							key={p.slug}
 							type="button"
 							className={`flex flex-col gap-1 rounded-lg border px-3 py-2 text-left cursor-pointer duration-150 ${
-								draft?.slug === p.slug
-									? dark
-										? "bg-[#ffffff14] border-[#ffffff2a]"
-										: "bg-[#0000000c] border-[#00000024]"
-									: dark
-										? "border-transparent hover:bg-[#ffffff0b]"
-										: "border-transparent hover:bg-[#00000006]"
+								draft?.slug === p.slug ? (dark ? "bg-[#ffffff14] border-[#ffffff2a]" : "bg-[#0000000c] border-[#00000024]") : dark ? "border-transparent hover:bg-[#ffffff0b]" : "border-transparent hover:bg-[#00000006]"
 							}`}
 							onClick={() => edit(p)}
 						>
@@ -1148,10 +1096,7 @@ const BlogAdmin = ({ dark, refreshKey }: { dark: boolean; refreshKey: number }) 
 							<span className="font-semibold text-sm leading-tight">{p.title}</span>
 							<span className="flex flex-wrap items-center gap-1.5 text-[11px] text-(--text-tertiary)">
 								<HolyText className={`rounded-md px-1.5 py-0.5 font-bold ${dark ? "bg-[#ffffff14]" : "bg-[#00000010]"}`} text={KIND_LABELS[p.kind]} />
-								<HolyText
-									className={`rounded-md px-1.5 py-0.5 font-bold ${p.source === "file" ? "bg-[#3987e5]/20 text-[#7eb3f5]" : p.published ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-300"}`}
-									text={p.source === "file" ? "File" : p.published ? "Published" : "Draft"}
-								/>
+								<HolyText className={`rounded-md px-1.5 py-0.5 font-bold ${p.source === "file" ? "bg-[#3987e5]/20 text-[#7eb3f5]" : p.published ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-300"}`} text={p.source === "file" ? "File" : p.published ? "Published" : "Draft"} />
 								<span>{postDate(p.date)}</span>
 								<span className="font-mono">/{p.slug}</span>
 							</span>
@@ -1353,13 +1298,7 @@ const StoreAdmin = ({ dark, refreshKey, onMutate }: { dark: boolean; refreshKey:
 											<span className="font-bold text-sm truncate">{item.name}</span>
 											<span className="text-[11px] font-mono text-(--text-tertiary)">v{item.version}</span>
 											<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff14]" : "bg-[#0000000d]"}`}>{item.kind}</span>
-											<span
-												className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-													item.status === "published" ? "bg-emerald-500/15 text-emerald-400" : item.status === "pending" ? "bg-amber-500/15 text-amber-300" : "bg-red-500/15 text-red-400"
-												}`}
-											>
-												{item.status}
-											</span>
+											<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${item.status === "published" ? "bg-emerald-500/15 text-emerald-400" : item.status === "pending" ? "bg-amber-500/15 text-amber-300" : "bg-red-500/15 text-red-400"}`}>{item.status}</span>
 											{item.featured && (
 												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-400 text-black">
 													<HolyText text="Featured" />
@@ -1666,17 +1605,11 @@ const RequestsAdmin = ({ dark, refreshKey, onMutate }: { dark: boolean; refreshK
 											<TypeIcon className="size-2.5" />
 											<HolyText text={REQUEST_TYPE_META[req.type].short} />
 										</span>
-										<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000c] text-(--text-secondary)"}`}>
-											{req.category}
-										</span>
+										<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000c] text-(--text-secondary)"}`}>{req.category}</span>
 										<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${reqStatusCls(req.status, dark)}`}>
 											<HolyText text={REQUEST_STATUS_LABELS[req.status]} />
 										</span>
-										<span
-											className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-												req.isPublic ? "bg-emerald-500/15 text-emerald-400" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"
-											}`}
-										>
+										<span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${req.isPublic ? "bg-emerald-500/15 text-emerald-400" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#0000000c] text-(--text-tertiary)"}`}>
 											{req.isPublic ? <GlobeAltIcon className="size-2.5" /> : <LockClosedIcon className="size-2.5" />}
 											<HolyText text={req.isPublic ? "Public" : "Private"} />
 										</span>
@@ -1687,9 +1620,7 @@ const RequestsAdmin = ({ dark, refreshKey, onMutate }: { dark: boolean; refreshK
 									</span>
 								</div>
 
-								<p className={`text-sm whitespace-pre-wrap break-words p-3 rounded-lg border leading-relaxed ${dark ? "bg-[#00000024] border-[#ffffff12] text-(--text-secondary)" : "bg-[#00000004] border-[#00000012] text-(--text-secondary)"}`}>
-									{req.body}
-								</p>
+								<p className={`text-sm whitespace-pre-wrap break-words p-3 rounded-lg border leading-relaxed ${dark ? "bg-[#00000024] border-[#ffffff12] text-(--text-secondary)" : "bg-[#00000004] border-[#00000012] text-(--text-secondary)"}`}>{req.body}</p>
 
 								{req.env && <div className="text-[11px] font-mono text-(--text-tertiary)">{req.env}</div>}
 

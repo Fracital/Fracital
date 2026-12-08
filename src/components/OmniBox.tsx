@@ -109,13 +109,7 @@ export function OmniDropdown({ listId, loading, rect, groups, rows, index, query
 	return createPortal(
 		// The input is the combobox: it keeps focus and names the highlighted option (aria-activedescendant), so the
 		// options themselves take no focus and no keys.
-		<div
-			id={listId}
-			role="listbox"
-			aria-busy={loading}
-			style={{ top: rect.top, left: rect.left, width: rect.width }}
-			className="fixed z-50 flex max-h-[min(70vh,34rem)] flex-col gap-0.5 overflow-y-auto p-1.5 rounded-2xl text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl"
-		>
+		<div id={listId} role="listbox" aria-busy={loading} style={{ top: rect.top, left: rect.left, width: rect.width }} className="fixed z-50 flex max-h-[min(70vh,34rem)] flex-col gap-0.5 overflow-y-auto p-1.5 rounded-2xl text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl">
 			{groups.map(group => (
 				// biome-ignore lint/a11y/useSemanticElements: a listbox's groups are plain containers, not fieldsets
 				<div key={group.key} role="group" className="flex flex-col gap-0.5">
@@ -158,10 +152,7 @@ export function OmniDropdown({ listId, loading, rect, groups, rows, index, query
 									)}
 								</span>
 								{row.onRemove && <RemoveSearchButton onRemove={row.onRemove} />}
-								<HolyText
-									className={`shrink-0 text-[11px] ${active ? "text-(--text-secondary)" : "text-(--text-tertiary)"}`}
-									text={row.badge === "trending" ? "Trending" : row.badge === "history" ? "Top search" : HINTS[row.kind]}
-								/>
+								<HolyText className={`shrink-0 text-[11px] ${active ? "text-(--text-secondary)" : "text-(--text-tertiary)"}`} text={row.badge === "trending" ? "Trending" : row.badge === "history" ? "Top search" : HINTS[row.kind]} />
 							</div>
 						);
 					})}

@@ -1,17 +1,4 @@
-import {
-	ArrowPathIcon,
-	BellAlertIcon,
-	CheckIcon,
-	ClockIcon,
-	DocumentDuplicateIcon,
-	MegaphoneIcon,
-	PencilIcon,
-	PlayIcon,
-	PlusIcon,
-	StopIcon,
-	TrashIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowPathIcon, BellAlertIcon, CheckIcon, ClockIcon, DocumentDuplicateIcon, MegaphoneIcon, PencilIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { AnnouncementBannerBar, AnnouncementToastCard, AnnouncementTopRibbon } from "../components/AnnouncementHost";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
@@ -64,8 +51,7 @@ const ago = (d: string | null) => {
 
 const audienceLabel = (a: AnnouncementAudience) => (a === "signed_in" ? "Signed-in users" : a === "signed_out" ? "Guests only" : "Everyone");
 
-const targetViewsLabel = (views: readonly AnnouncementTargetView[]) =>
-	views.length === 0 ? "Everywhere" : views.map(v => ANNOUNCEMENT_TARGET_VIEW_META[v]?.label || v).join(", ");
+const targetViewsLabel = (views: readonly AnnouncementTargetView[]) => (views.length === 0 ? "Everywhere" : views.map(v => ANNOUNCEMENT_TARGET_VIEW_META[v]?.label || v).join(", "));
 
 const emptyDraft = (): AdminAnnouncementInput => ({
 	title: "",
@@ -104,23 +90,7 @@ const Panel = ({ dark, children, className = "", flush = false }: { dark: boolea
 	<div className={`rounded-xl border ${flush ? "overflow-hidden" : "p-4"} ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000005] border-[#0000001a]"} ${className}`}>{children}</div>
 );
 
-const Btn = ({
-	dark,
-	children,
-	onClick,
-	kind = "secondary",
-	disabled,
-	title,
-	className = "",
-}: {
-	dark: boolean;
-	children: ReactNode;
-	onClick: () => void;
-	kind?: "primary" | "secondary" | "danger" | "good";
-	disabled?: boolean;
-	title?: string;
-	className?: string;
-}) => {
+const Btn = ({ dark, children, onClick, kind = "secondary", disabled, title, className = "" }: { dark: boolean; children: ReactNode; onClick: () => void; kind?: "primary" | "secondary" | "danger" | "good"; disabled?: boolean; title?: string; className?: string }) => {
 	const { ref, placeholder } = useHolyAttr(title ? { title, "aria-label": title } : {});
 	const cls =
 		kind === "primary"
@@ -160,21 +130,7 @@ const statusBadgeCls = (status: AnnouncementStatus, dark: boolean) => {
 
 const statusLabel = (status: AnnouncementStatus) => (status === "live" ? "Live" : status === "draft" ? "Draft" : "Taken down");
 
-const HolyInput = ({
-	dark,
-	value,
-	onChange,
-	placeholderText,
-	maxLength,
-	type = "text",
-}: {
-	dark: boolean;
-	value: string;
-	onChange: (v: string) => void;
-	placeholderText?: string;
-	maxLength?: number;
-	type?: string;
-}) => {
+const HolyInput = ({ dark, value, onChange, placeholderText, maxLength, type = "text" }: { dark: boolean; value: string; onChange: (v: string) => void; placeholderText?: string; maxLength?: number; type?: string }) => {
 	const { ref, placeholder } = useHolyAttr(placeholderText ? { placeholder: placeholderText } : {});
 	return (
 		<input
@@ -184,28 +140,12 @@ const HolyInput = ({
 			value={value}
 			maxLength={maxLength}
 			onChange={e => onChange(e.target.value)}
-			className={`w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-(--accent) ${
-				dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"
-			}`}
+			className={`w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-(--accent) ${dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"}`}
 		/>
 	);
 };
 
-const HolyTextarea = ({
-	dark,
-	value,
-	onChange,
-	placeholderText,
-	maxLength,
-	rows = 3,
-}: {
-	dark: boolean;
-	value: string;
-	onChange: (v: string) => void;
-	placeholderText?: string;
-	maxLength?: number;
-	rows?: number;
-}) => {
+const HolyTextarea = ({ dark, value, onChange, placeholderText, maxLength, rows = 3 }: { dark: boolean; value: string; onChange: (v: string) => void; placeholderText?: string; maxLength?: number; rows?: number }) => {
 	const { ref, placeholder } = useHolyAttr(placeholderText ? { placeholder: placeholderText } : {});
 	return (
 		<textarea
@@ -215,9 +155,7 @@ const HolyTextarea = ({
 			maxLength={maxLength}
 			rows={rows}
 			onChange={e => onChange(e.target.value)}
-			className={`w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-(--accent) resize-y ${
-				dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"
-			}`}
+			className={`w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-(--accent) resize-y ${dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"}`}
 		/>
 	);
 };
@@ -507,11 +445,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 													}))
 												}
 												className={`px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-													draft.kind === opt.id
-														? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)"
-														: dark
-															? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]"
-															: "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
+													draft.kind === opt.id ? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)" : dark ? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
 												}`}
 											>
 												<HolyText text={opt.label} />
@@ -525,9 +459,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 									<select
 										value={draft.audience}
 										onChange={e => setDraft(d => ({ ...d, audience: e.target.value as AnnouncementAudience }))}
-										className={`w-full rounded-lg border px-3 py-2 text-xs font-semibold outline-none focus:border-(--accent) ${
-											dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"
-										}`}
+										className={`w-full rounded-lg border px-3 py-2 text-xs font-semibold outline-none focus:border-(--accent) ${dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"}`}
 									>
 										{ANNOUNCEMENT_AUDIENCES.map(a => (
 											<option key={a} value={a}>
@@ -551,11 +483,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 												type="button"
 												onClick={() => setDraft(d => ({ ...d, placement: pos }))}
 												className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-													active
-														? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)"
-														: dark
-															? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]"
-															: "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
+													active ? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)" : dark ? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
 												}`}
 											>
 												<HolyText text={meta.label} />
@@ -574,11 +502,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 										type="button"
 										onClick={() => setDraft(d => ({ ...d, targetViews: [] }))}
 										className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-											draft.targetViews.length === 0
-												? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)"
-												: dark
-													? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]"
-													: "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
+											draft.targetViews.length === 0 ? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)" : dark ? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
 										}`}
 									>
 										<HolyText text="Everywhere" />
@@ -596,11 +520,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 													}))
 												}
 												className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-													active
-														? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)"
-														: dark
-															? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]"
-															: "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
+													active ? "bg-(--accent)/18 border-(--accent)/55 text-(--text-primary)" : dark ? "bg-[#ffffff08] border-[#ffffff1a] text-(--text-secondary) hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000018] text-(--text-secondary) hover:bg-[#0000000f]"
 												}`}
 											>
 												<HolyText text={ANNOUNCEMENT_TARGET_VIEW_META[view].label} />
@@ -684,9 +604,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 									<select
 										value={draft.autoHideSeconds}
 										onChange={e => setDraft(d => ({ ...d, autoHideSeconds: Number(e.target.value) || 0 }))}
-										className={`w-full rounded-lg border px-2.5 py-2 text-xs font-semibold outline-none focus:border-(--accent) ${
-											dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"
-										}`}
+										className={`w-full rounded-lg border px-2.5 py-2 text-xs font-semibold outline-none focus:border-(--accent) ${dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"}`}
 									>
 										{ANNOUNCEMENT_AUTO_HIDE_PRESETS.map(p => (
 											<option key={p.seconds} value={p.seconds}>
@@ -702,19 +620,12 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 										type="datetime-local"
 										value={toLocalDatetime(draft.expiresAt)}
 										onChange={e => setDraft(d => ({ ...d, expiresAt: fromLocalDatetime(e.target.value) }))}
-										className={`w-full rounded-lg border px-2.5 py-2 text-xs outline-none focus:border-(--accent) ${
-											dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"
-										}`}
+										className={`w-full rounded-lg border px-2.5 py-2 text-xs outline-none focus:border-(--accent) ${dark ? "bg-[#00000033] border-[#ffffff1f] text-(--text-primary)" : "bg-white border-[#00000020] text-(--text-primary)"}`}
 									/>
 								</div>
 
 								<label className="flex items-center gap-2 text-xs font-semibold text-(--text-secondary) cursor-pointer py-2 select-none">
-									<input
-										type="checkbox"
-										checked={draft.dismissible}
-										onChange={e => setDraft(d => ({ ...d, dismissible: e.target.checked }))}
-										className="accent-(--accent) size-3.5 cursor-pointer"
-									/>
+									<input type="checkbox" checked={draft.dismissible} onChange={e => setDraft(d => ({ ...d, dismissible: e.target.checked }))} className="accent-(--accent) size-3.5 cursor-pointer" />
 									<HolyText text="Users can dismiss" />
 								</label>
 							</div>
@@ -723,11 +634,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 						{/* Live Preview Column */}
 						<div className="@tab-lg/tab:col-span-2 flex flex-col gap-3">
 							<HolyText className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)" text="Live preview" />
-							<div
-								className={`flex-1 min-h-[200px] rounded-xl border p-4 flex flex-col justify-center items-center gap-3 ${
-									dark ? "bg-[#09090c] border-[#ffffff1a]" : "bg-[#e8e8ee] border-[#00000018]"
-								}`}
-							>
+							<div className={`flex-1 min-h-[200px] rounded-xl border p-4 flex flex-col justify-center items-center gap-3 ${dark ? "bg-[#09090c] border-[#ffffff1a]" : "bg-[#e8e8ee] border-[#00000018]"}`}>
 								{draft.placement === "top_bar" ? (
 									<AnnouncementTopRibbon item={previewItem} dark={dark} preview />
 								) : draft.kind === "banner" ? (
@@ -779,17 +686,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 				) : (
 					<div className="divide-y divide-[#ffffff12]">
 						{liveItems.map(item => (
-							<BroadcastRow
-								key={item.id}
-								item={item}
-								dark={dark}
-								busy={busyId === item.id}
-								onEdit={() => openEdit(item)}
-								onDuplicate={() => openDuplicate(item)}
-								onPush={() => void pushLive(item)}
-								onTakeDown={() => void takeDown(item)}
-								onDelete={() => void remove(item)}
-							/>
+							<BroadcastRow key={item.id} item={item} dark={dark} busy={busyId === item.id} onEdit={() => openEdit(item)} onDuplicate={() => openDuplicate(item)} onPush={() => void pushLive(item)} onTakeDown={() => void takeDown(item)} onDelete={() => void remove(item)} />
 						))}
 					</div>
 				)}
@@ -811,13 +708,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 								key={f.id}
 								type="button"
 								onClick={() => setHistoryFilter(f.id)}
-								className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer duration-150 ${
-									historyFilter === f.id
-										? dark
-											? "bg-[#ffffff18] text-white"
-											: "bg-black/10 text-black"
-										: "text-(--text-tertiary) hover:text-(--text-primary)"
-								}`}
+								className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer duration-150 ${historyFilter === f.id ? (dark ? "bg-[#ffffff18] text-white" : "bg-black/10 text-black") : "text-(--text-tertiary) hover:text-(--text-primary)"}`}
 							>
 								<HolyRich>
 									{f.label} (<HolyDynamic>{f.count}</HolyDynamic>)
@@ -834,17 +725,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 				) : (
 					<div className="divide-y divide-[#ffffff10]">
 						{libraryItems.map(item => (
-							<BroadcastRow
-								key={item.id}
-								item={item}
-								dark={dark}
-								busy={busyId === item.id}
-								onEdit={() => openEdit(item)}
-								onDuplicate={() => openDuplicate(item)}
-								onPush={() => void pushLive(item)}
-								onTakeDown={() => void takeDown(item)}
-								onDelete={() => void remove(item)}
-							/>
+							<BroadcastRow key={item.id} item={item} dark={dark} busy={busyId === item.id} onEdit={() => openEdit(item)} onDuplicate={() => openDuplicate(item)} onPush={() => void pushLive(item)} onTakeDown={() => void takeDown(item)} onDelete={() => void remove(item)} />
 						))}
 					</div>
 				)}
@@ -853,25 +734,7 @@ export const AdminAnnouncements = ({ dark, refreshKey, onMutate }: { dark: boole
 	);
 };
 
-const BroadcastRow = ({
-	item,
-	dark,
-	busy,
-	onEdit,
-	onDuplicate,
-	onPush,
-	onTakeDown,
-	onDelete,
-}: {
-	item: AdminAnnouncement;
-	dark: boolean;
-	busy: boolean;
-	onEdit: () => void;
-	onDuplicate: () => void;
-	onPush: () => void;
-	onTakeDown: () => void;
-	onDelete: () => void;
-}) => {
+const BroadcastRow = ({ item, dark, busy, onEdit, onDuplicate, onPush, onTakeDown, onDelete }: { item: AdminAnnouncement; dark: boolean; busy: boolean; onEdit: () => void; onDuplicate: () => void; onPush: () => void; onTakeDown: () => void; onDelete: () => void }) => {
 	const color = item.tone === "accent" && item.accent ? item.accent : ANNOUNCEMENT_TONE_META[item.tone as AnnouncementTone]?.color || "#fb74fe";
 	return (
 		<div className="px-4 py-3 flex flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center justify-between gap-3">

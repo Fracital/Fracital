@@ -1,17 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-	BarsArrowUpIcon,
-	CheckIcon,
-	ClockIcon,
-	EllipsisHorizontalIcon,
-	HeartIcon,
-	MusicalNoteIcon,
-	PauseIcon,
-	PlayIcon,
-	PlusIcon,
-	QueueListIcon,
-	RadioIcon,
-} from "@heroicons/react/24/solid";
+import { BarsArrowUpIcon, CheckIcon, ClockIcon, EllipsisHorizontalIcon, HeartIcon, MusicalNoteIcon, PauseIcon, PlayIcon, PlusIcon, QueueListIcon, RadioIcon } from "@heroicons/react/24/solid";
 import { ArrowRightIcon, HeartIcon as HeartOutlineIcon, MagnifyingGlassPlusIcon } from "@heroicons/react/24/outline";
 import { ArtistLinks } from "../components/ArtistLinks";
 import { type MenuItem } from "../components/ContextMenu";
@@ -24,20 +12,7 @@ import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { TEXT_STACK } from "../libs/artistPanel";
 import { useHolyAttr } from "../libs/holy-attr";
-import {
-	artworkHighRes,
-	cleanAlbumTitle,
-	formatCount,
-	formatDuration,
-	getArtist,
-	searchTracks,
-	splitArtistCredit,
-	trackToFracital,
-	type AlbumDetail,
-	type AlbumInfo,
-	type MusicAlbum,
-	type MusicTrack,
-} from "../libs/music-service";
+import { artworkHighRes, cleanAlbumTitle, formatCount, formatDuration, getArtist, searchTracks, splitArtistCredit, trackToFracital, type AlbumDetail, type AlbumInfo, type MusicAlbum, type MusicTrack } from "../libs/music-service";
 import { togglePlay } from "../libs/playback";
 import { isLiked, toggleLike, usePlaylistStore } from "../libs/playlists";
 import { startRadio } from "../libs/radio";
@@ -102,27 +77,7 @@ export interface AlbumViewProps {
 	onZoomArt: () => void;
 }
 
-export function AlbumView({
-	detail,
-	info,
-	dark,
-	headerHeight,
-	savedAlbums,
-	onPlayTrack,
-	onPlayAll,
-	onShuffle,
-	onPlayNext,
-	onQueue,
-	onToggleSaveAlbum,
-	onOpenAlbum,
-	onPlayAlbumDirect,
-	onOpenArtist,
-	onOpenArtistByName,
-	onOpenTab,
-	onSongMenu,
-	onOpenCustomMenu,
-	onZoomArt,
-}: AlbumViewProps) {
+export function AlbumView({ detail, info, dark, headerHeight, savedAlbums, onPlayTrack, onPlayAll, onShuffle, onPlayNext, onQueue, onToggleSaveAlbum, onOpenAlbum, onPlayAlbumDirect, onOpenArtist, onOpenArtistByName, onOpenTab, onSongMenu, onOpenCustomMenu, onZoomArt }: AlbumViewProps) {
 	const { album } = detail;
 	const albumTracks = detail.tracks || [];
 	const primaryArtist = splitArtistCredit(album.artist)[0] || album.artist;
@@ -223,9 +178,7 @@ export function AlbumView({
 	});
 
 	const surface = dark ? "bg-[#ffffff07] border-[#ffffff10]" : "bg-[#00000005] border-[#00000010]";
-	const softButton = dark
-		? "bg-[#ffffff16] hover:bg-[#ffffff26] text-(--text-primary) border border-[#ffffff12]"
-		: "bg-[#0000000d] hover:bg-[#00000018] text-(--text-primary) border border-[#0000000e]";
+	const softButton = dark ? "bg-[#ffffff16] hover:bg-[#ffffff26] text-(--text-primary) border border-[#ffffff12]" : "bg-[#0000000d] hover:bg-[#00000018] text-(--text-primary) border border-[#0000000e]";
 	const bone = `animate-pulse rounded-md ${dark ? "bg-[#ffffff14]" : "bg-[#00000010]"}`;
 
 	const tabOptions = useMemo(
@@ -263,19 +216,11 @@ export function AlbumView({
 			{/* Full-bleed atmospheric blurred album-art hero flowing cleanly under the floating header */}
 			<div className="@container relative -mx-4 px-5 pb-7" style={{ paddingTop: headerHeight + 28 }}>
 				<div className="pointer-events-none select-none absolute inset-0 overflow-hidden">
-					{highResArt && (
-						<img
-							src={highResArt}
-							alt=""
-							className={`size-full object-cover scale-125 blur-[56px] saturate-150 ${dark ? "opacity-60" : "opacity-50"}`}
-						/>
-					)}
+					{highResArt && <img src={highResArt} alt="" className={`size-full object-cover scale-125 blur-[56px] saturate-150 ${dark ? "opacity-60" : "opacity-50"}`} />}
 					<div
 						className="absolute inset-0"
 						style={{
-							background: dark
-								? "linear-gradient(180deg, rgba(10,10,14,0.46) 0%, rgba(12,12,16,0.34) 38%, rgba(14,14,18,0.62) 72%, var(--secondary) 100%)"
-								: "linear-gradient(180deg, rgba(12,12,16,0.56) 0%, rgba(16,16,20,0.44) 38%, rgba(18,18,24,0.58) 72%, var(--secondary) 100%)",
+							background: dark ? "linear-gradient(180deg, rgba(10,10,14,0.46) 0%, rgba(12,12,16,0.34) 38%, rgba(14,14,18,0.62) 72%, var(--secondary) 100%)" : "linear-gradient(180deg, rgba(12,12,16,0.56) 0%, rgba(16,16,20,0.44) 38%, rgba(18,18,24,0.58) 72%, var(--secondary) 100%)",
 						}}
 					/>
 					<div className="absolute inset-0 bg-linear-to-r from-black/35 via-transparent to-black/15" />
@@ -283,13 +228,7 @@ export function AlbumView({
 
 				<div className="relative flex flex-col @tab-sm/tab:flex-row items-start @tab-sm/tab:items-end gap-5 @tab-md/tab:gap-6">
 					{/* Large square cover with subtle zoom cue */}
-					<button
-						ref={zoomArtRef}
-						{...zoomArtAttrs}
-						type="button"
-						onClick={onZoomArt}
-						className="group relative size-44 @tab-md/tab:size-52 shrink-0 rounded-2xl overflow-hidden bg-(--tertiary) shadow-2xl ring-1 ring-white/15 cursor-zoom-in"
-					>
+					<button ref={zoomArtRef} {...zoomArtAttrs} type="button" onClick={onZoomArt} className="group relative size-44 @tab-md/tab:size-52 shrink-0 rounded-2xl overflow-hidden bg-(--tertiary) shadow-2xl ring-1 ring-white/15 cursor-zoom-in">
 						{highResArt ? (
 							<img src={highResArt} alt="" className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]" />
 						) : (
@@ -320,33 +259,21 @@ export function AlbumView({
 							)}
 						</div>
 
-						<h1 className="text-3xl @tab-sm/tab:text-4xl @tab-md/tab:text-5xl font-extrabold tracking-tight leading-[1.08] text-white drop-shadow-sm line-clamp-2">
-							{cleanAlbumTitle(album.title)}
-						</h1>
+						<h1 className="text-3xl @tab-sm/tab:text-4xl @tab-md/tab:text-5xl font-extrabold tracking-tight leading-[1.08] text-white drop-shadow-sm line-clamp-2">{cleanAlbumTitle(album.title)}</h1>
 
 						<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/85 pt-0.5">
-							<button
-								type="button"
-								onClick={openPrimaryArtist}
-								className="inline-flex items-center gap-2 group cursor-pointer"
-							>
+							<button type="button" onClick={openPrimaryArtist} className="inline-flex items-center gap-2 group cursor-pointer">
 								{artistAvatar ? (
 									<img src={artistAvatar} alt="" className="size-6 rounded-full object-cover ring-1 ring-white/25 bg-white/10 shrink-0" />
 								) : (
-									<span className="size-6 rounded-full bg-white/18 text-white text-xs font-bold flex items-center justify-center shrink-0">
-										{primaryArtist.charAt(0).toUpperCase()}
-									</span>
+									<span className="size-6 rounded-full bg-white/18 text-white text-xs font-bold flex items-center justify-center shrink-0">{primaryArtist.charAt(0).toUpperCase()}</span>
 								)}
 							</button>
 
 							<span className="font-bold text-white">
 								{splitArtistCredit(album.artist).map((name, i, all) => (
 									<span key={`${name}-${i}`}>
-										<button
-											type="button"
-											className="cursor-pointer hover:underline"
-											onClick={() => (i === 0 && resolvedArtistId && all.length === 1 ? onOpenArtist(resolvedArtistId) : onOpenArtistByName(name))}
-										>
+										<button type="button" className="cursor-pointer hover:underline" onClick={() => (i === 0 && resolvedArtistId && all.length === 1 ? onOpenArtist(resolvedArtistId) : onOpenArtistByName(name))}>
 											{name}
 										</button>
 										{i < all.length - 1 && <span className="text-white/65">, </span>}
@@ -385,10 +312,7 @@ export function AlbumView({
 						{!!info?.tags.length && (
 							<div className="flex flex-wrap gap-1.5 pt-1">
 								{info.tags.slice(0, 6).map(t => (
-									<span
-										key={t}
-										className="px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize text-white/85 bg-white/12 border border-white/12 backdrop-blur-sm"
-									>
+									<span key={t} className="px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize text-white/85 bg-white/12 border border-white/12 backdrop-blur-sm">
 										{t}
 									</span>
 								))}
@@ -402,22 +326,12 @@ export function AlbumView({
 			{albumTracks.length > 0 && (
 				<div className="@container flex items-center justify-between gap-3 -mt-1">
 					<div className="flex items-center gap-2 min-w-0">
-						<button
-							type="button"
-							onClick={handleHeroPlay}
-							className="flex items-center gap-2 whitespace-nowrap shrink-0 h-10 px-5 rounded-xl bg-(--accent) text-white font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] transition-[filter,scale] duration-150 cursor-pointer"
-						>
+						<button type="button" onClick={handleHeroPlay} className="flex items-center gap-2 whitespace-nowrap shrink-0 h-10 px-5 rounded-xl bg-(--accent) text-white font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] transition-[filter,scale] duration-150 cursor-pointer">
 							{albumCurrentlyPlaying ? <PauseIcon className="size-4.5" /> : <PlayIcon className="size-4.5 translate-x-px" />}
 							<HolyText text={albumCurrentlyPlaying ? "Pause" : activeAlbumTrack ? "Resume" : "Play"} />
 						</button>
 
-						<button
-							ref={shuffleBtnRef}
-							{...shuffleBtnAttrs}
-							type="button"
-							onClick={() => onShuffle(albumTracks)}
-							className={`flex items-center gap-2 whitespace-nowrap shrink-0 h-10 px-4 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}
-						>
+						<button ref={shuffleBtnRef} {...shuffleBtnAttrs} type="button" onClick={() => onShuffle(albumTracks)} className={`flex items-center gap-2 whitespace-nowrap shrink-0 h-10 px-4 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}>
 							<ShuffleIcon className="size-4" />
 							<HolyText text="Shuffle" />
 						</button>
@@ -427,9 +341,7 @@ export function AlbumView({
 							{...saveBtnAttrs}
 							type="button"
 							onClick={() => onToggleSaveAlbum(album)}
-							className={`hidden @md:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-4 rounded-xl font-semibold text-sm cursor-pointer transition-[background-color,filter] duration-150 ${
-								albumSaved ? "bg-[#3d91ff] text-white hover:brightness-110 shadow-sm" : softButton
-							}`}
+							className={`hidden @md:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-4 rounded-xl font-semibold text-sm cursor-pointer transition-[background-color,filter] duration-150 ${albumSaved ? "bg-[#3d91ff] text-white hover:brightness-110 shadow-sm" : softButton}`}
 						>
 							{albumSaved ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
 							<HolyText text={albumSaved ? "In Library" : "Save"} />
@@ -446,24 +358,12 @@ export function AlbumView({
 							<HolyText text="Radio" />
 						</button>
 
-						<button
-							ref={playNextBtnRef}
-							{...playNextBtnAttrs}
-							type="button"
-							onClick={() => onPlayNext(albumTracks)}
-							className={`hidden @2xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-3.5 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}
-						>
+						<button ref={playNextBtnRef} {...playNextBtnAttrs} type="button" onClick={() => onPlayNext(albumTracks)} className={`hidden @2xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-3.5 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}>
 							<BarsArrowUpIcon className="size-4" />
 							<HolyText text="Play next" />
 						</button>
 
-						<button
-							ref={queueBtnRef}
-							{...queueBtnAttrs}
-							type="button"
-							onClick={() => onQueue(albumTracks)}
-							className={`hidden @3xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-3.5 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}
-						>
+						<button ref={queueBtnRef} {...queueBtnAttrs} type="button" onClick={() => onQueue(albumTracks)} className={`hidden @3xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 h-10 px-3.5 rounded-xl font-semibold text-sm cursor-pointer transition-colors duration-150 ${softButton}`}>
 							<QueueListIcon className="size-4" />
 							<HolyText text="Queue" />
 						</button>
@@ -521,11 +421,7 @@ export function AlbumView({
 			{albumTracks.length > 0 && (
 				<section className={`@container rounded-2xl border overflow-hidden ${surface}`}>
 					{/* Column header */}
-					<div
-						className={`flex items-center gap-3 px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-(--text-tertiary) border-b ${
-							dark ? "border-[#ffffff0e]" : "border-[#0000000e]"
-						}`}
-					>
+					<div className={`flex items-center gap-3 px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-(--text-tertiary) border-b ${dark ? "border-[#ffffff0e]" : "border-[#0000000e]"}`}>
 						<span className="w-7 text-center shrink-0">#</span>
 						<span className="flex-1 min-w-0">
 							<HolyText text="Title" />
@@ -591,9 +487,7 @@ export function AlbumView({
 									aria-selected={active}
 									data-pill-value={opt.value}
 									onClick={() => setActiveTab(opt.value)}
-									className={`relative z-10 px-3.5 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors duration-150 ${
-										active ? "text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
+									className={`relative z-10 px-3.5 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors duration-150 ${active ? "text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 								>
 									{opt.label}
 								</button>
@@ -626,10 +520,7 @@ export function AlbumView({
 										<h2 className="text-sm font-bold uppercase tracking-wider text-(--text-tertiary)">
 											<HolyText text="About this release" />
 										</h2>
-										<p
-											className={`text-sm leading-relaxed text-(--text-secondary) whitespace-pre-line ${bioOpen ? "" : "line-clamp-5"}`}
-											style={{ fontFamily: TEXT_STACK }}
-										>
+										<p className={`text-sm leading-relaxed text-(--text-secondary) whitespace-pre-line ${bioOpen ? "" : "line-clamp-5"}`} style={{ fontFamily: TEXT_STACK }}>
 											{bioOpen ? bio.full : bio.summary}
 										</p>
 										<div className="flex items-center gap-3 text-xs pt-0.5">
@@ -657,9 +548,7 @@ export function AlbumView({
 												<dt className="text-(--text-tertiary)">
 													<HolyText text="Released" />
 												</dt>
-												<dd className="font-medium text-(--text-primary)">
-													{new Date(released).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}
-												</dd>
+												<dd className="font-medium text-(--text-primary)">{new Date(released).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}</dd>
 											</>
 										)}
 										<dt className="text-(--text-tertiary)">
@@ -744,9 +633,7 @@ export function AlbumView({
 														type="button"
 														title={c.roles.join(", ")}
 														onClick={() => onOpenArtistByName(c.name)}
-														className={`inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer ${
-															dark ? "bg-[#ffffff09] border-[#ffffff10] hover:bg-[#ffffff16]" : "bg-[#00000005] border-[#0000000e] hover:bg-[#0000000e]"
-														}`}
+														className={`inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer ${dark ? "bg-[#ffffff09] border-[#ffffff10] hover:bg-[#ffffff16]" : "bg-[#00000005] border-[#0000000e] hover:bg-[#0000000e]"}`}
 													>
 														<span className="text-sm font-semibold text-(--text-primary)">{c.name}</span>
 														{c.roles.length > 0 && (
@@ -758,11 +645,7 @@ export function AlbumView({
 													</button>
 												))}
 												{section.credits.length > 12 && (
-													<button
-														type="button"
-														className="px-3 py-1.5 rounded-xl text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
-														onClick={() => setOpenCreditSections(o => (open ? o.filter(t => t !== section.title) : [...o, section.title]))}
-													>
+													<button type="button" className="px-3 py-1.5 rounded-xl text-xs font-semibold text-(--accent) hover:underline cursor-pointer" onClick={() => setOpenCreditSections(o => (open ? o.filter(t => t !== section.title) : [...o, section.title]))}>
 														{open ? (
 															<HolyText text="Show less" />
 														) : (
@@ -809,28 +692,14 @@ export function AlbumView({
 							</HolyRich>
 						}
 						action={
-							<button
-								type="button"
-								onClick={openPrimaryArtist}
-								className="inline-flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer transition-colors duration-150 mr-1"
-							>
+							<button type="button" onClick={openPrimaryArtist} className="inline-flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer transition-colors duration-150 mr-1">
 								<HolyText text="View discography" />
 								<ArrowRightIcon className="size-3.5" />
 							</button>
 						}
 					>
 						{moreByArtist.map(rel => (
-							<SearchAlbumCard
-								key={rel.id}
-								album={rel}
-								saved={savedAlbumIds.has(rel.id)}
-								dark={dark}
-								className="w-40 @tab-sm/tab:w-44 shrink-0"
-								onOpenAlbum={a => onOpenAlbum(a.id)}
-								onOpenArtist={onOpenArtist}
-								onOpenArtistByName={onOpenArtistByName}
-								onPlayAlbum={onPlayAlbumDirect}
-							/>
+							<SearchAlbumCard key={rel.id} album={rel} saved={savedAlbumIds.has(rel.id)} dark={dark} className="w-40 @tab-sm/tab:w-44 shrink-0" onOpenAlbum={a => onOpenAlbum(a.id)} onOpenArtist={onOpenArtist} onOpenArtistByName={onOpenArtistByName} onPlayAlbum={onPlayAlbumDirect} />
 						))}
 					</Shelf>
 				</section>
@@ -920,11 +789,7 @@ function AlbumTrackRow({
 							<span className="bg-(--accent)" />
 							<span className="bg-(--accent)" />
 						</span>
-						{playing ? (
-							<PauseIcon className="size-4 text-(--accent) hidden group-hover:block" />
-						) : (
-							<PlayIcon className="size-4 text-(--accent) hidden group-hover:block translate-x-px" />
-						)}
+						{playing ? <PauseIcon className="size-4 text-(--accent) hidden group-hover:block" /> : <PlayIcon className="size-4 text-(--accent) hidden group-hover:block translate-x-px" />}
 					</>
 				) : (
 					<>
@@ -938,25 +803,13 @@ function AlbumTrackRow({
 			<div className="flex flex-col min-w-0 flex-1 gap-0.5">
 				<span className={`text-sm font-semibold truncate flex items-center gap-1.5 ${active ? "text-(--accent)" : "text-(--text-primary)"}`}>
 					<span className="truncate">{track.title}</span>
-					{track.explicit && (
-						<span className="shrink-0 text-[9px] px-1 py-0.5 rounded-[3px] bg-(--text-tertiary)/75 text-(--secondary) font-bold leading-none">
-							E
-						</span>
-					)}
+					{track.explicit && <span className="shrink-0 text-[9px] px-1 py-0.5 rounded-[3px] bg-(--text-tertiary)/75 text-(--secondary) font-bold leading-none">E</span>}
 				</span>
-				<ArtistLinks
-					credit={track.artist}
-					onOpen={onOpenArtist}
-					className="text-xs text-(--text-tertiary) truncate max-w-full"
-				/>
+				<ArtistLinks credit={track.artist} onOpen={onOpenArtist} className="text-xs text-(--text-tertiary) truncate max-w-full" />
 			</div>
 
 			{/* Play count */}
-			<PlayCount
-				title={track.title}
-				artist={track.artist}
-				className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden @tab-sm/tab:block tabular-nums"
-			/>
+			<PlayCount title={track.title} artist={track.artist} className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden @tab-sm/tab:block tabular-nums" />
 
 			{/* Inline Like heart */}
 			<button
@@ -980,11 +833,7 @@ function AlbumTrackRow({
 
 			{/* Hover quick actions + always-visible overflow menu */}
 			<div className="flex items-center justify-end gap-0.5 w-7 @lg:w-36 shrink-0">
-				<AddToPlaylistButton
-					track={track}
-					buttonClassName={`opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hidden @lg:flex items-center justify-center ${actionBtn}`}
-					iconClassName="size-4 text-(--text-secondary)"
-				/>
+				<AddToPlaylistButton track={track} buttonClassName={`opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hidden @lg:flex items-center justify-center ${actionBtn}`} iconClassName="size-4 text-(--text-secondary)" />
 				<button
 					ref={radioRef}
 					{...radioAttrs}
@@ -1021,13 +870,7 @@ function AlbumTrackRow({
 				>
 					<QueueListIcon className="size-4 text-(--text-secondary)" />
 				</button>
-				<button
-					ref={moreRef}
-					{...moreAttrs}
-					type="button"
-					className={`flex items-center justify-center ${actionBtn}`}
-					onClick={onSongMenu}
-				>
+				<button ref={moreRef} {...moreAttrs} type="button" className={`flex items-center justify-center ${actionBtn}`} onClick={onSongMenu}>
 					<EllipsisHorizontalIcon className="size-5 text-(--text-secondary)" />
 				</button>
 			</div>

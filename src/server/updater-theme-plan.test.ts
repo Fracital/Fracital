@@ -98,10 +98,7 @@ describe("planBuiltinThemeUpdate", () => {
 
 describe("mergeBuiltinThemeMeta", () => {
 	it("updates built-in fields while keeping extra user metadata keys", () => {
-		const merged = mergeBuiltinThemeMeta(
-			{ ...TARGET_META, version: "1.0.0", userNote: "keep me", storeSlug: "custom-ref" },
-			TARGET_META,
-		);
+		const merged = mergeBuiltinThemeMeta({ ...TARGET_META, version: "1.0.0", userNote: "keep me", storeSlug: "custom-ref" }, TARGET_META);
 		assert.equal(merged.version, "1.0.1");
 		assert.equal(merged.userNote, "keep me");
 		assert.equal(merged.storeSlug, "custom-ref");
