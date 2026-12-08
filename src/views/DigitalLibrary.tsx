@@ -1,12 +1,23 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
-import { MusicComments } from "../components/MusicComments";
+import { Slider } from "../components/common/Slider";
+import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { ArtistLinks, TitleLink } from "../components/ArtistLinks";
 import { createPortal } from "react-dom";
 import { ChevronLeftIcon, ChevronRightIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { useMusicStore, useSettingsStore, useTabsStore } from "../store";
 import { getPageFromUrl, updatePageTab } from "../libs/aboutPages";
-import { BarsArrowUpIcon, MagnifyingGlassIcon, PlayIcon, PlusIcon, QueueListIcon, MusicalNoteIcon, ChartBarIcon, RadioIcon, AdjustmentsHorizontalIcon, EllipsisHorizontalIcon, UserIcon } from "@heroicons/react/24/solid";
-import { FireIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, BarsArrowUpIcon, FilmIcon, PlayIcon, PlusIcon, QueueListIcon, MusicalNoteIcon, ChartBarIcon, RadioIcon, AdjustmentsHorizontalIcon, EllipsisHorizontalIcon, UserIcon } from "@heroicons/react/24/solid";
+import {
+	ArrowDownTrayIcon,
+	FireIcon,
+	HandThumbDownIcon as HandThumbDownOutlineIcon,
+	HandThumbUpIcon as HandThumbUpOutlineIcon,
+	HeartIcon as HeartOutlineIcon,
+	LinkIcon as LinkChainIcon,
+	MagnifyingGlassMinusIcon,
+	MagnifyingGlassPlusIcon,
+	Squares2X2Icon,
+} from "@heroicons/react/24/outline";
 import { createId } from "@paralleldrive/cuid2";
 import {
 	searchTracks,
@@ -14,15 +25,19 @@ import {
 	getArtist,
 	getCharts,
 	warmStream,
+	warmVideoStream,
 	formatDuration,
 	trackToFracital,
+	musicVideoToFracital,
 	artworkHighRes,
 	cleanAlbumTitle,
 	splitArtistCredit,
 	getMusicApiConfig,
 	getArtistExtras,
+	getArtistMusicVideos,
 	getAlbumInfo,
 	type AlbumInfo,
+	type ArtistMusicVideo,
 	library,
 	formatCount,
 	type ArtistExtras,
@@ -34,23 +49,26 @@ import {
 	type ArtistDetail,
 } from "../libs/music-service";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
+import { ArtistMusicVideosShelf } from "../components/ArtistMusicVideos";
 import { Shelf } from "../components/Shelf";
 import { PlayCount } from "../components/PlayCount";
 import { startRadio, useRadioStore } from "../libs/radio";
+import { isPlayerUrl, openMusicPlayer } from "../libs/playback";
 import { FONT_STACK, TEXT_STACK, getArtistProfile, loadArtistFont, loadTextFont, panel, type ArtistPick, type ArtistProfile } from "../libs/artistPanel";
 import { getMe } from "../libs/auth";
-import { YourLibrary } from "./YourLibrary";
+import { AlbumView } from "./AlbumView";
+import { YourLibrary, type MyMusicUploads } from "./YourLibrary";
+import { loadMusicSearchRecents, MusicSearchBar, type MusicSearchRecent, MusicSearchView, pushMusicSearchRecent, saveMusicSearchRecents, SearchAlbumCard } from "./MusicSearch";
 import { ensureSavedLoaded, useSavedStore } from "../libs/savedLibrary";
-import { CheckCircleIcon, PlusCircleIcon, UserPlusIcon } from "@heroicons/react/24/outline";
 import { songKey, useLastfmStore } from "../libs/lastfmState";
-import { CheckBadgeIcon, CheckIcon, GlobeAltIcon, HeartIcon, ListBulletIcon } from "@heroicons/react/24/solid";
-import { HeartIcon as HeartOutlineIcon, SquaresPlusIcon } from "@heroicons/react/24/outline";
+import { CheckBadgeIcon, CheckIcon, GlobeAltIcon, HandThumbDownIcon, HandThumbUpIcon, HeartIcon, ListBulletIcon } from "@heroicons/react/24/solid";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { portalTarget } from "../libs/cloak";
-import { PlaylistNameDialog, usePlaylistMenu } from "../components/PlaylistMenu";
+import { AddToPlaylistButton, PlaylistNameDialog, usePlaylistMenu } from "../components/PlaylistMenu";
 import { useModal } from "../components/Modal/ModalContext";
+import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
-import { deletePlaylist, ensurePlaylistsLoaded, isLiked, removeFromPlaylist, toggleLike, usePlaylistStore } from "../libs/playlists";
+import { deletePlaylist, ensurePlaylistsLoaded, isDisliked, isLiked, removeFromPlaylist, toggleDislike, toggleLike, usePlaylistStore } from "../libs/playlists";
 import { faApple, faBandcamp, faDeezer, faFacebook, faInstagram, faSoundcloud, faSpotify, faTidal, faTiktok, faXTwitter, faYoutube, type IconDefinition } from "@fortawesome/free-brands-svg-icons";
 
 type Page = "home" | "search" | "album" | "artist" | "playlist";
@@ -86,8 +104,46 @@ const LINK_LABELS: Record<ArtistLinkKind, string> = {
 
 const LinkIcon = ({ kind, small }: { kind: ArtistLinkKind; small?: boolean }) => {
 	const icon = LINK_ICONS[kind];
-	const size = small ? "size-4" : "size-6";
+	const size = small ? "size-4" : "size-5";
 	return icon ? <FontAwesomeIcon icon={icon} className={size} /> : <GlobeAltIcon className={size} />;
+};
+
+const ShuffleIcon = ({ className = "size-4" }: { className?: string }) => (
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+		<path d="M16 3h5v5" />
+		<path d="M4 20L21 3" />
+		<path d="M21 16v5h-5" />
+		<path d="M15 15l6 6" />
+		<path d="M4 4l5 5" />
+	</svg>
+);
+
+const URL_SPLIT_RE = /(https?:\/\/[^\s<>()]+[^\s<>().,!?;:'"])/gi;
+
+/** Renders artist announcement/bio text with clickable underlined links that open in a new tab. */
+const LinkifiedText = ({ text, onOpenUrl }: { text: string; onOpenUrl: (url: string) => void }) => {
+	const parts = text.split(URL_SPLIT_RE);
+	return (
+		<>
+			{parts.map((part, i) =>
+				i % 2 === 1 ? (
+					<button
+						key={i}
+						type="button"
+						className="inline text-sky-400 underline decoration-sky-400/70 underline-offset-2 hover:text-sky-300 cursor-pointer break-all text-left"
+						onClick={e => {
+							e.stopPropagation();
+							onOpenUrl(part);
+						}}
+					>
+						{part}
+					</button>
+				) : (
+					<span key={i}>{part}</span>
+				),
+			)}
+		</>
+	);
 };
 
 /**
@@ -182,107 +238,766 @@ const FitTitle = ({ children, className = "", style, max, min }: { children: Rea
 	);
 };
 
-/** Full-size album art over the page; click anywhere or press Esc to close. */
-const ArtworkLightbox = ({ src, title, onClose }: { src: string; title: string; onClose: () => void }) => {
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose]);
-	return createPortal(
-		<div className="fixed inset-0 z-[1000] flex items-center justify-center p-8 bg-black/85 backdrop-blur-sm cursor-zoom-out" onClick={onClose}>
-			<img src={src} alt={title} className="max-w-[min(90vw,90vh)] max-h-[90vh] aspect-square object-contain rounded-xl shadow-2xl" />
-			<button className="absolute top-5 right-5 p-2 rounded-full text-white hover:bg-white/10 cursor-pointer" title="Close (Esc)" onClick={onClose}>
-				<XMarkIcon className="size-6" />
-			</button>
-		</div>,
-		document.body,
-	);
-};
+/** Full-size album art over the page using the unified atmospheric lightbox; click backdrop or press Esc to close. */
+const ArtworkLightbox = ({ src, title, onClose }: { src: string; title: string; onClose: () => void }) => (
+	<MediaModal title={title} photos={[]} covers={[{ src, label: title }]} index={0} onIndex={() => onClose()} onClose={onClose} single />
+);
 
 type MediaItem = { src: string; label: string };
+type MediaFilter = "all" | "photo" | "release";
 
 /**
- * Full-screen gallery of an artist's photos and release covers. Click a tile to enlarge;
- * ←/→ to step through, Esc to go back/close. Portaled to <body> so tab containers can't clip it.
+ * Full-screen atmospheric gallery & lightbox for artist photos and release covers.
+ * Lightbox supports artwork-tinted backdrop, click/key zoom + drag pan, copy/download,
+ * ←/→ navigation, Esc to go back/close, and a clean borderless thumbnail filmstrip.
  */
-const MediaModal = ({ title, titleFont, photos, covers, index, onIndex, onClose }: { title: string; titleFont?: string; photos: MediaItem[]; covers: MediaItem[]; index: number | null; onIndex: (i: number | null) => void; onClose: () => void }) => {
+const MediaModal = ({
+	title,
+	titleFont,
+	photos,
+	covers,
+	index,
+	onIndex,
+	onClose,
+	single = false,
+}: {
+	title: string;
+	titleFont?: string;
+	photos: MediaItem[];
+	covers: MediaItem[];
+	index: number | null;
+	onIndex: (i: number | null) => void;
+	onClose: () => void;
+	single?: boolean;
+}) => {
 	const all = [...photos, ...covers];
 	const current = index !== null ? all[index] : null;
+	const currentKind: "photo" | "release" = index !== null && index < photos.length ? "photo" : "release";
+	const ambientSrc = current?.src || photos[0]?.src || covers[0]?.src;
+
+	const [entered, setEntered] = useState(false);
+	const [closing, setClosing] = useState(false);
+	const closingRef = useRef(false);
+	const closeTimer = useRef<number>(0);
+	const [slideDir, setSlideDir] = useState<-1 | 0 | 1>(0);
+	const [zoomed, setZoomed] = useState(false);
+	const [pan, setPan] = useState({ x: 0, y: 0 });
+	const [dragging, setDragging] = useState(false);
+	const dragState = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; origX: number; origY: number }>({
+		active: false,
+		moved: false,
+		startX: 0,
+		startY: 0,
+		origX: 0,
+		origY: 0,
+	});
+	const [filter, setFilter] = useState<MediaFilter>("all");
+	const [toast, setToast] = useState<string | null>(null);
+	const toastTimer = useRef<number>(0);
+	const stripRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+	// Animate in on the frame after mount so CSS transitions run instead of snapping.
+	useEffect(() => {
+		let raf2 = 0;
+		const raf1 = requestAnimationFrame(() => {
+			raf2 = requestAnimationFrame(() => setEntered(true));
+		});
+		return () => {
+			cancelAnimationFrame(raf1);
+			cancelAnimationFrame(raf2);
+		};
+	}, []);
+
+	const requestClose = () => {
+		if (closingRef.current) return;
+		closingRef.current = true;
+		setClosing(true);
+		window.clearTimeout(closeTimer.current);
+		closeTimer.current = window.setTimeout(() => onClose(), 210);
+	};
+
+	const stepTo = (next: number | null, dir: -1 | 0 | 1 = 0) => {
+		setSlideDir(dir);
+		onIndex(next);
+	};
+
+	const notify = (msg: string) => {
+		setToast(msg);
+		window.clearTimeout(toastTimer.current);
+		toastTimer.current = window.setTimeout(() => setToast(null), 1500);
+	};
+
+	useEffect(
+		() => () => {
+			window.clearTimeout(toastTimer.current);
+			window.clearTimeout(closeTimer.current);
+		},
+		[],
+	);
+
+	// Reset zoom & pan whenever the active item or mode changes, and keep the active thumb centered.
+	useEffect(() => {
+		setZoomed(false);
+		setPan({ x: 0, y: 0 });
+		if (index !== null && !single) {
+			stripRefs.current[index]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+		}
+	}, [index, single]);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === "Escape") {
 				e.stopPropagation();
-				if (index !== null) onIndex(null);
-				else onClose();
-			} else if (index !== null && e.key === "ArrowRight") onIndex((index + 1) % all.length);
-			else if (index !== null && e.key === "ArrowLeft") onIndex((index - 1 + all.length) % all.length);
+				if (zoomed) {
+					setZoomed(false);
+					setPan({ x: 0, y: 0 });
+				} else if (index !== null && !single) {
+					stepTo(null, 0);
+				} else {
+					requestClose();
+				}
+			} else if (index !== null && !single && all.length > 1 && e.key === "ArrowRight") {
+				stepTo((index + 1) % all.length, 1);
+			} else if (index !== null && !single && all.length > 1 && e.key === "ArrowLeft") {
+				stepTo((index - 1 + all.length) % all.length, -1);
+			} else if (index !== null && (e.key === "z" || e.key === "Z")) {
+				setZoomed(z => {
+					if (z) setPan({ x: 0, y: 0 });
+					return !z;
+				});
+			}
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [index, all.length, onIndex, onClose]);
+	}, [index, all.length, onIndex, onClose, single, zoomed]);
 
-	const tile = (item: MediaItem, i: number) => (
-		<button key={item.src} className="group relative aspect-square overflow-hidden rounded-xl bg-[#ffffff10] cursor-zoom-in" onClick={() => onIndex(i)} title={item.label || undefined}>
-			<img src={item.src} alt={item.label} loading="lazy" className="size-full object-cover duration-300 group-hover:scale-105" />
-			{item.label && <span className="absolute inset-x-0 bottom-0 p-2 pt-6 text-left text-xs font-semibold text-white truncate bg-linear-to-t from-black/80 to-transparent">{item.label}</span>}
-		</button>
-	);
+	const toggleZoom = () => {
+		setZoomed(z => {
+			if (z) setPan({ x: 0, y: 0 });
+			return !z;
+		});
+	};
+
+	const copyImageUrl = async () => {
+		if (!current) return;
+		try {
+			await navigator.clipboard.writeText(current.src);
+			notify("Link copied");
+		} catch {
+			notify("Could not copy link");
+		}
+	};
+
+	const downloadImage = async () => {
+		if (!current) return;
+		const slug = (current.label || title || "image").replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "image";
+		try {
+			const res = await fetch(current.src);
+			if (!res.ok) throw new Error("fetch failed");
+			const blob = await res.blob();
+			const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `${slug}.${ext}`;
+			a.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+			notify("Download started");
+		} catch {
+			window.open(current.src, "_blank", "noopener,noreferrer");
+		}
+	};
+
+	const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+		if (!zoomed) return;
+		e.currentTarget.setPointerCapture(e.pointerId);
+		dragState.current = { active: true, moved: false, startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
+		setDragging(true);
+	};
+
+	const onStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+		if (!dragState.current.active) return;
+		const dx = e.clientX - dragState.current.startX;
+		const dy = e.clientY - dragState.current.startY;
+		if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragState.current.moved = true;
+		setPan({ x: dragState.current.origX + dx, y: dragState.current.origY + dy });
+	};
+
+	const onStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+		if (!dragState.current.active) return;
+		if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+		dragState.current.active = false;
+		setDragging(false);
+	};
+
+	const onStageClick = (e: React.MouseEvent) => {
+		e.stopPropagation();
+		if (dragState.current.moved) {
+			dragState.current.moved = false;
+			return;
+		}
+		toggleZoom();
+	};
+
+	const hasBoth = photos.length > 0 && covers.length > 0;
+	const showPhotos = photos.length > 0 && (filter === "all" || filter === "photo");
+	const showReleases = covers.length > 0 && (filter === "all" || filter === "release");
+
+	// Alternating portrait/landscape editorial spans for the Photos masonry grid.
+	const photoSpan = (i: number) => {
+		const mod = i % 6;
+		return mod === 0 || mod === 3 || mod === 4 ? "row-span-2" : "row-span-1";
+	};
+
+	const visible = entered && !closing;
+	const slideAnim = slideDir === 1 ? "media-slide-next" : slideDir === -1 ? "media-slide-prev" : "media-slide-in";
 
 	return createPortal(
-		<div className="fixed inset-0 z-[1000] flex flex-col bg-black/85 backdrop-blur-sm text-white" onMouseDown={e => e.target === e.currentTarget && (index !== null ? onIndex(null) : onClose())}>
-			<div className="flex items-center gap-3 px-5 py-4 shrink-0">
-				{current && (
-					<button className="p-2 rounded-full hover:bg-white/10 cursor-pointer" title="Back to all media" onClick={() => onIndex(null)}>
-						<ChevronLeftIcon className="size-5" />
-					</button>
-				)}
-				<div className="flex flex-col min-w-0">
-					<span className="text-2xl leading-tight truncate" style={{ fontFamily: titleFont }}>
-						{title}
-					</span>
-					<span className="text-xs text-white/60">{current ? `${index! + 1} of ${all.length}${current.label ? ` · ${current.label}` : ""}` : `${photos.length} photo${photos.length === 1 ? "" : "s"} · ${covers.length} release${covers.length === 1 ? "" : "s"}`}</span>
-				</div>
-				<button className="ml-auto p-2 rounded-full hover:bg-white/10 cursor-pointer" title="Close (Esc)" onClick={onClose}>
-					<XMarkIcon className="size-6" />
-				</button>
+		<div
+			className={`fixed inset-0 z-[1000] flex flex-col bg-[#0d0d11]/95 text-white select-none overflow-hidden transition-opacity duration-200 ease-out ${visible ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+			onMouseDown={e => e.target === e.currentTarget && (index !== null && !single ? stepTo(null, 0) : requestClose())}
+		>
+			{/* Dynamic artwork-tinted atmospheric backdrop */}
+			<div className={`pointer-events-none select-none absolute inset-0 overflow-hidden transition-opacity duration-300 ${visible ? "opacity-100" : "opacity-0"}`}>
+				{ambientSrc && <img key={ambientSrc} src={ambientSrc} alt="" aria-hidden="true" className="size-full object-cover scale-110 blur-3xl saturate-150 opacity-38 media-slide-in" />}
+				<div
+					className="absolute inset-0"
+					style={{
+						background: "radial-gradient(circle at 50% 42%, rgba(12,12,16,0.36) 0%, rgba(10,10,14,0.88) 100%)",
+					}}
+				/>
 			</div>
 
 			{current ? (
-				<div className="relative flex-1 min-h-0 flex items-center justify-center px-16 pb-6" onMouseDown={e => e.target === e.currentTarget && onIndex(null)}>
-					<img src={current.src} alt={current.label} className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
-					{all.length > 1 && (
-						<>
-							<button className="absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/20 cursor-pointer" title="Previous (←)" onClick={() => onIndex((index! - 1 + all.length) % all.length)}>
-								<ChevronLeftIcon className="size-6" />
+				<div className="relative z-10 flex flex-col h-full">
+					{/* Floating frosted top bar */}
+					<div
+						className={`flex items-center justify-between gap-3 px-4 sm:px-6 py-4 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+							visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"
+						}`}
+					>
+						<div className="flex items-center gap-3 min-w-0">
+							{!single && (
+								<button
+									type="button"
+									className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/10 cursor-pointer duration-150 shrink-0"
+									onClick={() => stepTo(null, 0)}
+								>
+									<Squares2X2Icon className="size-3.5" />
+									<HolyText text="All Media" />
+								</button>
+							)}
+							<div className="flex flex-col min-w-0">
+								<div className="flex items-center gap-2 min-w-0">
+									<span className="text-lg sm:text-xl font-extrabold leading-tight truncate" style={{ fontFamily: titleFont }}>
+										{title}
+									</span>
+									<span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-white/14 text-white/85 shrink-0">
+										<HolyText text={currentKind === "photo" ? "Photo" : "Release"} />
+									</span>
+								</div>
+								<span className="text-xs text-white/60 truncate">
+									{single ? (
+										current.label
+									) : (
+										<HolyRich as="span">
+											<HolyDynamic>{index! + 1}</HolyDynamic> of <HolyDynamic>{all.length}</HolyDynamic>
+											{current.label ? (
+												<>
+													{" · "}
+													<HolyDynamic>{current.label}</HolyDynamic>
+												</>
+											) : null}
+										</HolyRich>
+									)}
+								</span>
+							</div>
+						</div>
+
+						{/* Frosted action pill toolbar */}
+						<div className="flex items-center gap-1 p-1 rounded-full bg-white/10 backdrop-blur-md border border-white/10 shrink-0">
+							{/* Plain title: accessible shortcut hint for zoom toggle. */}
+							<button
+								type="button"
+								title={zoomed ? "Reset zoom (Z)" : "Zoom in (Z)"}
+								className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold hover:bg-white/15 cursor-pointer duration-150"
+								onClick={toggleZoom}
+							>
+								{zoomed ? <MagnifyingGlassMinusIcon className="size-3.5" /> : <MagnifyingGlassPlusIcon className="size-3.5" />}
+								<span>{zoomed ? "2x" : "1x"}</span>
 							</button>
-							<button className="absolute right-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/20 cursor-pointer" title="Next (→)" onClick={() => onIndex((index! + 1) % all.length)}>
-								<ChevronRightIcon className="size-6" />
+							{/* Plain title: the icon button's only accessible name. */}
+							<button type="button" title="Copy image link" className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer duration-150" onClick={() => void copyImageUrl()}>
+								<LinkChainIcon className="size-4" />
 							</button>
-						</>
+							{/* Plain title: the icon button's only accessible name. */}
+							<button type="button" title="Download image" className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer duration-150" onClick={() => void downloadImage()}>
+								<ArrowDownTrayIcon className="size-4" />
+							</button>
+							<span className="w-px h-4 bg-white/15 mx-0.5" />
+							{/* Plain title: the icon button's only accessible name. */}
+							<button type="button" title="Close (Esc)" className="p-1.5 rounded-full hover:bg-white/20 cursor-pointer duration-150" onClick={requestClose}>
+								<XMarkIcon className="size-4" />
+							</button>
+						</div>
+					</div>
+
+					{/* Main image stage */}
+					<div
+						className="relative flex-1 min-h-0 flex items-center justify-center px-14 sm:px-20 pb-3 overflow-hidden"
+						onMouseDown={e => e.target === e.currentTarget && (single ? requestClose() : stepTo(null, 0))}
+					>
+						{!single && all.length > 1 && (
+							<>
+								{/* Plain title: the icon button's only accessible name. */}
+								<button
+									type="button"
+									className={`absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center size-10 rounded-full bg-white/12 hover:bg-white/24 backdrop-blur-md border border-white/15 shadow-lg cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+										visible ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-3"
+									}`}
+									title="Previous (←)"
+									onClick={() => stepTo((index! - 1 + all.length) % all.length, -1)}
+								>
+									<ChevronLeftIcon className="size-5" />
+								</button>
+								{/* Plain title: the icon button's only accessible name. */}
+								<button
+									type="button"
+									className={`absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center size-10 rounded-full bg-white/12 hover:bg-white/24 backdrop-blur-md border border-white/15 shadow-lg cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+										visible ? "opacity-100 translate-x-0" : "opacity-0 translate-x-3"
+									}`}
+									title="Next (→)"
+									onClick={() => stepTo((index! + 1) % all.length, 1)}
+								>
+									<ChevronRightIcon className="size-5" />
+								</button>
+							</>
+						)}
+
+						<div
+							className={`relative flex items-center justify-center max-w-full max-h-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+								visible ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-[0.93] translate-y-3"
+							} ${zoomed ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"}`}
+							onPointerDown={onStagePointerDown}
+							onPointerMove={onStagePointerMove}
+							onPointerUp={onStagePointerUp}
+							onPointerCancel={onStagePointerUp}
+							onClick={onStageClick}
+						>
+							<div key={current.src} className={`flex items-center justify-center max-w-full max-h-full ${slideAnim}`}>
+								<img
+									src={current.src}
+									alt={current.label}
+									draggable={false}
+									className="max-w-full max-h-[calc(100dvh-190px)] rounded-2xl object-contain shadow-2xl ring-1 ring-white/15"
+									style={{
+										transform: zoomed ? `translate3d(${pan.x}px, ${pan.y}px, 0) scale(1.85)` : "translate3d(0, 0, 0) scale(1)",
+										transition: dragging ? "none" : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+									}}
+								/>
+							</div>
+						</div>
+
+						{toast && (
+							<div className="media-toast-in pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-black/75 border border-white/15 backdrop-blur-md shadow-lg">
+								<HolyText text={toast} />
+							</div>
+						)}
+					</div>
+
+					{/* Bottom filmstrip selector (clean floating thumbnails — no background or border) */}
+					{!single && all.length > 1 && (
+						<div
+							className={`shrink-0 flex justify-center px-4 pb-5 transition-all duration-300 delay-75 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+								visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+							}`}
+						>
+							<div className="flex items-center gap-2 max-w-full overflow-x-auto px-2 py-1 [scrollbar-width:none]">
+								{all.map((item, i) => {
+									const active = i === index;
+									return (
+										<div key={`${item.src}-${i}`} className="flex items-center gap-2 shrink-0">
+											{hasBoth && i === photos.length && <span className="w-px h-7 bg-white/20 shrink-0 mx-0.5" />}
+											<button
+												ref={el => {
+													stripRefs.current[i] = el;
+												}}
+												type="button"
+												title={item.label || undefined}
+												onClick={() => stepTo(i, index !== null ? (i > index ? 1 : i < index ? -1 : 0) : 0)}
+												className={`relative shrink-0 size-11 sm:size-12 rounded-lg overflow-hidden cursor-pointer duration-150 ${
+													active ? "ring-2 ring-white scale-105 opacity-100 shadow-lg" : "opacity-50 hover:opacity-90 hover:scale-[1.03]"
+												}`}
+											>
+												<img src={item.src} alt="" loading="lazy" className="size-full object-cover" />
+											</button>
+										</div>
+									);
+								})}
+							</div>
+						</div>
 					)}
 				</div>
 			) : (
-				<div className="flex-1 min-h-0 overflow-y-auto px-5 pb-8">
-					<div className="flex flex-col gap-6 max-w-6xl mx-auto">
-						{photos.length > 0 && (
-							<section className="flex flex-col gap-2.5">
-								<h3 className="font-bold">Photos</h3>
-								<div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5">{photos.map((p, i) => tile(p, i))}</div>
-							</section>
-						)}
-						{covers.length > 0 && (
-							<section className="flex flex-col gap-2.5">
-								<h3 className="font-bold">Releases</h3>
-								<div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">{covers.map((c, i) => tile(c, photos.length + i))}</div>
-							</section>
-						)}
+				<div className="relative z-10 flex flex-col h-full">
+					{/* Sticky frosted gallery header with filter pills */}
+					<div
+						className={`flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-white/10 bg-black/25 backdrop-blur-xl shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+							visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3"
+						}`}
+					>
+						<div className="flex flex-wrap items-center gap-3 min-w-0">
+							<div className="flex flex-col min-w-0">
+								<span className="text-xl sm:text-2xl font-extrabold leading-tight truncate" style={{ fontFamily: titleFont }}>
+									{title}
+								</span>
+								{!hasBoth && (
+									<span className="text-xs text-white/60">
+										<HolyRich as="span">
+											<HolyDynamic>{all.length}</HolyDynamic> {photos.length ? (all.length === 1 ? "photo" : "photos") : all.length === 1 ? "release" : "releases"}
+										</HolyRich>
+									</span>
+								)}
+							</div>
+
+							{hasBoth && (
+								<SlidingPillGroup
+									value={filter}
+									watchKey={`${all.length}-${photos.length}-${covers.length}`}
+									className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/10"
+									thumbClassName="rounded-full bg-white"
+								>
+									{(
+										[
+											{ id: "all", label: "All", count: all.length },
+											{ id: "photo", label: "Photos", count: photos.length },
+											{ id: "release", label: "Releases", count: covers.length },
+										] as const
+									).map(tab => {
+										const active = filter === tab.id;
+										return (
+											<button
+												key={tab.id}
+												type="button"
+												data-pill-value={tab.id}
+												onClick={() => setFilter(tab.id)}
+												className={`relative z-10 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
+													active ? "text-black" : "text-white/75 hover:text-white"
+												}`}
+											>
+												<HolyRich as="span">
+													{tab.label} · <HolyDynamic>{tab.count}</HolyDynamic>
+												</HolyRich>
+											</button>
+										);
+									})}
+								</SlidingPillGroup>
+							)}
+						</div>
+
+						{/* Plain title: the icon button's only accessible name. */}
+						<button type="button" className="p-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 cursor-pointer duration-150" title="Close (Esc)" onClick={requestClose}>
+							<XMarkIcon className="size-5" />
+						</button>
+					</div>
+
+					{/* Gallery content */}
+					<div
+						className={`flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-6 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+							visible ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-3 scale-[0.985]"
+						}`}
+					>
+						<div key={filter} className="flex flex-col gap-7 max-w-6xl mx-auto">
+							{showPhotos && (
+								<section className="flex flex-col gap-3">
+									<div className="flex items-center justify-between">
+										<h3 className="text-sm font-bold text-white/90">
+											<HolyText text="Photos" />
+										</h3>
+										<span className="text-xs text-white/50">{photos.length}</span>
+									</div>
+									<div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 auto-rows-[135px]">
+										{photos.map((p, i) => (
+											<button
+												key={p.src}
+												type="button"
+												style={{ animationDelay: `${Math.min(i * 22, 220)}ms` }}
+												className={`media-tile-in group relative ${photoSpan(i)} overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10 cursor-zoom-in text-left`}
+												onClick={() => stepTo(i, 0)}
+												title={p.label || undefined}
+											>
+												<img src={p.src} alt={p.label} loading="lazy" className="size-full object-cover duration-300 group-hover:scale-105" />
+												{p.label && (
+													<span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-semibold text-white truncate bg-linear-to-t from-black/80 via-black/35 to-transparent opacity-0 group-hover:opacity-100 duration-150">
+														{p.label}
+													</span>
+												)}
+											</button>
+										))}
+									</div>
+								</section>
+							)}
+							{showReleases && (
+								<section className="flex flex-col gap-3">
+									<div className="flex items-center justify-between">
+										<h3 className="text-sm font-bold text-white/90">
+											<HolyText text="Releases" />
+										</h3>
+										<span className="text-xs text-white/50">{covers.length}</span>
+									</div>
+									<div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
+										{covers.map((c, i) => (
+											<button
+												key={c.src}
+												type="button"
+												style={{ animationDelay: `${Math.min((showPhotos ? photos.length + i : i) * 20, 260)}ms` }}
+												className="media-tile-in group relative aspect-square overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10 cursor-zoom-in text-left"
+												onClick={() => stepTo(photos.length + i, 0)}
+												title={c.label || undefined}
+											>
+												<img src={c.src} alt={c.label} loading="lazy" className="size-full object-cover duration-300 group-hover:scale-105" />
+												{c.label && (
+													<span className="absolute inset-x-0 bottom-0 p-2.5 pt-8 text-xs font-bold text-white truncate bg-linear-to-t from-black/85 via-black/40 to-transparent">
+														{c.label}
+													</span>
+												)}
+											</button>
+										))}
+									</div>
+								</section>
+							)}
+						</div>
 					</div>
 				</div>
 			)}
 		</div>,
 		portalTarget(),
+	);
+};
+
+interface TopSongCardProps {
+	track: MusicTrack;
+	list?: MusicTrack[];
+	dark: boolean;
+	mine?: number;
+	onPlay: (track: MusicTrack, list?: MusicTrack[]) => void;
+	onMenu: (e: React.MouseEvent, track: MusicTrack) => void;
+	onOpenAlbum: (track: MusicTrack) => void;
+	onOpenArtist: (track: MusicTrack, name: string, index: number, count: number) => void;
+}
+
+/** A top song as an album-art-tinted full-width card: cover, title/artist, play count, album name, and radio/like/dislike/more actions. */
+const TopSongCard = ({ track, list, dark, mine, onPlay, onMenu, onOpenAlbum, onOpenArtist }: TopSongCardProps) => {
+	const songLiked = usePlaylistStore(s => isLiked(s, track.title, track.artist));
+	const songDisliked = usePlaylistStore(s => isDisliked(s, track.title, track.artist));
+	const albumLabel = track.album ? cleanAlbumTitle(track.album) : "";
+	const iconBtn = `flex items-center justify-center size-8 rounded-full cursor-pointer duration-150 ${dark ? "text-white/75 hover:text-white hover:bg-[#ffffff1a]" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#00000012]"}`;
+
+	return (
+		<div
+			className={`group @container relative overflow-hidden rounded-2xl px-4 py-2.5 cursor-pointer duration-150 ${dark ? "bg-[#ffffff11] hover:bg-[#ffffff1a]" : "bg-[#00000009] hover:bg-[#00000012]"}`}
+			onClick={() => onPlay(track, list)}
+			onContextMenu={e => {
+				e.preventDefault();
+				onMenu(e, track);
+			}}
+		>
+			{/* Soft ambient gradient tinted by this track's own album artwork (GPU-composited, zero CORS issues). */}
+			{track.artwork && (
+				<img
+					src={track.artwork}
+					alt=""
+					aria-hidden="true"
+					loading="lazy"
+					className={`pointer-events-none select-none absolute -left-8 top-1/2 -translate-y-1/2 w-[58%] h-[320%] object-cover blur-3xl saturate-150 ${dark ? "opacity-45" : "opacity-22"}`}
+					style={{
+						maskImage: "linear-gradient(to right, black 0%, black 30%, transparent 100%)",
+						WebkitMaskImage: "linear-gradient(to right, black 0%, black 30%, transparent 100%)",
+					}}
+				/>
+			)}
+
+			<div className="relative grid items-center gap-3 grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[minmax(0,1.7fr)_minmax(5.5rem,0.55fr)_auto] @3xl:grid-cols-[minmax(0,1.65fr)_minmax(6rem,0.55fr)_minmax(0,1.15fr)_auto]">
+				{/* Cover + Title + Artist */}
+				<div className="flex items-center gap-3.5 min-w-0">
+					<div className="relative shrink-0">
+						<img src={track.artwork} alt="" className="size-12 rounded-lg object-cover bg-(--tertiary) shadow-md" loading="lazy" />
+						<div className="absolute inset-0 hidden group-hover:flex items-center justify-center rounded-xl bg-black/45">
+							<PlayIcon className="size-5 text-white" />
+						</div>
+					</div>
+					<div className="flex flex-col items-start min-w-0 gap-0.5">
+						<span className="flex items-center gap-1.5 max-w-full text-sm font-bold leading-snug">
+							<TitleLink title={track.title} onOpen={() => onOpenAlbum(track)} className="truncate" />
+							{track.explicit && <span className="shrink-0 text-[9px] px-1 py-0.5 rounded-[3px] bg-(--text-tertiary)/80 text-(--secondary) font-bold leading-none">E</span>}
+						</span>
+						<ArtistLinks credit={track.artist} onOpen={(name, i, count) => onOpenArtist(track, name, i, count)} className="max-w-full text-xs font-medium text-(--text-secondary) leading-tight truncate" />
+					</div>
+				</div>
+
+				{/* Play count */}
+				<span className="hidden @xl:block text-sm font-semibold text-(--text-secondary) whitespace-nowrap">
+					<PlayCount title={track.title} artist={track.artist} />
+					{!!mine && (
+						<HolyRich as="span" className="block text-[11px] font-medium text-(--text-tertiary)">
+							You: <HolyDynamic>{formatCount(mine)}</HolyDynamic>
+						</HolyRich>
+					)}
+				</span>
+
+				{/* Album title */}
+				<div className="hidden @3xl:block min-w-0">
+					{albumLabel && (
+						<button
+							type="button"
+							title={albumLabel}
+							className="max-w-full text-sm font-semibold text-(--text-primary)/90 hover:underline truncate cursor-pointer text-left"
+							onClick={e => {
+								e.stopPropagation();
+								onOpenAlbum(track);
+							}}
+						>
+							{albumLabel}
+						</button>
+					)}
+				</div>
+
+				{/* Always-visible row actions: Radio, Thumbs Up, Thumbs Down, More */}
+				<div className="flex items-center justify-end gap-0.5">
+					{/* Plain title: the icon button's only accessible name. */}
+					<button
+						type="button"
+						className={iconBtn}
+						title="Start song radio"
+						onClick={e => {
+							e.stopPropagation();
+							void startRadio(track.artist, track.title, trackToFracital(track));
+						}}
+					>
+						<RadioIcon className="size-4.5" />
+					</button>
+					{/* Plain title: the icon button's only accessible name. */}
+					<button
+						type="button"
+						aria-pressed={songLiked}
+						className={`${iconBtn} ${songLiked ? "text-(--accent)!" : ""}`}
+						title={songLiked ? "Remove from Liked Songs" : "Like song"}
+						onClick={e => {
+							e.stopPropagation();
+							toggleLike(track);
+						}}
+					>
+						{songLiked ? <HandThumbUpIcon className="size-4.5" /> : <HandThumbUpOutlineIcon className="size-4.5" />}
+					</button>
+					{/* Plain title: the icon button's only accessible name. */}
+					<button
+						type="button"
+						aria-pressed={songDisliked}
+						className={`${iconBtn} ${songDisliked ? "text-red-400!" : ""}`}
+						title={songDisliked ? "Undo dislike" : "Dislike — don't recommend"}
+						onClick={e => {
+							e.stopPropagation();
+							toggleDislike(track);
+						}}
+					>
+						{songDisliked ? <HandThumbDownIcon className="size-4.5" /> : <HandThumbDownOutlineIcon className="size-4.5" />}
+					</button>
+					{/* Plain title: the icon button's only accessible name. */}
+					<button type="button" className={iconBtn} title="More" onClick={e => onMenu(e, track)}>
+						<EllipsisHorizontalIcon className="size-5.5" />
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+};
+
+/** A release tile for artist shelves: crisp artwork, bold title, then an "E" badge and release year. */
+const ReleaseTile = ({ album, dark, onOpen }: { album: MusicAlbum; dark: boolean; onOpen: (id: string) => void }) => {
+	const year = album.releaseDate ? new Date(album.releaseDate).getFullYear() : null;
+	return (
+		<div className={`group flex flex-col gap-2 w-36 @tab-sm/tab:w-40 shrink-0 p-1.5 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => onOpen(album.id)}>
+			<div className="relative w-full aspect-square rounded-xl overflow-hidden bg-(--tertiary) shadow-md">
+				<img src={artworkHighRes(album.artwork)} alt="" className="size-full object-cover group-hover:scale-[1.03] duration-200" loading="lazy" />
+				<div className="absolute right-2 bottom-2 flex items-center justify-center size-8 rounded-full bg-black/65 text-white opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 duration-150 backdrop-blur-sm">
+					<PlayIcon className="size-4 translate-x-px" />
+				</div>
+			</div>
+			<div className="flex flex-col min-w-0 gap-0.5 px-0.5">
+				<span title={cleanAlbumTitle(album.title)} className="text-sm font-bold leading-snug line-clamp-2">
+					{cleanAlbumTitle(album.title)}
+				</span>
+				<span className="flex items-center gap-1.5 text-xs font-medium text-(--text-tertiary) leading-none">
+					{album.explicit && <span className="px-1 py-0.5 rounded-[3px] bg-(--text-tertiary)/70 text-(--secondary) text-[10px] font-extrabold leading-none">E</span>}
+					{year}
+				</span>
+			</div>
+		</div>
+	);
+};
+
+const BIO_COLLAPSED_PX = 40;
+const BIO_MAX_EXPANDED_PX = 280;
+
+/**
+ * Artist hero bio/announcement that smoothly grows and shrinks the banner on toggle,
+ * and only turns scrollable when the expanded bio is genuinely tall (> BIO_MAX_EXPANDED_PX).
+ */
+const ArtistBio = ({
+	collapsedText,
+	expandedText,
+	expanded,
+	onToggle,
+	onOpenUrl,
+}: {
+	collapsedText: string;
+	expandedText: string;
+	expanded: boolean;
+	onToggle: () => void;
+	onOpenUrl: (url: string) => void;
+}) => {
+	const pRef = useRef<HTMLParagraphElement>(null);
+	const [metrics, setMetrics] = useState({ height: BIO_COLLAPSED_PX, overflows: false });
+	const activeText = expanded ? expandedText : collapsedText;
+	const differs = expandedText.trim() !== collapsedText.trim();
+
+	useLayoutEffect(() => {
+		const el = pRef.current;
+		if (!el) return;
+		const measure = () => {
+			const sh = Math.ceil(el.scrollHeight);
+			const overflows = differs || sh > BIO_COLLAPSED_PX + 3;
+			setMetrics(prev => (prev.height === sh && prev.overflows === overflows ? prev : { height: sh, overflows }));
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [activeText, expanded, differs]);
+
+	const needsScroll = expanded && metrics.height > BIO_MAX_EXPANDED_PX;
+	const targetHeight = expanded ? Math.min(metrics.height || BIO_MAX_EXPANDED_PX, BIO_MAX_EXPANDED_PX) : Math.min(metrics.height || BIO_COLLAPSED_PX, BIO_COLLAPSED_PX);
+
+	return (
+		<div className="mt-0.5 flex flex-col gap-1">
+			<div
+				className={`transition-[max-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${needsScroll ? "overflow-y-auto pr-1.5 [scrollbar-width:thin]" : "overflow-hidden"}`}
+				style={{ maxHeight: targetHeight }}
+			>
+				<p
+					ref={pRef}
+					className={`text-sm font-semibold text-white/85 leading-snug whitespace-pre-line ${expanded ? "" : "line-clamp-2"}`}
+					style={{ fontFamily: TEXT_STACK }}
+				>
+					<LinkifiedText text={activeText} onOpenUrl={onOpenUrl} />
+				</p>
+			</div>
+			{(metrics.overflows || expanded) && (
+				<button type="button" className="self-start text-xs font-bold text-white/75 hover:text-white cursor-pointer duration-150" onClick={onToggle}>
+					<HolyText text={expanded ? "Show less" : "Read more"} />
+				</button>
+			)}
+		</div>
 	);
 };
 
@@ -297,11 +1012,16 @@ interface DigitalLibraryProps {
 	/** Another section's content, shown under the shared header instead of the library (kept mounted). */
 	override?: React.ReactNode;
 	showOverride?: boolean;
+	/** Full-bleed section (e.g. Now Playing): fills the whole view edge-to-edge and hosts the shared header controls inside itself. */
+	fullBleed?: (header: React.ReactNode) => React.ReactNode;
 	/** Called when the user starts searching, so the host can switch back to this section. */
 	onBrowse?: () => void;
-	/** My Music: the user's library, with this extra content (their uploads) under it. */
+	/** My Music: the user's library, with local uploads integrated into the Library Hub. */
 	myMusic?: React.ReactNode;
+	myMusicUploads?: MyMusicUploads;
 	showMyMusic?: boolean;
+	/** Incremented when the host's Browse button is clicked while already in Browse, to return to Popular/Home. */
+	homeResetKey?: number;
 }
 
 /** What a link opens on: its page's skeleton shows from the first frame, before the page starts loading it. */
@@ -313,8 +1033,9 @@ const startingView = (query: string | undefined): { opening: "album" | "artist" 
 	return { opening: null, search: !!params.get("q")?.trim() };
 };
 
-export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, override, showOverride = false, onBrowse, myMusic, showMyMusic = false }: DigitalLibraryProps) => {
-	const overrideShown = !!override && showOverride;
+export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, override, showOverride = false, fullBleed, onBrowse, myMusic, myMusicUploads, showMyMusic = false, homeResetKey = 0 }: DigitalLibraryProps) => {
+	const fullBleedShown = !!fullBleed;
+	const overrideShown = !fullBleedShown && !!override && showOverride;
 	const settings = useSettingsStore(state => state.settings);
 	const brightness = settings.brightness as string;
 	const playTrack = useMusicStore(state => state.playTrack);
@@ -326,6 +1047,8 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	// A link straight to a page (a refresh, a quick player link) starts on that page's skeleton, not the home page's.
 	const [page, setPage] = useState<Page>(() => (startingView(query).search ? "search" : "home"));
 	const [searchQuery, setSearchQuery] = useState("");
+	const [committedQuery, setCommittedQuery] = useState("");
+	const [searchRecents, setSearchRecents] = useState<MusicSearchRecent[]>(() => loadMusicSearchRecents());
 	const [tracks, setTracks] = useState<MusicTrack[]>([]);
 	const [albums, setAlbums] = useState<MusicAlbum[]>([]);
 	const [artists, setArtists] = useState<MusicArtist[]>([]);
@@ -339,15 +1062,11 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	const [albumDetail, setAlbumDetail] = useState<AlbumDetail | null>(null);
 	/** Release details, bio and credits for the open album (keyed by album id; loads after the tracks). */
 	const [albumInfo, setAlbumInfo] = useState<{ id: string; data: AlbumInfo | null } | null>(null);
-	const [albumBioOpen, setAlbumBioOpen] = useState(false);
-	const [openCreditSections, setOpenCreditSections] = useState<string[]>([]);
 	const [artZoom, setArtZoom] = useState(false);
 	useEffect(() => {
 		if (!albumDetail) return;
 		const album = albumDetail.album;
 		let alive = true;
-		setAlbumBioOpen(false);
-		setOpenCreditSections([]);
 		setArtZoom(false);
 		getAlbumInfo(album)
 			.then(data => alive && setAlbumInfo({ id: album.id, data }))
@@ -360,7 +1079,9 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	// Artist page UI state lives here (not in ArtistPage) so it survives re-renders.
 	const [bioExpanded, setBioExpanded] = useState(false);
 	const [topSongsExpanded, setTopSongsExpanded] = useState(false);
-	const [songMenu, setSongMenu] = useState<{ items: MenuItem[]; position: { x: number; y: number } } | null>(null);
+	const songMenuSeq = useRef(0);
+	const [songMenu, setSongMenu] = useState<{ id: number; items: MenuItem[]; position: { x: number; y: number }; align?: "start" | "end" } | null>(null);
+	const openCustomMenu = (menu: { items: MenuItem[]; position: { x: number; y: number }; align?: "start" | "end" }) => setSongMenu({ ...menu, id: ++songMenuSeq.current });
 	// The open playlist ("liked" for Liked Songs, whose songs come live from the playlist store).
 	const [playlistView, setPlaylistView] = useState<{ id: string; name: string; tracks: MusicTrack[] } | null>(null);
 	const [confirmDelete, setConfirmDelete] = useState(false);
@@ -369,25 +1090,22 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	const playlistMenu = usePlaylistMenu();
 	const { openModal } = useModal();
 	const [extras, setExtras] = useState<ArtistExtras | null>(null);
+	const [artistVideos, setArtistVideos] = useState<ArtistMusicVideo[]>([]);
 	/** The artist's own customizations from Fracital for Artists (null when unclaimed). */
 	const [artistProfile, setArtistProfile] = useState<ArtistProfile | null>(null);
 	const [canManage, setCanManage] = useState(false);
-	// Saved songs / albums / followed artists (Fracital account).
-	const savedTracks = useSavedStore(s => s.tracks);
+	// Saved albums / followed artists (Fracital account; liking a song adds it to saved tracks).
 	const savedAlbums = useSavedStore(s => s.albums);
 	const savedArtists = useSavedStore(s => s.artists);
-	const { toggleTrack, toggleAlbum, toggleArtist } = useSavedStore.getState();
-	const isTrackSaved = (id: string) => savedTracks.some(t => t.id === id);
+	const { toggleAlbum, toggleArtist } = useSavedStore.getState();
 	const [showMoreLinks, setShowMoreLinks] = useState(false);
 	/** Artist media modal: open/closed, and which item is enlarged (null = grid). */
 	const [mediaOpen, setMediaOpen] = useState(false);
 	const [mediaIndex, setMediaIndex] = useState<number | null>(null);
 
-	// The user's Last.fm (loved songs + personal play counts) — empty when not connected.
+	// The user's Last.fm (personal play counts) — empty when not connected.
 	const lastfmUser = useLastfmStore(s => s.username);
-	const lovedSongs = useLastfmStore(s => s.loved);
 	const myPlays = useLastfmStore(s => s.userPlays);
-	const toggleLove = useLastfmStore(s => s.toggleLove);
 	useEffect(() => {
 		void useLastfmStore.getState().refresh();
 	}, []);
@@ -421,11 +1139,13 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		};
 	}, [artistDetail]);
 
-	// Social links + gallery photos for the artist hero.
+	// Social links + gallery photos + official music videos for the artist page.
 	useEffect(() => {
 		if (!artistDetail) return;
 		let alive = true;
-		getArtistExtras(artistDetail.artist.name).then(x => alive && setExtras(x));
+		const name = artistDetail.artist.name;
+		getArtistExtras(name).then(x => alive && setExtras(x));
+		getArtistMusicVideos(name).then(v => alive && setArtistVideos(v));
 		return () => {
 			alive = false;
 		};
@@ -440,12 +1160,57 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	const radioLength = useRadioStore(s => s.length);
 	const radioLoading = useRadioStore(s => s.loading);
 	const [showRadioSettings, setShowRadioSettings] = useState(false);
+	const radioMenuRef = useRef<HTMLDivElement>(null);
+	const moreLinksRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (!showRadioSettings && !showMoreLinks) return;
+		const onDown = (e: MouseEvent) => {
+			const target = e.target as Node;
+			if (showRadioSettings && radioMenuRef.current && !radioMenuRef.current.contains(target)) setShowRadioSettings(false);
+			if (showMoreLinks && moreLinksRef.current && !moreLinksRef.current.contains(target)) setShowMoreLinks(false);
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				setShowRadioSettings(false);
+				setShowMoreLinks(false);
+			}
+		};
+		document.addEventListener("mousedown", onDown);
+		window.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			window.removeEventListener("keydown", onKey);
+		};
+	}, [showRadioSettings, showMoreLinks]);
 
 	const searchRef = useRef<HTMLInputElement>(null);
-	const debounceRef = useRef<number>(0);
+	const headerRef = useRef<HTMLDivElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
+	const [headerHeight, setHeaderHeight] = useState(64);
+	const [headerScrolled, setHeaderScrolled] = useState(false);
 	const searchAbort = useRef<AbortController | null>(null);
 	/** The latest page opened (search, album, artist, playlist): a slower answer for an earlier one is dropped, not shown over it. */
 	const navSeq = useRef(0);
+
+	useEffect(() => {
+		const el = headerRef.current;
+		if (!el) return;
+		const measure = () => {
+			// offsetHeight is unscaled layout height (getBoundingClientRect shrinks when TabView scales the tab).
+			const h = Math.round(el.offsetHeight);
+			if (h > 0) setHeaderHeight(h);
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [fullBleedShown]);
+
+	useEffect(() => {
+		setHeaderScrolled(false);
+		if (contentRef.current) contentRef.current.scrollTop = 0;
+	}, [page, opening, artistDetail?.artist.id, albumDetail?.album.id, showMyMusic, overrideShown, fullBleedShown]);
 
 	const saveRadioPrefs = (variety: number, length: number) => {
 		useRadioStore.getState().setVariety(variety);
@@ -468,20 +1233,45 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 	 * navigation (back/forward) can be told apart from our own URL updates. */
 	const lastSyncedQuery = useRef<string | undefined>(undefined);
 
+	/** True while DigitalLibrary is hidden behind another Music section (Now Playing, My Music, Upload), so late async fetches never clobber that section's URL. */
+	const hiddenBehindSectionRef = useRef(false);
+	hiddenBehindSectionRef.current = Boolean(fullBleed || showMyMusic || showOverride);
+
 	/** Reflects the current view in the tab URL so refreshes and back/forward restore it. */
 	const syncUrl = (params?: string, title?: string) => {
+		if (hiddenBehindSectionRef.current) return;
 		const tab = useTabsStore.getState().tabs.find(t => t.current && getPageFromUrl(t.url) === urlPage);
-		if (!tab) return;
+		if (!tab || isPlayerUrl(tab.url)) return;
 		lastSyncedQuery.current = params;
 		const full = urlPrefix ? [urlPrefix, params].filter(Boolean).join("&") : params;
 		updatePageTab(tab.id, urlPage, full ? { query: full, title: (params && title) || "Digital Library" } : undefined);
 	};
 
-	const doSearch = async (q: string, sync = true) => {
-		if (!q.trim()) {
+	const recordSearchRecent = (entry: MusicSearchRecent) => {
+		setSearchRecents(pushMusicSearchRecent(entry));
+	};
+
+	const removeSearchRecent = (index: number) => {
+		setSearchRecents(prev => {
+			const next = prev.filter((_, i) => i !== index);
+			saveMusicSearchRecents(next);
+			return next;
+		});
+	};
+
+	const clearSearchRecents = () => {
+		setSearchRecents([]);
+		saveMusicSearchRecents([]);
+	};
+
+	const doSearch = async (q: string, sync = true, recordRecent = false) => {
+		const trimmed = q.trim();
+		if (!trimmed) {
 			navSeq.current++;
+			setCommittedQuery("");
 			setTracks([]);
 			setAlbums([]);
+			setArtists([]);
 			setPage("home");
 			return;
 		}
@@ -489,16 +1279,30 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		const ctrl = new AbortController();
 		searchAbort.current = ctrl;
 		const seq = ++navSeq.current;
+		setCommittedQuery(trimmed);
 		setLoading(true);
 		setError(null);
 		setPage("search");
 		try {
-			const res = await searchTracks(q, 30, ctrl.signal);
+			const res = await searchTracks(trimmed, 30, ctrl.signal);
 			if (seq !== navSeq.current) return;
-			setTracks(res.tracks || []);
-			setAlbums(res.albums || []);
-			setArtists(res.artists || []);
-			if (sync) syncUrl(`q=${encodeURIComponent(q)}`, `${q} — Library`);
+			const nextTracks = res.tracks || [];
+			const nextAlbums = res.albums || [];
+			const nextArtists = res.artists || [];
+			setTracks(nextTracks);
+			setAlbums(nextAlbums);
+			setArtists(nextArtists);
+			if (recordRecent && trimmed.length >= 2) {
+				const topArtist = nextArtists[0];
+				const topTrack = nextTracks[0];
+				const exactArtist = topArtist && topArtist.name.toLowerCase() === trimmed.toLowerCase();
+				recordSearchRecent(
+					exactArtist
+						? { q: topArtist.name, label: topArtist.name, sub: "Artist", artwork: topArtist.banner || topArtist.picture, kind: "artist", id: topArtist.id, round: true }
+						: { q: trimmed, label: trimmed, sub: topTrack ? `${topTrack.title} · ${topTrack.artist}` : undefined, artwork: topTrack?.artwork, kind: "query" },
+				);
+			}
+			if (sync) syncUrl(`q=${encodeURIComponent(trimmed)}`, `${trimmed} — Library`);
 		} catch (err: any) {
 			if (err?.name !== "AbortError") {
 				console.error("Search error:", err);
@@ -509,11 +1313,37 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		}
 	};
 
-	const handleSearchInput = (value: string) => {
+	const runSearchQuery = (q: string) => {
+		const trimmed = q.trim();
+		if (!trimmed) return;
 		onBrowse?.();
+		setSearchQuery(trimmed);
+		void doSearch(trimmed, true, true);
+	};
+
+	// Clicking the host's Browse pill while already in Browse resets back to the Popular home page.
+	const prevResetKey = useRef(homeResetKey);
+	useEffect(() => {
+		if (homeResetKey === prevResetKey.current) return;
+		prevResetKey.current = homeResetKey;
+		searchAbort.current?.abort();
+		navSeq.current++;
+		setSearchQuery("");
+		setCommittedQuery("");
+		setTracks([]);
+		setAlbums([]);
+		setArtists([]);
+		setAlbumDetail(null);
+		setArtistDetail(null);
+		setPlaylistView(null);
+		setOpening(null);
+		setLoading(false);
+		setPage("home");
+		syncUrl();
+	}, [homeResetKey]);
+
+	const handleSearchInput = (value: string) => {
 		setSearchQuery(value);
-		window.clearTimeout(debounceRef.current);
-		debounceRef.current = window.setTimeout(() => doSearch(value), 400);
 	};
 
 	const openAlbum = async (id: string, sync = true) => {
@@ -544,6 +1374,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			const detail = await getArtist(id);
 			if (seq !== navSeq.current) return;
 			setExtras(null);
+			setArtistVideos([]);
 			setArtistProfile(null);
 			setCanManage(false);
 			setShowMoreLinks(false);
@@ -714,6 +1545,16 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		if (playable.length) handlePlay(playable[0], playable);
 	};
 
+	const handleShuffle = (trackList: MusicTrack[]) => {
+		const playable = [...trackList.filter(t => t.streamUrl)];
+		if (!playable.length) return;
+		for (let i = playable.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[playable[i], playable[j]] = [playable[j], playable[i]];
+		}
+		handlePlay(playable[0], playable);
+	};
+
 	// --- Shared components ---
 
 	// Loading placeholders shaped like what's on the way: track rows, cards and a page header.
@@ -778,69 +1619,99 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		</div>
 	);
 
-	/** An album page on its way: cover and title, About, the play buttons, its songs, then the release details. */
-	const SkeletonAlbum = () => (
-		<div className="flex flex-col gap-4" aria-hidden="true">
-			<div className="flex items-end gap-5">
-				<div className={`${shape} size-44 shrink-0 rounded-xl`} />
-				<div className="flex flex-col gap-2 flex-1 min-w-0">
-					<div className={`${bone} h-3 w-14`} />
-					<div className={`${bone} h-8 w-3/5`} />
-					<div className={`${bone} h-4 w-32`} />
-					<div className={`${bone} h-3 w-48`} />
+	/** An album page on its way: full-bleed blurred hero, action bar, clean tracklist card, then details tabs. */
+	const SkeletonAlbum = () => {
+		const dark = brightness === "dark";
+		return (
+			<div className="flex flex-col gap-5" aria-hidden="true">
+				<div className={`@container -mx-4 px-5 pb-7 ${dark ? "bg-[#ffffff06]" : "bg-[#00000005]"}`} style={{ paddingTop: headerHeight + 28 }}>
+					<div className="flex flex-col @tab-sm/tab:flex-row items-start @tab-sm/tab:items-end gap-5 @tab-md/tab:gap-6">
+						<div className={`${shape} size-44 @tab-md/tab:size-52 shrink-0 rounded-2xl`} />
+						<div className="flex flex-col gap-2.5 flex-1 min-w-0">
+							<div className={`${bone} h-3 w-16`} />
+							<div className={`${bone} h-10 w-3/5 max-w-md`} />
+							<div className={`${bone} h-4 w-56`} />
+							<div className="flex gap-1.5 pt-1">
+								<div className={`${shape} h-5 w-16 rounded-full`} />
+								<div className={`${shape} h-5 w-20 rounded-full`} />
+								<div className={`${shape} h-5 w-14 rounded-full`} />
+							</div>
+						</div>
+					</div>
+				</div>
+				<div className="flex items-center gap-2">
+					{[104, 108, 100, 92, 104].map((w, i) => (
+						<div key={i} className={`${shape} h-10 rounded-xl`} style={{ width: `${w}px` }} />
+					))}
+				</div>
+				<div className={`rounded-2xl border overflow-hidden ${dark ? "bg-[#ffffff07] border-[#ffffff10]" : "bg-[#00000005] border-[#00000010]"}`}>
+					{Array.from({ length: 10 }, (_, i) => (
+						<div key={i} className="flex items-center gap-3 px-3.5 py-3">
+							<div className={`${bone} w-6 h-3 shrink-0`} />
+							<div className="flex flex-col gap-1.5 flex-1 min-w-0">
+								<div className={`${bone} h-3.5`} style={{ width: `${32 + ((i * 37) % 36)}%` }} />
+								<div className={`${bone} h-2.5 w-28`} />
+							</div>
+							<div className={`${bone} h-3 w-14 shrink-0 hidden @tab-sm/tab:block`} />
+							<div className={`${bone} h-3 w-10 shrink-0`} />
+						</div>
+					))}
+				</div>
+				<div className="grid gap-3 @tab-md/tab:grid-cols-2 items-start">
+					<SkeletonPanel lines={4} />
+					<SkeletonPanel lines={3} />
 				</div>
 			</div>
-			<SkeletonPanel lines={2} />
-			<div className="flex items-center gap-2">
-				{[20, 28, 32, 32, 22].map((w, i) => (
-					<div key={i} className={`${shape} h-9 rounded-lg`} style={{ width: `${w * 4}px` }} />
-				))}
-			</div>
-			<SkeletonTracks count={10} />
-			<div className="grid gap-3 md:grid-cols-2 items-start">
-				<SkeletonPanel lines={4} />
-				<SkeletonPanel lines={3} />
-			</div>
-		</div>
-	);
+		);
+	};
 
-	/** An artist page on its way: the photo header with name and bio, top songs, then the release shelves. */
+	/** An artist page on its way: full-bleed hero with avatar, bio & photo collage, top songs, then release shelves. */
 	const SkeletonArtist = () => {
 		const dark = brightness === "dark";
 		return (
-			<div className="flex flex-col gap-3" aria-hidden="true">
-				<div className={`@container p-1.5 rounded-[1.4rem] ${dark ? "bg-[#ffffff0a] ring-1 ring-[#ffffff14]" : "bg-[#00000006] ring-1 ring-[#00000010]"}`}>
-					<div className="flex gap-1.5 h-60 @3xl:h-64">
-						<div className={`${shape} flex flex-col gap-2 flex-[1.9] min-w-0 rounded-2xl p-4`}>
-							<div className={`${bone} h-10 w-1/2`} />
-							<div className={`${bone} h-3.5 w-11/12`} />
-							<div className={`${bone} h-3.5 w-3/4`} />
-							<div className={`${bone} h-3 w-24`} />
+			<div className="flex flex-col gap-5" aria-hidden="true">
+				<div className={`@container -mx-4 px-5 pb-8 ${dark ? "bg-[#ffffff06]" : "bg-[#00000005]"}`} style={{ paddingTop: headerHeight + 28 }}>
+					<div className="flex items-center justify-between gap-6">
+						<div className="flex flex-col gap-4 flex-1 min-w-0 max-w-2xl">
+							<div className="flex items-center gap-4">
+								<div className={`${shape} size-24 rounded-full shrink-0`} />
+								<div className="flex flex-col gap-2 flex-1 min-w-0">
+									<div className={`${bone} h-10 w-56 max-w-full`} />
+									<div className={`${bone} h-4 w-40`} />
+									<div className={`${bone} h-3.5 w-11/12`} />
+									<div className={`${bone} h-3.5 w-2/3`} />
+								</div>
+							</div>
+							<div className="flex items-center gap-2.5">
+								<div className={`${shape} h-9 w-26 rounded-xl`} />
+								<div className={`${shape} h-9 w-24 rounded-xl`} />
+								<div className={`${shape} h-9 w-26 rounded-xl`} />
+							</div>
 						</div>
-						<div className={`${shape} hidden @3xl:block flex-[0.85] min-w-0 rounded-2xl`} />
-						<div className="hidden @3xl:flex flex-col gap-1.5 flex-[0.5] min-w-0">
-							<div className={`${shape} flex-1 min-h-0 rounded-2xl`} />
-							<div className={`${shape} w-full aspect-square shrink-0 rounded-full`} />
-						</div>
-						<div className={`${shape} hidden @3xl:block flex-[1.35] min-w-0 rounded-2xl`} />
-						<div className="flex flex-col items-center justify-center w-11 shrink-0">
-							<div className={`${shape} size-10 rounded-full`} />
+						<div className="hidden @3xl:flex items-stretch gap-2.5 h-50 shrink-0 -mr-5">
+							<div className={`${shape} w-36 rounded-2xl`} />
+							<div className="flex flex-col gap-2.5 w-36">
+								<div className={`${shape} flex-1 rounded-[24px]`} />
+								<div className={`${shape} flex-1 rounded-[24px]`} />
+							</div>
+							<div className={`${shape} w-24 rounded-l-2xl`} />
 						</div>
 					</div>
 				</div>
 				<div className="flex flex-col gap-2.5">
-					{Array.from({ length: 6 }, (_, i) => (
-						<div key={i} className={`flex items-center gap-3 h-15 px-4 rounded-xl ${dark ? "bg-[#ffffff14]" : "bg-[#0000000a]"}`}>
-							<div className={`${bone} size-9 shrink-0`} />
+					{Array.from({ length: 4 }, (_, i) => (
+						<div key={i} className={`flex items-center gap-3 h-17 px-4 rounded-2xl ${dark ? "bg-[#ffffff10]" : "bg-[#00000008]"}`}>
+							<div className={`${bone} size-12 rounded-lg shrink-0`} />
 							<div className="flex flex-col gap-1.5 flex-1 min-w-0">
 								<div className={`${bone} h-3.5`} style={{ width: `${30 + ((i * 37) % 30)}%` }} />
-								<div className={`${bone} h-3 w-20`} />
+								<div className={`${bone} h-3 w-24`} />
 							</div>
-							<div className={`${bone} h-3.5 w-16 shrink-0`} />
+							<div className={`${bone} h-3.5 w-20 shrink-0 hidden @tab-sm/tab:block`} />
+							<div className={`${bone} h-3.5 w-32 shrink-0 hidden @tab-md/tab:block`} />
 						</div>
 					))}
 				</div>
-				<div className="flex flex-col gap-4 mt-1">
+				<div className="flex flex-col gap-5 mt-1">
 					<SkeletonShelf />
 					<SkeletonShelf />
 					<SkeletonShelf round />
@@ -875,18 +1746,25 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		</div>
 	);
 
-	/** `list` is what clicking the row plays from (the album, search results, chart…). */
-	const TrackRow = ({ track, index, list }: { track: MusicTrack; index?: number; list?: MusicTrack[] }) => (
-		<div className={`group @container flex items-center gap-3 p-2 px-3 rounded-lg cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000008]"}`} onClick={() => handlePlay(track, list)}>
-			{index !== undefined && <span className="w-6 text-right text-sm text-(--text-tertiary) group-hover:hidden">{index + 1}</span>}
-			{index !== undefined && <PlayIcon className="hidden group-hover:block size-4 w-6 text-(--text-primary)" />}
-			<img src={track.artwork} alt="" className="size-10 rounded object-cover bg-(--tertiary)" loading="lazy" />
-			<div className="flex flex-col flex-1 min-w-0">
-				<span title={track.title} className={`text-sm font-medium truncate ${track.explicit ? "flex items-center gap-1" : ""}`}>
-					{track.title}
-					{track.explicit && <span className="text-[10px] px-1 py-0.5 rounded bg-(--text-tertiary) text-(--secondary) font-bold leading-none">E</span>}
+	/** `list` is what clicking the row plays from (the album, playlist, chart…); `radio` starts a station from the clicked song instead. */
+	const TrackRow = ({ track, index, list, radio, compact = false }: { track: MusicTrack; index?: number; list?: MusicTrack[]; radio?: boolean; compact?: boolean }) => (
+		<div
+			className={`group @container flex items-center gap-3 p-2 px-3 rounded-lg cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000008]"}`}
+			onClick={() => (radio ? void startRadio(track.artist, track.title, trackToFracital(track)) : handlePlay(track, list))}
+			onContextMenu={e => {
+				e.preventDefault();
+				openSongMenu(e, track);
+			}}
+		>
+			{index !== undefined && <span className="w-5 shrink-0 text-right text-sm text-(--text-tertiary) group-hover:hidden">{index + 1}</span>}
+			{index !== undefined && <PlayIcon className="hidden shrink-0 group-hover:block size-4 w-5 text-(--text-primary)" />}
+			<img src={track.artwork} alt="" className="size-10 shrink-0 rounded object-cover bg-(--tertiary)" loading="lazy" />
+			<div className="flex flex-col items-start flex-1 min-w-0">
+				<span title={track.title} className={`w-full text-sm font-medium ${track.explicit ? "flex items-center gap-1 min-w-0" : "truncate"}`}>
+					{track.explicit ? <span className="truncate">{track.title}</span> : track.title}
+					{track.explicit && <span className="shrink-0 text-[10px] px-1 py-0.5 rounded bg-(--text-tertiary) text-(--secondary) font-bold leading-none">E</span>}
 				</span>
-				<span className="text-xs text-(--text-tertiary) truncate">
+				<span className="w-full text-xs text-(--text-tertiary) truncate">
 					{splitArtistCredit(track.artist).map((name, i, all) => (
 						<span key={`${name}-${i}`}>
 							<span
@@ -906,32 +1784,27 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 					))}
 				</span>
 			</div>
-			{track.album && (
+			{!compact && track.album && (
 				<span
 					title={track.album}
-					className="text-xs text-(--text-tertiary) truncate max-w-32 cursor-pointer hover:underline hidden sm:block"
+					className="text-xs text-(--text-tertiary) hover:text-(--text-secondary) truncate max-w-32 cursor-pointer hover:underline hidden @tab-sm/tab:block"
 					onClick={e => {
 						e.stopPropagation();
-						if (track.albumId) openAlbum(track.albumId);
+						openSongAlbum(track);
 					}}
 				>
 					{track.album}
 				</span>
 			)}
-			<PlayCount title={track.title} artist={track.artist} className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden sm:block" />
-			<span className="text-xs text-(--text-tertiary) w-10 text-right">{formatDuration(track.duration)}</span>
+			{!compact && <PlayCount title={track.title} artist={track.artist} className="text-xs font-medium text-(--text-secondary) w-20 text-right shrink-0 hidden @tab-sm/tab:block" />}
+			<span className="text-xs text-(--text-tertiary) w-10 shrink-0 text-right tabular-nums">{formatDuration(track.duration)}</span>
+			<AddToPlaylistButton
+				track={track}
+				buttonClassName="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 cursor-pointer duration-150"
+				iconClassName="size-4 text-(--text-secondary)"
+			/>
 			<button
-				className={`${isTrackSaved(track.id) ? "" : "opacity-0 group-hover:opacity-100"} hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150`}
-				title={isTrackSaved(track.id) ? "Remove from Library" : "Add to Library"}
-				onClick={e => {
-					e.stopPropagation();
-					toggleTrack(track);
-				}}
-			>
-				{isTrackSaved(track.id) ? <CheckCircleIcon className="size-4 text-[#3d91ff]" /> : <PlusCircleIcon className="size-4 text-(--text-secondary)" />}
-			</button>
-			<button
-				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 duration-150"
 				title="Start radio from this song"
 				onClick={e => {
 					e.stopPropagation();
@@ -941,7 +1814,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				<RadioIcon className="size-4 text-(--text-secondary)" />
 			</button>
 			<button
-				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 duration-150"
 				title="Play next"
 				onClick={e => {
 					e.stopPropagation();
@@ -951,7 +1824,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				<BarsArrowUpIcon className="size-4 text-(--text-secondary)" />
 			</button>
 			<button
-				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-[#ffffff20] duration-150"
+				className="opacity-0 group-hover:opacity-100 hidden @lg:block p-1 rounded-full hover:bg-(--text-primary)/14 duration-150"
 				title="Add to queue"
 				onClick={e => {
 					e.stopPropagation();
@@ -960,164 +1833,52 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			>
 				<QueueListIcon className="size-4 text-(--text-secondary)" />
 			</button>
-			{/* Narrow rows (a side pane, a phone) fold the actions above into the song menu; it stays visible since there's no hover to reveal it.
-			    Plain title: the icon button's only accessible name. */}
-			<button className="@lg:hidden p-1 rounded-full hover:bg-[#ffffff20] duration-150" title="More" onClick={e => openSongMenu(e, track)}>
+			{/* Plain title: the icon button's only accessible name. */}
+			<button className={`p-1 rounded-full cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff20]" : "hover:bg-[#00000012]"}`} title="More" onClick={e => openSongMenu(e, track)}>
 				<EllipsisHorizontalIcon className="size-5 text-(--text-secondary)" />
 			</button>
 		</div>
 	);
 
-	/** A song's title opens its album (found by name when the song doesn't say which). */
-	const openSongAlbum = (track: MusicTrack) => void (track.albumId ? openAlbum(track.albumId) : openAlbumForTrack(track.title, track.artist));
+	/** A song's title or album text opens its album (resolving by album name or track when albumId is absent). */
+	const openSongAlbum = (track: MusicTrack) => void (track.albumId ? openAlbum(track.albumId) : track.album ? openAlbumByName(track.album, splitArtistCredit(track.artist)[0] || track.artist) : openAlbumForTrack(track.title, track.artist));
 	/** A song's artist: by id for a solo credit, by name for each collaborator. */
 	const openSongArtist = (track: MusicTrack, name: string, index: number, count: number) => void (index === 0 && count === 1 && track.artistId ? openArtist(track.artistId) : openArtistByName(name));
 
-	const AlbumCard = ({ album, showMeta }: { album: MusicAlbum; showMeta?: boolean }) => {
-		const year = album.releaseDate ? new Date(album.releaseDate).getFullYear() : null;
-		const kind = album.type === "single" ? "Single" : album.type === "ep" ? "EP" : "Album";
-		return (
-			<div className={`flex flex-col gap-2 p-2 rounded-xl cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => openAlbum(album.id)}>
-				<img src={artworkHighRes(album.artwork)} alt="" className="w-full aspect-square rounded-lg object-cover bg-(--tertiary)" loading="lazy" />
-				<div className="flex flex-col min-w-0 px-0.5">
-					<span title={cleanAlbumTitle(album.title)} className="text-sm font-medium truncate">
-						{cleanAlbumTitle(album.title)}
-					</span>
-					{showMeta ? (
-						<span className="text-xs text-(--text-tertiary) truncate">{[year, kind].filter(Boolean).join(" · ")}</span>
-					) : (
-						<ArtistLinks credit={album.artist} onOpen={(name, i, count) => (i === 0 && count === 1 && album.artistId ? openArtist(album.artistId) : openArtistByName(name))} className="text-xs text-(--text-tertiary) truncate" />
-					)}
-				</div>
-			</div>
-		);
-	};
-
-	/** A compact release tile for artist shelves: artwork, title, then an "E" badge and year. */
-	const ReleaseTile = ({ album }: { album: MusicAlbum }) => {
-		const year = album.releaseDate ? new Date(album.releaseDate).getFullYear() : null;
-		return (
-			<div className={`flex flex-col gap-1.5 w-32 shrink-0 p-1.5 rounded-lg cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => openAlbum(album.id)}>
-				<img src={artworkHighRes(album.artwork)} alt="" className="w-full aspect-square rounded-md object-cover bg-(--tertiary)" loading="lazy" />
-				<div className="flex flex-col min-w-0 gap-0.5">
-					<span title={cleanAlbumTitle(album.title)} className="text-xs font-semibold leading-tight line-clamp-2">
-						{cleanAlbumTitle(album.title)}
-					</span>
-					<span className="flex items-center gap-1 text-[10px] text-(--text-tertiary) leading-none">
-						{album.explicit && <span className="px-[3px] py-px rounded-[3px] bg-(--text-tertiary) text-(--secondary) font-bold">E</span>}
-						{year}
-					</span>
-				</div>
-			</div>
-		);
-	};
-
 	/** Opens the "⋯" menu for a song card. */
-	const openSongMenu = (e: React.MouseEvent, track: MusicTrack) => {
+	const openSongMenu = (e: React.MouseEvent, track: MusicTrack, opts?: { onNavigate?: () => void }) => {
 		e.stopPropagation();
 		const liked = isLiked(usePlaylistStore.getState(), track.title, track.artist);
+		const isButton = e.type === "click" && e.currentTarget instanceof HTMLButtonElement;
+		const rect = isButton ? e.currentTarget.getBoundingClientRect() : null;
+		const position = rect ? { x: rect.right, y: rect.bottom + 6 } : { x: e.clientX, y: e.clientY };
+		const align: "start" | "end" = rect ? "end" : "start";
+		const go = (fn: () => void) => () => {
+			opts?.onNavigate?.();
+			onBrowse?.();
+			fn();
+		};
 		const items: MenuItem[] = [
-			{ title: "Play", onClick: () => handlePlay(track), icon: <PlayIcon className="size-5" /> },
-			{ title: "Play next", onClick: () => handlePlayNext(track), icon: <BarsArrowUpIcon className="size-5" /> },
-			{ title: "Add to queue", onClick: () => handleQueue(track), icon: <QueueListIcon className="size-5" /> },
-			isTrackSaved(track.id) ? { title: "Remove from Library", onClick: () => toggleTrack(track), icon: <CheckCircleIcon className="size-5" /> } : { title: "Add to Library", onClick: () => toggleTrack(track), icon: <PlusCircleIcon className="size-5" /> },
-			{ title: liked ? "Remove from Liked Songs" : "Add to Liked Songs", onClick: () => toggleLike(track), icon: liked ? <HeartIcon className="size-5 text-[#ff3b5c]" /> : <HeartOutlineIcon className="size-5" /> },
+			{ title: <HolyText text="Play" />, onClick: () => handlePlay(track), icon: <PlayIcon className="size-5" /> },
+			{ title: <HolyText text="Play next" />, onClick: () => handlePlayNext(track), icon: <BarsArrowUpIcon className="size-5" /> },
+			{ title: <HolyText text="Add to queue" />, onClick: () => handleQueue(track), icon: <QueueListIcon className="size-5" /> },
+			{ title: <HolyText text={liked ? "Remove from Liked Songs" : "Add to Liked Songs"} />, onClick: () => toggleLike(track), icon: liked ? <HeartIcon className="size-5 text-[#ff3b5c]" /> : <HeartOutlineIcon className="size-5" /> },
 			playlistMenu(track),
-			{ title: "Start radio", onClick: () => startRadio(track.artist, track.title, trackToFracital(track)), icon: <RadioIcon className="size-5" /> },
+			{ title: <HolyText text="Start radio" />, onClick: () => startRadio(track.artist, track.title, trackToFracital(track)), icon: <RadioIcon className="size-5" /> },
 			{
-				title: "Go to album",
-				onClick: () => (track.albumId ? openAlbum(track.albumId) : openAlbumForTrack(track.title, track.artist)),
+				title: <HolyText text="Go to album" />,
+				onClick: go(() => openSongAlbum(track)),
 				icon: <MusicalNoteIcon className="size-5" />,
 			},
-			{ title: "Go to artist", onClick: () => openArtistByName(splitArtistCredit(track.artist)[0] || track.artist), icon: <UserIcon className="size-5" /> },
+			{ title: <HolyText text="Go to artist" />, onClick: go(() => openArtistByName(splitArtistCredit(track.artist)[0] || track.artist)), icon: <UserIcon className="size-5" /> },
 		];
-		setSongMenu({ items, position: { x: e.clientX, y: e.clientY } });
+		setSongMenu({ id: ++songMenuSeq.current, items, position, align });
 	};
 
 	/** Plays a list from `index`, queueing the rest after it (Your Library shelves). */
 	const playListFrom = (list: MusicTrack[], index: number) => {
 		if (list[index]) handlePlay(list[index], list);
 	};
-
-	/** A top song as its own full-width card: artwork, title/artist, play count, and a "⋯" menu. */
-	const TopSongCard = ({ track, list }: { track: MusicTrack; list?: MusicTrack[] }) => {
-		const key = songKey(track.title, track.artist);
-		const isLoved = !!lovedSongs[key];
-		const mine = myPlays[key];
-		const inLibrary = isTrackSaved(track.id);
-		return (
-			<div
-				className={`group grid ${lastfmUser ? "grid-cols-[minmax(0,1.7fr)_minmax(6rem,1fr)_6.5rem]" : "grid-cols-[minmax(0,1.7fr)_minmax(6rem,1fr)_4.25rem]"} items-center gap-3 h-15 px-4 rounded-xl cursor-pointer duration-150 ${brightness === "dark" ? "bg-[#ffffff14] hover:bg-[#ffffff21]" : "bg-[#0000000a] hover:bg-[#00000014]"}`}
-				onClick={() => handlePlay(track, list)}
-				onContextMenu={e => {
-					e.preventDefault();
-					openSongMenu(e, track);
-				}}
-			>
-				<div className="flex items-center gap-3 min-w-0">
-					<div className="relative shrink-0">
-						<img src={track.artwork} alt="" className="size-9 rounded-md object-cover bg-(--tertiary)" loading="lazy" />
-						<div className="absolute inset-0 hidden group-hover:flex items-center justify-center rounded-md bg-black/45">
-							<PlayIcon className="size-4 text-white" />
-						</div>
-					</div>
-					<div className="flex flex-col min-w-0">
-						<span className="flex items-center gap-1.5 text-sm font-semibold leading-tight truncate">
-							<TitleLink title={track.title} onOpen={() => openSongAlbum(track)} className="truncate" />
-							{track.explicit && <span className="shrink-0 text-[9px] px-1 py-0.5 rounded-[3px] bg-(--text-tertiary) text-(--secondary) font-bold leading-none">E</span>}
-						</span>
-						<ArtistLinks credit={track.artist} onOpen={(name, i, count) => openSongArtist(track, name, i, count)} className="text-xs text-(--text-tertiary) leading-tight truncate" />
-					</div>
-				</div>
-				<span className="text-sm font-semibold text-(--text-secondary)">
-					<PlayCount title={track.title} artist={track.artist} />
-					{!!mine && <span className="block text-[11px] font-medium text-(--text-tertiary)">You: {formatCount(mine)}</span>}
-				</span>
-				<div className="flex items-center justify-end gap-0.5">
-					<button
-						className={`flex items-center justify-center size-8 rounded-full duration-150 ${inLibrary ? "" : "opacity-0 group-hover:opacity-100"} ${brightness === "dark" ? "hover:bg-[#ffffff1f]" : "hover:bg-[#00000012]"}`}
-						title={inLibrary ? "Remove from Library" : "Add to Library"}
-						onClick={e => {
-							e.stopPropagation();
-							toggleTrack(track);
-						}}
-					>
-						{inLibrary ? <CheckCircleIcon className="size-5 text-[#3d91ff]" /> : <PlusCircleIcon className="size-5" />}
-					</button>
-					{lastfmUser && (
-						<button
-							className={`flex items-center justify-center size-8 rounded-full duration-150 ${isLoved ? "" : "opacity-0 group-hover:opacity-100"} ${brightness === "dark" ? "hover:bg-[#ffffff1f]" : "hover:bg-[#00000012]"}`}
-							title={isLoved ? "Remove from Liked Songs" : "Add to Liked Songs"}
-							onClick={e => {
-								e.stopPropagation();
-								void toggleLove(track.title, track.artist);
-							}}
-						>
-							{isLoved ? <HeartIcon className="size-5 text-[#ff3b5c]" /> : <HeartOutlineIcon className="size-5" />}
-						</button>
-					)}
-					<button className={`flex items-center justify-center size-8 rounded-full duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff1f]" : "hover:bg-[#00000012]"}`} title="More" onClick={e => openSongMenu(e, track)}>
-						<EllipsisHorizontalIcon className="size-6" />
-					</button>
-				</div>
-			</div>
-		);
-	};
-
-	const ArtistCard = ({ artist }: { artist: MusicArtist }) => (
-		<div className={`flex flex-col items-center gap-2 p-3 rounded-xl cursor-pointer duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => openArtist(artist.id)}>
-			{artist.picture ? (
-				<img src={artist.picture} alt={artist.name} title={artist.name} className="size-20 rounded-full object-cover bg-(--tertiary)" loading="lazy" />
-			) : (
-				<div title={artist.name} className={`flex items-center justify-center size-20 rounded-full text-2xl font-bold ${brightness === "dark" ? "bg-[#ffffff15] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-					{artist.name.charAt(0).toUpperCase()}
-				</div>
-			)}
-			<span title={artist.name} className="text-sm font-medium truncate w-full text-center">
-				{artist.name}
-			</span>
-		</div>
-	);
 
 	// --- Not configured state ---
 
@@ -1133,51 +1894,75 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 	// --- Pages ---
 
-	const HomePage = () => (
-		<div className="flex flex-col gap-6">
-			<YourLibrary mode="browse" dark={brightness === "dark"} onPlayList={playListFrom} onOpenArtist={openArtistByName} onOpenAlbum={openAlbumByName} onOpenAlbumId={openAlbum} onOpenPlaylist={openPlaylist} onSongMenu={openSongMenu} onOpenSongAlbum={openSongAlbum} />
-			{!chartsLoaded && (
-				<>
-					<div className="flex flex-col gap-2">
-						<SkeletonHeading />
-						<SkeletonCards count={8} />
-					</div>
-					<div className="flex flex-col gap-2">
-						<SkeletonHeading />
-						<SkeletonTracks count={10} />
-					</div>
-				</>
-			)}
-			{chartAlbums.length > 0 && (
-				<div className="flex flex-col gap-2">
-					<h2 className="text-lg font-bold px-1">Popular Right Now</h2>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-1">
-						{chartAlbums.slice(0, 8).map(album => (
-							<AlbumCard key={album.id} album={album} />
-						))}
-					</div>
-				</div>
-			)}
-			{chartTracks.length > 0 && (
-				<div className="flex flex-col gap-2">
-					<div className="flex items-center justify-between px-1">
-						<div className="flex items-center gap-2">
-							<FireIcon className="size-5 text-(--text-secondary)" />
-							<h2 className="text-lg font-bold">Trending Now</h2>
+	const playAlbumDirect = (album: MusicAlbum) => {
+		void getAlbum(album.id)
+			.then(detail => {
+				if (detail.tracks?.length) handlePlayAll(detail.tracks);
+				else void openAlbum(album.id);
+			})
+			.catch(() => void openAlbum(album.id));
+	};
+
+	const HomePage = () => {
+		const dark = brightness === "dark";
+		return (
+			<div className="flex flex-col gap-6">
+				<YourLibrary mode="browse" dark={dark} onPlayList={playListFrom} onOpenArtist={openArtistByName} onOpenAlbum={openAlbumByName} onOpenAlbumId={openAlbum} onOpenPlaylist={openPlaylist} onSongMenu={openSongMenu} onOpenSongAlbum={openSongAlbum} />
+				{!chartsLoaded && (
+					<>
+						<div className="flex flex-col gap-2">
+							<SkeletonHeading />
+							<SkeletonCards count={8} />
 						</div>
-						<button className={`text-xs px-3 py-1.5 rounded-lg duration-150 ${brightness === "dark" ? "bg-[#ffffff15] hover:bg-[#ffffff25]" : "bg-[#00000010] hover:bg-[#00000020]"}`} onClick={() => handlePlayAll(chartTracks)}>
-							Play all
-						</button>
-					</div>
-					<div className="flex flex-col">
-						{chartTracks.slice(0, 25).map((track, i) => (
-							<TrackRow key={track.id} track={track} index={i} list={chartTracks} />
+						<div className="flex flex-col gap-2">
+							<SkeletonHeading />
+							<SkeletonTracks count={10} />
+						</div>
+					</>
+				)}
+				{chartAlbums.length > 0 && (
+					<Shelf title={<HolyText text="Popular Right Now" />} dark={dark} gridMin={164}>
+						{chartAlbums.map(album => (
+							<SearchAlbumCard
+								key={album.id}
+								album={album}
+								saved={savedAlbums.some(a => a.id === album.id)}
+								dark={dark}
+								className="w-40 shrink-0"
+								onOpenAlbum={a => void openAlbum(a.id)}
+								onOpenArtist={id => void openArtist(id)}
+								onOpenArtistByName={name => void openArtistByName(name)}
+								onPlayAlbum={playAlbumDirect}
+							/>
 						))}
+					</Shelf>
+				)}
+				{chartTracks.length > 0 && (
+					<div className="flex flex-col gap-2.5">
+						<div className="flex items-center justify-between px-1">
+							<div className="flex items-center gap-2">
+								<FireIcon className="size-5 text-(--accent)" />
+								<HolyText as="h2" text="Trending Now" className="text-base font-extrabold tracking-tight" />
+							</div>
+							<button
+								type="button"
+								className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
+								onClick={() => handlePlayAll(chartTracks)}
+							>
+								<PlayIcon className="size-3.5" />
+								<HolyText text="Play all" />
+							</button>
+						</div>
+						<div className={`flex flex-col rounded-2xl p-1.5 border ${dark ? "bg-[#ffffff06] border-[#ffffff10]" : "bg-[#00000004] border-[#00000010]"}`}>
+							{chartTracks.slice(0, 25).map((track, i) => (
+								<TrackRow key={track.id} track={track} index={i} list={chartTracks} />
+							))}
+						</div>
 					</div>
-				</div>
-			)}
-		</div>
-	);
+				)}
+			</div>
+		);
+	};
 
 	// My Music opens albums/artists in Browse, so the host switches sections first.
 	const viaBrowse =
@@ -1187,7 +1972,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 			void open(...args);
 		};
 	const MyMusicPage = () => (
-		<div className="flex flex-col gap-6">
+		<div className="flex flex-col gap-6 pt-2">
 			<YourLibrary
 				mode="library"
 				dark={brightness === "dark"}
@@ -1198,8 +1983,9 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 				onOpenPlaylist={viaBrowse(openPlaylist)}
 				onSongMenu={openSongMenu}
 				onOpenSongAlbum={viaBrowse(openSongAlbum)}
+				uploads={myMusicUploads}
 			/>
-			{myMusic}
+			{!myMusicUploads && myMusic}
 		</div>
 	);
 
@@ -1284,7 +2070,7 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 									<TrackRow track={track} index={i} list={list} />
 								</div>
 								{/* Plain title: the icon button's only accessible name. */}
-								<button title={liked ? "Remove from Liked Songs" : "Remove from playlist"} className="shrink-0 p-1.5 rounded-full opacity-0 group-hover/row:opacity-100 text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff20] cursor-pointer duration-150" onClick={() => remove(track)}>
+								<button title={liked ? "Remove from Liked Songs" : "Remove from playlist"} className="shrink-0 p-1.5 rounded-full opacity-0 group-hover/row:opacity-100 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/14 cursor-pointer duration-150" onClick={() => remove(track)}>
 									<XMarkIcon className="size-4" />
 								</button>
 							</div>
@@ -1295,294 +2081,66 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		);
 	};
 
-	const SearchPage = () => (
-		<div className="flex flex-col gap-6">
-			{loading && (
-				<div className="flex flex-col gap-6">
-					<div className="flex flex-col gap-2">
-						<SkeletonHeading />
-						<SkeletonCards count={6} round min={110} />
-					</div>
-					<div className="flex flex-col gap-2">
-						<SkeletonHeading />
-						<SkeletonCards count={6} />
-					</div>
-					<div className="flex flex-col gap-2">
-						<SkeletonHeading />
-						<SkeletonTracks count={6} />
-					</div>
-				</div>
-			)}
-			{!loading && error && <EmptyState message={error} />}
-			{!loading && !error && tracks.length === 0 && albums.length === 0 && artists.length === 0 && searchQuery.trim() && <EmptyState message="No results found" />}
-			{artists.length > 0 && (
-				<div className="flex flex-col gap-2">
-					<h2 className="text-lg font-bold px-1">Artists</h2>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-1">
-						{artists.slice(0, 6).map(artist => (
-							<ArtistCard key={artist.id} artist={artist} />
-						))}
-					</div>
-				</div>
-			)}
-			{albums.length > 0 && (
-				<div className="flex flex-col gap-2">
-					<h2 className="text-lg font-bold px-1">Albums</h2>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-1">
-						{albums.slice(0, 6).map(album => (
-							<AlbumCard key={album.id} album={album} />
-						))}
-					</div>
-				</div>
-			)}
-			{tracks.length > 0 && (
-				<div className="flex flex-col gap-2">
-					<div className="flex items-center justify-between px-1">
-						<h2 className="text-lg font-bold">Songs</h2>
-						<button className={`text-xs px-3 py-1.5 rounded-lg duration-150 ${brightness === "dark" ? "bg-[#ffffff15] hover:bg-[#ffffff25]" : "bg-[#00000010] hover:bg-[#00000020]"}`} onClick={() => handlePlayAll(tracks)}>
-							Play all
-						</button>
-					</div>
-					<div className="flex flex-col">
-						{tracks.map((track, i) => (
-							<TrackRow key={track.id} track={track} index={i} list={tracks} />
-						))}
-					</div>
-				</div>
-			)}
-		</div>
+	const renderSearchPage = () => (
+		<MusicSearchView
+			query={committedQuery}
+			loading={loading}
+			error={error}
+			tracks={tracks}
+			albums={albums}
+			artists={artists}
+			dark={brightness === "dark"}
+			recents={searchRecents}
+			savedAlbums={savedAlbums}
+			renderTrackRow={(track, i, list, compact) => <TrackRow key={track.id} track={track} index={i} list={list} radio={!list} compact={compact} />}
+			onRunQuery={runSearchQuery}
+			onRemoveRecent={removeSearchRecent}
+			onClearRecents={clearSearchRecents}
+			onPlayTrack={track => {
+				recordSearchRecent({ q: track.title, label: track.title, sub: track.artist, artwork: track.artwork, kind: "track", id: track.id });
+				handlePlay(track);
+			}}
+			onPlayAll={handlePlayAll}
+			onOpenArtist={id => void openArtist(id)}
+			onOpenArtistByName={name => void openArtistByName(name)}
+			onOpenAlbum={id => void openAlbum(id)}
+			onOpenPlaylist={id => void openPlaylist(id)}
+			onToggleSaveAlbum={toggleAlbum}
+			onRecordRecent={recordSearchRecent}
+			onSongMenu={openSongMenu}
+		/>
 	);
 
-	const AlbumPage = () => {
+	const renderAlbumPage = () => {
 		if (!albumDetail) return null;
 		const { album } = albumDetail;
-		const albumTracks = albumDetail.tracks || [];
-		const albumSaved = savedAlbums.some(a => a.id === album.id);
-		const dark = brightness === "dark";
-		const kind = album.type === "single" ? "Single" : album.type === "ep" ? "EP" : "Album";
-		const info = albumInfo?.id === album.id ? albumInfo.data : undefined; // undefined = still loading
-		const released = info?.releaseDate ?? album.releaseDate;
-		const songCount = albumTracks.length || album.trackCount || 0;
-		const totalSecs = albumTracks.reduce((n, t) => n + (t.duration || 0), 0);
-		const length = totalSecs >= 3600 ? `${Math.floor(totalSecs / 3600)} hr ${Math.round((totalSecs % 3600) / 60)} min` : `${Math.round(totalSecs / 60)} min`;
-		const meta = [released ? new Date(released).getFullYear() : null, `${songCount} song${songCount === 1 ? "" : "s"}`, totalSecs ? length : null, info?.genre].filter(Boolean);
-		const card = `flex flex-col gap-3 p-4 rounded-2xl ${dark ? "bg-[#ffffff0a]" : "bg-[#00000006]"}`;
-		const button = `w-max flex items-center gap-1.5 px-4 py-2 rounded-lg font-medium text-sm duration-150`;
-		const softButton = dark ? "bg-[#ffffff1f] hover:bg-[#ffffff33]" : "bg-[#00000012] hover:bg-[#00000022]";
+		const info = albumInfo?.id === album.id ? albumInfo.data : undefined;
 		const zoomSrc = (album.artwork || "").replace(/\d+x\d+bb/, "1500x1500bb");
-		const bio = info?.bio;
 		return (
-			<div className="flex flex-col gap-4">
-				<div className="flex gap-5 items-end">
-					<button className="group relative shrink-0 rounded-xl cursor-zoom-in" title="View full size" onClick={() => setArtZoom(true)}>
-						<img src={artworkHighRes(album.artwork)} alt="" className="size-44 rounded-xl object-cover bg-(--tertiary) shadow-lg duration-200 group-hover:brightness-90" />
-					</button>
-					<div className="flex flex-col gap-1 min-w-0">
-						<span className="flex items-center gap-1.5 text-xs text-(--text-tertiary) uppercase font-medium">
-							{kind}
-							{album.explicit && <span className="px-1 py-px rounded-[3px] bg-(--text-tertiary) text-(--secondary) font-bold leading-none normal-case">E</span>}
-						</span>
-						<h1 className="text-3xl font-bold leading-tight line-clamp-2">{cleanAlbumTitle(album.title)}</h1>
-						<span className="text-sm font-semibold text-(--text-secondary)">
-							{splitArtistCredit(album.artist).map((name, i, all) => (
-								<span key={`${name}-${i}`}>
-									<span className="cursor-pointer hover:underline" onClick={() => (i === 0 && album.artistId && all.length === 1 ? openArtist(album.artistId!) : openArtistByName(name))}>
-										{name}
-									</span>
-									{i < all.length - 1 && <span>, </span>}
-								</span>
-							))}
-						</span>
-						<span className="text-xs text-(--text-tertiary)">{meta.join(" · ")}</span>
-						{!!info?.tags.length && (
-							<div className="flex flex-wrap gap-1 mt-1">
-								{info.tags.map(t => (
-									<span key={t} className={`px-2 py-0.5 rounded-full text-[11px] font-medium capitalize ${dark ? "bg-[#ffffff14]" : "bg-[#0000000d]"}`}>
-										{t}
-									</span>
-								))}
-							</div>
-						)}
-					</div>
-				</div>
-
-				{/* About sits between the header and the actions, so it's read before the track list. */}
-				{info === undefined && (
-					<div className={`${card} animate-pulse`}>
-						<div className="h-4 w-20 rounded bg-[#ffffff1a]" />
-						<div className="h-3 w-full rounded bg-[#ffffff12]" />
-						<div className="h-3 w-3/5 rounded bg-[#ffffff12]" />
-					</div>
-				)}
-				{bio && (
-					<section className={card}>
-						<h2 className="text-base font-bold">About</h2>
-						<p className={`text-sm leading-relaxed text-(--text-secondary) whitespace-pre-line ${albumBioOpen ? "" : "line-clamp-3"}`} style={{ fontFamily: TEXT_STACK }}>
-							{albumBioOpen ? bio.full : bio.summary}
-						</p>
-						<div className="flex items-center gap-3 text-xs">
-							{(bio.full.length > bio.summary.length + 20 || bio.summary.length > 280) && (
-								<button className="font-semibold hover:underline cursor-pointer" onClick={() => setAlbumBioOpen(o => !o)}>
-									{albumBioOpen ? "Show less" : "Read more"}
-								</button>
-							)}
-							{bio.url && (
-								<button className="text-(--text-tertiary) hover:underline cursor-pointer" onClick={() => openTab(bio.url!, "Last.fm")}>
-									Source: Last.fm
-								</button>
-							)}
-						</div>
-					</section>
-				)}
-
-				{albumTracks.length > 0 && (
-					<>
-						{/* The row measures itself: narrow (a side pane, a phone) keeps Play and folds the rest into a menu. */}
-						<div className="@container">
-							<div className="flex items-center gap-2">
-								<button className={`${button} ${dark ? "bg-white text-black hover:bg-[#ffffffdd]" : "bg-black text-white hover:bg-[#000000dd]"}`} onClick={() => handlePlayAll(albumTracks)}>
-									<PlayIcon className="size-4" /> Play
-								</button>
-								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => handlePlayNext(albumTracks)} title={`Play this ${kind.toLowerCase()} after the current song`}>
-									<BarsArrowUpIcon className="size-4" /> Play next
-								</button>
-								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => handleQueue(albumTracks)} title={`Add this ${kind.toLowerCase()} to the queue`}>
-									<QueueListIcon className="size-4" /> Add to queue
-								</button>
-								<button className={`${button} ${albumSaved ? "bg-[#3d91ff] text-white hover:brightness-110" : softButton} hidden @lg:flex`} onClick={() => toggleAlbum(album)} title={albumSaved ? "Remove from Your Library" : `Add this ${kind.toLowerCase()} to Your Library`}>
-									{albumSaved ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
-									{albumSaved ? "In Library" : "Add to Library"}
-								</button>
-								<button className={`${button} ${softButton} hidden @lg:flex`} onClick={() => startRadio(splitArtistCredit(album.artist)[0] || album.artist, albumTracks[0]?.title)} title={`Start a station from this ${kind.toLowerCase()}`}>
-									<RadioIcon className="size-4" /> Radio
-								</button>
-								{/* Plain title: the icon button's only accessible name. */}
-								<button
-									className={`${button} ${softButton} px-2.5 @lg:hidden`}
-									title="More"
-									onClick={e => {
-										const r = e.currentTarget.getBoundingClientRect();
-										setSongMenu({
-											position: { x: r.left, y: r.bottom + 6 },
-											items: [
-												{ title: <HolyText text="Play next" />, icon: <BarsArrowUpIcon className="size-5" />, onClick: () => handlePlayNext(albumTracks) },
-												{ title: <HolyText text="Add to queue" />, icon: <QueueListIcon className="size-5" />, onClick: () => handleQueue(albumTracks) },
-												{ title: <HolyText text={albumSaved ? "Remove from Your Library" : "Add to Library"} />, icon: albumSaved ? <CheckIcon className="size-5 text-[#3d91ff]" /> : <PlusIcon className="size-5" />, onClick: () => toggleAlbum(album) },
-												{ title: <HolyText text="Start radio" />, icon: <RadioIcon className="size-5" />, onClick: () => startRadio(splitArtistCredit(album.artist)[0] || album.artist, albumTracks[0]?.title) },
-											],
-										});
-									}}
-								>
-									<EllipsisHorizontalIcon className="size-5" />
-								</button>
-							</div>
-						</div>
-						<div className="flex flex-col">
-							{albumTracks.map((t, i) => (
-								<TrackRow key={t.id} track={t} index={i} list={albumTracks} />
-							))}
-						</div>
-					</>
-				)}
-
-				{/* Release details and credits (iTunes / Last.fm / MusicBrainz) */}
-				{info === undefined ? (
-					<div className={`${card} animate-pulse`}>
-						<div className="h-4 w-28 rounded bg-[#ffffff1a]" />
-						<div className="h-3 w-2/3 rounded bg-[#ffffff12]" />
-					</div>
-				) : (
-					<div className="grid gap-3 md:grid-cols-2 items-start">
-						<section className={card}>
-							<h2 className="text-base font-bold">Release details</h2>
-							<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-								{released && (
-									<>
-										<dt className="text-(--text-tertiary)">Released</dt>
-										<dd>{new Date(released).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}</dd>
-									</>
-								)}
-								<dt className="text-(--text-tertiary)">Type</dt>
-								<dd>{kind}</dd>
-								<dt className="text-(--text-tertiary)">Songs</dt>
-								<dd>
-									{songCount}
-									{totalSecs ? `, ${length}` : ""}
-								</dd>
-								{info?.genre && (
-									<>
-										<dt className="text-(--text-tertiary)">Genre</dt>
-										<dd>{info.genre}</dd>
-									</>
-								)}
-								{info?.label && (
-									<>
-										<dt className="text-(--text-tertiary)">Label</dt>
-										<dd>{info.label}</dd>
-									</>
-								)}
-								{!!info?.listeners && (
-									<>
-										<dt className="text-(--text-tertiary)">Listeners</dt>
-										<dd>
-											{formatCount(info.listeners)} on Last.fm{info.playcount ? ` · ${formatCount(info.playcount)} plays` : ""}
-										</dd>
-									</>
-								)}
-							</dl>
-							{info?.copyright && <p className="text-[11px] text-(--text-tertiary) leading-snug">{info.copyright}</p>}
-						</section>
-
-						{!!info?.credits.length && (
-							<section className={card}>
-								<h2 className="text-base font-bold">Credits</h2>
-								{info.credits.map(section => {
-									const open = openCreditSections.includes(section.title);
-									return (
-										<div key={section.title} className="flex flex-col gap-1.5">
-											<h3 className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)">
-												{section.title} <span className="font-medium normal-case tracking-normal">({section.credits.length})</span>
-											</h3>
-											<div className="flex flex-wrap gap-x-3 gap-y-1">
-												{section.credits.slice(0, open ? undefined : 12).map(c => (
-													<span key={c.name} className="text-sm leading-tight" title={c.roles.join(", ")}>
-														<span className="font-semibold cursor-pointer hover:underline" onClick={() => openArtistByName(c.name)}>
-															{c.name}
-														</span>
-														{c.roles.length > 0 && (
-															<span className="text-xs text-(--text-tertiary)">
-																{" "}
-																· {c.roles.slice(0, 2).join(", ")}
-																{c.roles.length > 2 ? "…" : ""}
-															</span>
-														)}
-													</span>
-												))}
-												{section.credits.length > 12 && (
-													<button className="text-xs font-semibold text-(--text-secondary) hover:underline cursor-pointer" onClick={() => setOpenCreditSections(o => (open ? o.filter(t => t !== section.title) : [...o, section.title]))}>
-														{open ? "Show less" : `+${section.credits.length - 12} more`}
-													</button>
-												)}
-											</div>
-										</div>
-									);
-								})}
-								{info.creditsUrl && (
-									<button className="w-max text-xs text-(--text-tertiary) hover:underline cursor-pointer" onClick={() => openTab(info.creditsUrl!, "MusicBrainz")}>
-										Source: MusicBrainz
-									</button>
-								)}
-							</section>
-						)}
-					</div>
-				)}
-
-				<section className={card}>
-					<MusicComments album={{ title: album.title, artist: album.artist }} dark={dark} />
-				</section>
-
+			<>
+				<AlbumView
+					detail={albumDetail}
+					info={info}
+					dark={brightness === "dark"}
+					headerHeight={headerHeight}
+					savedAlbums={savedAlbums}
+					onPlayTrack={(track, list) => handlePlay(track, list)}
+					onPlayAll={handlePlayAll}
+					onShuffle={handleShuffle}
+					onPlayNext={handlePlayNext}
+					onQueue={handleQueue}
+					onToggleSaveAlbum={toggleAlbum}
+					onOpenAlbum={id => void openAlbum(id)}
+					onPlayAlbumDirect={playAlbumDirect}
+					onOpenArtist={id => void openArtist(id)}
+					onOpenArtistByName={name => void openArtistByName(name)}
+					onOpenTab={openTab}
+					onSongMenu={openSongMenu}
+					onOpenCustomMenu={openCustomMenu}
+					onZoomArt={() => setArtZoom(true)}
+				/>
 				{artZoom && zoomSrc && <ArtworkLightbox src={zoomSrc} title={cleanAlbumTitle(album.title)} onClose={() => setArtZoom(false)} />}
-			</div>
+			</>
 		);
 	};
 
@@ -1598,6 +2156,66 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		if (hit) handlePlay(hit);
 	};
 
+	/** Plays the studio audio track for a music video: from the loaded top songs if present, else via search. */
+	const playVideoSong = async (video: ArtistMusicVideo) => {
+		if (!artistDetail) return;
+		const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+		const target = norm(video.title);
+		const local = artistDetail.tracks.find(t => norm(t.title) === target || norm(t.title).includes(target) || target.includes(norm(t.title)));
+		if (local) return handlePlay(local);
+		const res = await searchTracks(`${artistDetail.artist.name} ${video.title}`, 5).catch(() => null);
+		const hit = res?.tracks.find(t => norm(t.title) === target) ?? res?.tracks[0];
+		if (hit) handlePlay(hit);
+	};
+
+	/** Plays an artist's music video in the fullscreen player, queueing the rest of their videos after it. */
+	const playArtistVideo = (index: number) => {
+		if (!artistDetail || !artistVideos.length) return;
+		const artistMeta = { id: artistDetail.artist.id, name: artistDetail.artist.name };
+		const videoTracks = artistVideos.map(v => musicVideoToFracital(v, artistMeta));
+		playList(videoTracks, index);
+		warmVideoStream(artistVideos[index + 1]?.videoId);
+		openMusicPlayer("video");
+	};
+
+	const queueArtistVideoNext = (video: ArtistMusicVideo) => {
+		if (!artistDetail) return;
+		const track = musicVideoToFracital(video, { id: artistDetail.artist.id, name: artistDetail.artist.name });
+		queueNext([track]);
+		warmVideoStream(video.videoId);
+	};
+
+	const queueArtistVideo = (video: ArtistMusicVideo) => {
+		if (!artistDetail) return;
+		const track = musicVideoToFracital(video, { id: artistDetail.artist.id, name: artistDetail.artist.name });
+		addTracks([track]);
+		warmVideoStream(video.videoId);
+	};
+
+	const queueAllArtistVideos = () => {
+		if (!artistDetail || !artistVideos.length) return;
+		const artistMeta = { id: artistDetail.artist.id, name: artistDetail.artist.name };
+		addTracks(artistVideos.map(v => musicVideoToFracital(v, artistMeta)));
+		warmVideoStream(artistVideos[0]?.videoId);
+	};
+
+	const openVideoMenu = (e: React.MouseEvent, video: ArtistMusicVideo, index: number) => {
+		e.stopPropagation();
+		if (!artistDetail) return;
+		const artistName = artistDetail.artist.name;
+		const watchUrl = `https://www.youtube.com/watch?v=${video.videoId}`;
+		openCustomMenu({
+			position: { x: e.clientX, y: e.clientY },
+			items: [
+				{ title: <HolyText text="Watch in fullscreen player" />, icon: <FilmIcon className="size-5" />, onClick: () => playArtistVideo(index) },
+				{ title: <HolyText text="Play next" />, icon: <BarsArrowUpIcon className="size-5" />, onClick: () => queueArtistVideoNext(video) },
+				{ title: <HolyText text="Add to queue" />, icon: <QueueListIcon className="size-5" />, onClick: () => queueArtistVideo(video) },
+				{ title: <HolyText text="Play studio song" />, icon: <MusicalNoteIcon className="size-5" />, onClick: () => void playVideoSong(video) },
+				{ title: <HolyText text="Open on YouTube" />, icon: <ArrowTopRightOnSquareIcon className="size-5" />, onClick: () => openTab(watchUrl, `${artistName} — ${video.title}`) },
+			],
+		});
+	};
+
 	const ArtistPage = () => {
 		if (!artistDetail) return null;
 		const { albums: artistAlbums, tracks: artistTracks, similar } = artistDetail;
@@ -1605,10 +2223,11 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		const artist = { ...artistDetail.artist, bio: custom?.bio || artistDetail.artist.bio };
 		const dark = brightness === "dark";
 		const banner = custom?.banner || artist.banner || artist.picture;
+		const avatar = artist.picture || custom?.photos?.[0] || banner;
 		const artistFont = FONT_STACK(custom?.font);
 		const links = custom?.links?.length ? custom.links : (extras?.links ?? []);
-		const chip = `text-[11px] font-semibold px-2.5 py-1 rounded-full duration-150 ${dark ? "bg-[#ffffff1f] hover:bg-[#ffffff33]" : "bg-[#00000012] hover:bg-[#00000022]"}`;
-		const TOP_SONGS_MIN = 10;
+		const chip = `text-xs font-semibold px-3 py-1.5 rounded-full cursor-pointer duration-150 ${dark ? "bg-[#ffffff1a] hover:bg-[#ffffff2c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`;
+		const TOP_SONGS_MIN = 4;
 		const TOP_SONGS_MAX = 20;
 		const rankedSongs = artistTracks.slice(0, TOP_SONGS_MAX);
 		const topSongs = topSongsExpanded ? rankedSongs : rankedSongs.slice(0, TOP_SONGS_MIN);
@@ -1624,10 +2243,9 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		};
 		const albumsAndEps = dedupe(artistAlbums.filter(a => (a.type ?? "album") === "album" || a.type === "ep"));
 		const singles = dedupe(artistAlbums.filter(a => a.type === "single"));
-		const hasLongBio = !!artist.bio && artist.bio.length > 110;
+		const heroBlurb = custom?.announcement || artist.bio || "";
 		const myArtistPlays = myPlays[`artist:${artist.name.toLowerCase()}`];
 
-		// Collage photos: extra artist photos first, then album covers to fill any gaps.
 		// Everything for the "all photos" modal: artist photos first, then release covers.
 		const mediaPhotos = [...new Set([...(custom?.photos ?? []), banner, ...(extras?.images ?? [])].filter((u): u is string => !!u && !u.includes("/images/artist//")))].map(src => ({ src, label: "" }));
 		const mediaCovers = [...albumsAndEps, ...singles]
@@ -1638,177 +2256,301 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		const gallery = [...new Set([...(custom?.photos ?? []), ...(extras?.images ?? []).filter(u => u !== banner), ...albumsAndEps.map(a => artworkHighRes(a.artwork)), ...singles.map(a => artworkHighRes(a.artwork))])].slice(0, 4);
 
 		const following = savedArtists.some(a => a.id === artist.id);
-
 		const openLink = (url: string, title: string) => useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title, icon: null, current: true });
+		const openMediaAt = (src?: string) => {
+			if (!media.length) return;
+			const idx = src ? media.findIndex(m => m.src === src) : -1;
+			setMediaIndex(idx >= 0 ? idx : null);
+			setMediaOpen(true);
+		};
 
-		const radioControls = () => (
-			<div className="relative flex items-center gap-2">
-				<button
-					className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 px-3.5 py-2 rounded-full font-semibold text-sm duration-150 ${following ? "bg-[#3d91ff] text-white hover:brightness-110" : "bg-white/15 text-white ring-1 ring-white/40 hover:bg-white/25 backdrop-blur"}`}
-					onClick={() => toggleArtist({ id: artist.id, name: artist.name, picture: artist.picture })}
-					title={following ? "Unfollow — remove from Your Library" : "Follow — add to Your Library"}
-				>
-					{following ? <CheckIcon className="size-4" /> : <UserPlusIcon className="size-4" />}
-					{following ? "Following" : "Follow"}
-				</button>
-				<button className="flex items-center gap-1.5 whitespace-nowrap shrink-0 px-3.5 py-2 rounded-full font-semibold text-sm bg-white text-black hover:bg-white/90 duration-150 disabled:opacity-60" disabled={radioLoading} onClick={() => startRadio(artist.name)} title="Start a station seeded by this artist">
-					<RadioIcon className="size-4" />
-					{radioLoading ? "Tuning..." : "Start Radio"}
-				</button>
-				<button className="flex items-center justify-center size-9 rounded-full bg-white text-black hover:bg-white/90 duration-150" title="Radio settings" onClick={() => setShowRadioSettings(s => !s)}>
-					<AdjustmentsHorizontalIcon className="size-4" />
-				</button>
-				{showRadioSettings && (
-					<div className={`absolute right-0 bottom-12 z-20 flex flex-col gap-3 w-64 p-4 rounded-xl shadow-xl ${dark ? "bg-[#222227]" : "bg-white"}`}>
-						<div className="flex flex-col gap-1">
-							<div className="flex justify-between text-xs">
-								<span className="font-medium">Variety</span>
-								<span className="text-(--text-tertiary)">{radioVariety < 25 ? "This artist" : radioVariety < 60 ? "Balanced mix" : "Discover similar"}</span>
-							</div>
-							<input type="range" min={0} max={100} value={radioVariety} onChange={e => saveRadioPrefs(Number(e.target.value), radioLength)} className="w-full accent-(--accent,white)" />
-							<div className="flex justify-between text-[10px] text-(--text-tertiary)">
-								<span>Only {artist.name}</span>
-								<span>Similar artists</span>
-							</div>
-						</div>
-						<div className="flex flex-col gap-1">
-							<div className="flex justify-between text-xs">
-								<span className="font-medium">Station length</span>
-								<span className="text-(--text-tertiary)">{radioLength} tracks</span>
-							</div>
-							<input type="range" min={10} max={50} step={5} value={radioLength} onChange={e => saveRadioPrefs(radioVariety, Number(e.target.value))} className="w-full accent-(--accent,white)" />
-						</div>
-					</div>
-				)}
-			</div>
-		);
+		const glassBtn = "flex items-center gap-2.5 whitespace-nowrap shrink-0 h-9 px-4 rounded-xl font-semibold text-sm text-white bg-white/22 hover:bg-white/32 backdrop-blur-md shadow-sm cursor-pointer duration-150 disabled:opacity-55";
 
 		return (
-			<div className="flex flex-col gap-3">
-				{/* Hero — a name/bio panel plus a photo collage (collapses to the panel on narrow widths).
-				    No overflow-hidden so the radio settings popover isn't clipped; rounding lives on each layer. */}
-				<div className={`@container relative p-1.5 rounded-[1.4rem] ${dark ? "bg-[#ffffff0a] ring-1 ring-[#ffffff14]" : "bg-[#00000006] ring-1 ring-[#00000010]"}`}>
-					<div className="flex gap-1.5 h-60 @3xl:h-64">
-						{/* Name, bio, stats, social links */}
-						<div className="relative flex flex-col flex-[1.9] min-w-0 rounded-2xl bg-(--tertiary)">
-							{banner && <img src={banner} alt="" className="absolute inset-0 w-full h-full object-cover object-[center_25%] rounded-2xl" />}
-							<div className={`absolute inset-0 rounded-2xl duration-300 ${bioExpanded ? "bg-black/75" : "bg-linear-to-b from-black/75 via-black/30 to-black/60"}`} />
-							<div className="relative flex flex-col gap-1 p-4 pb-0 min-h-0">
-								{/* The name always shows, in the artist's own font; their logo sits beside it. */}
-								<div className="flex items-center gap-2.5 min-w-0">
-									{custom?.logo && <img src={custom.logo} alt="" className="h-11 @3xl:h-13 w-auto max-w-32 shrink-0 object-contain drop-shadow" />}
-									<FitTitle className={`tracking-tight leading-none text-white/90 ${custom?.font ? "font-normal" : "font-extrabold"}`} style={{ fontFamily: artistFont }} max={48} min={22}>
-										{artist.name}
-									</FitTitle>
-									{custom?.verified && (
-										<span title="Verified artist" className="shrink-0">
-											<CheckBadgeIcon className="size-7 text-[#3d91ff] drop-shadow" />
-										</span>
-									)}
-								</div>
-								{custom?.announcement && (
-									<p className="text-sm font-bold text-white leading-snug line-clamp-2" style={{ fontFamily: TEXT_STACK }}>
-										{custom.announcement}
-									</p>
+			<div className="flex flex-col gap-4">
+				{/* Full-bleed atmospheric hero fading smoothly into the page surface; top padding reserves space for the floating menu */}
+				<div className="@container relative -mx-4 px-5 pb-8" style={{ paddingTop: headerHeight + 28 }}>
+					{/* Full-bleed background banner + soft fade into page background */}
+					<div className="pointer-events-none select-none absolute inset-0 overflow-hidden">
+						{banner && <img src={banner} alt="" className="size-full object-cover object-[center_22%] scale-[1.02]" />}
+						<div
+							className="absolute inset-0"
+							style={{
+								background: dark
+									? "linear-gradient(180deg, rgba(12,12,16,0.58) 0%, rgba(16,16,20,0.40) 30%, rgba(16,16,20,0.58) 64%, var(--secondary) 100%)"
+									: "linear-gradient(180deg, rgba(12,12,16,0.62) 0%, rgba(16,16,20,0.44) 30%, rgba(16,16,20,0.54) 66%, var(--secondary) 100%)",
+							}}
+						/>
+						<div className="absolute inset-0 bg-linear-to-r from-black/45 via-transparent to-black/20" />
+					</div>
+
+					<div className="relative flex items-start justify-between gap-6">
+						{/* Left: Avatar + Identity + Bio/Announcement + Action Buttons */}
+						<div className="flex flex-col gap-3.5 min-w-0 flex-1 max-w-2xl">
+							<div className="flex items-start gap-4 min-w-0">
+								{avatar ? (
+									<button type="button" onClick={() => openMediaAt(avatar)} className="relative mt-1 size-22 @tab-sm/tab:size-26 rounded-full overflow-hidden shrink-0 bg-(--tertiary) shadow-2xl ring-2 ring-white/20 cursor-pointer group">
+										<img src={avatar} alt={artist.name} className="size-full object-cover group-hover:scale-105 duration-200" />
+									</button>
+								) : (
+									<div className="flex items-center justify-center mt-1 size-22 @tab-sm/tab:size-26 rounded-full shrink-0 bg-white/15 text-3xl font-extrabold text-white shadow-xl">
+										{artist.name.charAt(0).toUpperCase()}
+									</div>
 								)}
-								{artist.bio && (
-									<p className={`text-sm font-semibold text-white/75 leading-snug ${bioExpanded ? "max-h-28 overflow-y-auto pr-1" : custom?.announcement ? "line-clamp-1" : "line-clamp-2"}`} style={{ fontFamily: TEXT_STACK }}>
-										{artist.bio}
-									</p>
-								)}
-								<div className="flex items-center justify-between gap-2">
+
+								<div className="flex flex-col min-w-0 gap-0.5">
+									<div className="flex items-center gap-2 min-w-0">
+										{custom?.logo && <img src={custom.logo} alt="" className="h-10 @3xl:h-12 w-auto max-w-32 shrink-0 object-contain drop-shadow" />}
+										<FitTitle className={`tracking-tight leading-none text-white drop-shadow-sm ${custom?.font ? "font-normal" : "font-extrabold"}`} style={{ fontFamily: artistFont }} max={48} min={24}>
+											{artist.name}
+										</FitTitle>
+										{custom?.verified && (
+											<span title="Verified artist" className="shrink-0">
+												<CheckBadgeIcon className="size-7 text-[#3d91ff] drop-shadow" />
+											</span>
+										)}
+									</div>
+
+									{/* Listeners / Fans stat */}
 									{artist.listeners ? (
-										<span className="text-xs font-medium text-white/60" title="Last.fm listeners">
-											{formatCount(artist.listeners)} listeners
-											{!!myArtistPlays && ` · you: ${formatCount(myArtistPlays)}`}
+										<span className="text-base @tab-sm/tab:text-lg font-bold text-white/80 leading-tight drop-shadow-xs" title="Last.fm listeners">
+											<HolyRich as="span">
+												<HolyDynamic>{formatCount(artist.listeners)}</HolyDynamic> Monthly listeners
+											</HolyRich>
+											{!!myArtistPlays && (
+												<HolyRich as="span" className="text-sm font-semibold text-white/65">
+													{" "}
+													· you: <HolyDynamic>{formatCount(myArtistPlays)}</HolyDynamic>
+												</HolyRich>
+											)}
 										</span>
 									) : (
-										<span className="text-xs font-medium text-white/60">{artist.fans ? `${formatCount(artist.fans)} fans` : ""}</span>
+										!!artist.fans && (
+											<span className="text-base @tab-sm/tab:text-lg font-bold text-white/80 leading-tight">
+												<HolyRich as="span">
+													<HolyDynamic>{formatCount(artist.fans)}</HolyDynamic> fans
+												</HolyRich>
+											</span>
+										)
 									)}
-									{hasLongBio && (
-										<button className="shrink-0 text-sm font-semibold text-white/80 hover:text-white duration-150" onClick={() => setBioExpanded(b => !b)}>
-											{bioExpanded ? "show less" : "read more"}
-										</button>
+
+									{/* Announcement / Bio with clickable links — grows banner smoothly, scrolls only when very tall */}
+									{heroBlurb && (
+										<ArtistBio
+											collapsedText={heroBlurb}
+											expandedText={artist.bio || heroBlurb}
+											expanded={bioExpanded}
+											onToggle={() => setBioExpanded(b => !b)}
+											onOpenUrl={url => openLink(url, artist.name)}
+										/>
 									)}
 								</div>
 							</div>
-							<div className="relative mt-auto flex items-end justify-between gap-2 p-3">
-								{/* Official links: the first four as icons, the rest behind "+" */}
-								<div className="relative flex items-center gap-2.5">
-									{links.slice(0, 4).map(l => (
-										<button key={l.kind} className="text-white/90 hover:text-white hover:scale-110 duration-150" title={LINK_LABELS[l.kind]} onClick={() => openLink(l.url, LINK_LABELS[l.kind])}>
-											<LinkIcon kind={l.kind} />
-										</button>
-									))}
-									{links.length > 4 && (
-										<button className="text-white/90 hover:text-white hover:scale-110 duration-150" title="More links" onClick={() => setShowMoreLinks(s => !s)}>
-											<PlusIcon className="size-6" />
-										</button>
-									)}
-									{showMoreLinks && (
-										<div className={`absolute left-0 bottom-9 z-20 flex flex-col p-1.5 min-w-44 rounded-xl shadow-xl ${dark ? "bg-[#222227]" : "bg-white"}`}>
-											{links.slice(4).map(l => (
-												<button
-													key={l.kind}
-													className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium text-left duration-150 ${dark ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000010]"}`}
-													onClick={() => {
-														setShowMoreLinks(false);
-														openLink(l.url, LINK_LABELS[l.kind]);
-													}}
-												>
-													<LinkIcon kind={l.kind} small />
-													{LINK_LABELS[l.kind]}
-												</button>
-											))}
+
+							{/* Action Buttons Row: Shuffle, Radio (+ settings), Follow, and official links */}
+							<div className="relative flex flex-wrap items-center gap-2.5">
+								{rankedSongs.length > 0 && (
+									<button type="button" className={glassBtn} onClick={() => handleShuffle(rankedSongs)}>
+										<HolyText text="Shuffle" />
+										<ShuffleIcon className="size-4" />
+									</button>
+								)}
+
+								<div ref={radioMenuRef} className="relative flex items-stretch h-9">
+									<button
+										type="button"
+										className={`${glassBtn} h-full rounded-r-none pr-3`}
+										disabled={radioLoading}
+										onClick={() => startRadio(artist.name)}
+										title="Start a station seeded by this artist"
+									>
+										<HolyText text={radioLoading ? "Tuning…" : "Radio"} />
+										<RadioIcon className="size-4" />
+									</button>
+									<button
+										type="button"
+										aria-expanded={showRadioSettings}
+										className={`flex items-center justify-center h-full px-2.5 rounded-r-xl border-l border-white/15 text-white backdrop-blur-md shadow-sm cursor-pointer duration-150 ${showRadioSettings ? "bg-white/34" : "bg-white/22 hover:bg-white/32"}`}
+										title="Radio settings"
+										onClick={() => setShowRadioSettings(s => !s)}
+									>
+										<AdjustmentsHorizontalIcon className="size-4" />
+									</button>
+									{showRadioSettings && (
+										<div className="qp-box-down absolute left-0 top-11 z-30 flex flex-col gap-3.5 w-72 p-4 rounded-2xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-[0_12px_32px_-8px_#000000b0]">
+											<div className="flex flex-col gap-2">
+												<div className="flex items-center justify-between gap-2 text-xs">
+													<HolyText text="Variety" className="font-semibold text-(--text-primary)" />
+													<span className="px-2 py-0.5 rounded-full bg-(--tertiary) text-[11px] font-semibold text-(--text-secondary)">
+														<HolyText text={radioVariety < 25 ? "This artist" : radioVariety < 60 ? "Balanced mix" : "Discover similar"} />
+													</span>
+												</div>
+												<Slider
+													min={0}
+													max={100}
+													value={radioVariety}
+													onChange={next => saveRadioPrefs(next, radioLength)}
+												/>
+												<div className="flex justify-between text-[11px] text-(--text-tertiary)">
+													<HolyRich as="span" className="truncate max-w-[55%]">
+														Only <HolyDynamic>{artist.name}</HolyDynamic>
+													</HolyRich>
+													<HolyText text="Similar artists" className="shrink-0" />
+												</div>
+											</div>
+											<div className="border-t border-(--tertiary)" />
+											<div className="flex flex-col gap-2">
+												<div className="flex items-center justify-between gap-2 text-xs">
+													<HolyText text="Station length" className="font-semibold text-(--text-primary)" />
+													<span className="px-2 py-0.5 rounded-full bg-(--tertiary) text-[11px] font-semibold tabular-nums text-(--text-secondary)">
+														<HolyRich as="span">
+															<HolyDynamic>{radioLength}</HolyDynamic> tracks
+														</HolyRich>
+													</span>
+												</div>
+												<Slider
+													min={10}
+													max={50}
+													step={5}
+													value={radioLength}
+													onChange={next => saveRadioPrefs(radioVariety, next)}
+												/>
+											</div>
 										</div>
 									)}
 								</div>
-								{/* Narrow layout: radio controls live on this panel instead of the big tile. */}
-								<div className="@3xl:hidden">{radioControls()}</div>
+
+								<button
+									type="button"
+									className={
+										following
+											? "flex items-center gap-2 whitespace-nowrap shrink-0 h-9 px-4 rounded-xl font-semibold text-sm bg-(--accent) text-white hover:brightness-110 shadow-sm cursor-pointer duration-150"
+											: glassBtn
+									}
+									onClick={() => toggleArtist({ id: artist.id, name: artist.name, picture: artist.picture })}
+									title={following ? "Unfollow — remove from Your Library" : "Follow — add to Your Library"}
+								>
+									<HolyText text={following ? "Following" : "Follow"} />
+									{following ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4 stroke-current stroke-1" />}
+								</button>
+
+								{links.length > 0 && (
+									<div ref={moreLinksRef} className="relative flex items-center gap-2 ml-1">
+										{links.slice(0, 4).map(l => (
+											<button
+												key={l.kind}
+												type="button"
+												className="flex items-center justify-center size-8 rounded-full text-white/80 hover:text-white hover:bg-white/15 cursor-pointer duration-150"
+												title={LINK_LABELS[l.kind]}
+												onClick={() => openLink(l.url, LINK_LABELS[l.kind])}
+											>
+												<LinkIcon kind={l.kind} small />
+											</button>
+										))}
+										{links.length > 4 && (
+											<button
+												type="button"
+												aria-expanded={showMoreLinks}
+												className={`flex items-center justify-center size-8 rounded-full text-white/80 hover:text-white cursor-pointer duration-150 ${showMoreLinks ? "bg-white/22 text-white" : "hover:bg-white/15"}`}
+												title="More links"
+												onClick={() => setShowMoreLinks(s => !s)}
+											>
+												<PlusIcon className="size-4" />
+											</button>
+										)}
+										{showMoreLinks && (
+											<div className="qp-box-down absolute left-0 top-10 z-30 flex flex-col p-1.5 min-w-44 rounded-2xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-[0_12px_32px_-8px_#000000b0]">
+												{links.slice(4).map(l => (
+													<button
+														key={l.kind}
+														type="button"
+														className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium text-left hover:bg-(--tertiary) cursor-pointer duration-150"
+														onClick={() => {
+															setShowMoreLinks(false);
+															openLink(l.url, LINK_LABELS[l.kind]);
+														}}
+													>
+														<LinkIcon kind={l.kind} small />
+														{LINK_LABELS[l.kind]}
+													</button>
+												))}
+											</div>
+										)}
+									</div>
+								)}
 							</div>
 						</div>
 
-						{/* Photo collage */}
-						<div className="hidden @3xl:block relative flex-[0.85] min-w-0 rounded-2xl overflow-hidden bg-(--tertiary)">{gallery[0] ? <img src={gallery[0]} alt="" className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full animate-pulse" />}</div>
-						<div className="hidden @3xl:flex flex-col gap-1.5 flex-[0.5] min-w-0">
-							<div className="flex-1 min-h-0 rounded-2xl overflow-hidden bg-(--tertiary)">{gallery[1] ? <img src={gallery[1]} alt="" className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full animate-pulse" />}</div>
-							<div className="w-full aspect-square shrink-0 rounded-full overflow-hidden bg-(--tertiary)">{gallery[2] ? <img src={gallery[2]} alt="" className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full animate-pulse" />}</div>
-						</div>
-						<div className="hidden @3xl:block relative flex-[1.35] min-w-0 rounded-2xl bg-(--tertiary)">
-							{gallery[3] ? <img src={gallery[3]} alt="" className="absolute inset-0 w-full h-full object-cover rounded-2xl" loading="lazy" /> : <div className="absolute inset-0 rounded-2xl animate-pulse" />}
-							<div className="absolute inset-0 rounded-2xl bg-linear-to-t from-black/45 via-transparent to-transparent" />
-							<div className="absolute bottom-3 right-3">{radioControls()}</div>
-						</div>
+						{/* Right: Horizontal masonry photo collage (portrait + 2 stacked pill cards + peeking portrait) */}
+						{gallery.length > 0 && (
+							<div className="hidden @3xl:flex items-stretch gap-2.5 h-50 shrink-0 -mr-5">
+								{/* Tile 1: Tall portrait */}
+								<button
+									type="button"
+									onClick={() => openMediaAt(gallery[0])}
+									className="relative w-36 h-full rounded-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
+								>
+									{gallery[0] && <img src={gallery[0]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
+								</button>
 
-						{/* All photos & media */}
-						<div className="flex flex-col items-center justify-center gap-1 w-11 shrink-0">
-							<button
-								className={`flex items-center justify-center size-10 rounded-full duration-150 disabled:opacity-40 ${dark ? "bg-[#ffffff1f] hover:bg-[#ffffff33]" : "bg-[#00000012] hover:bg-[#00000022]"}`}
-								title={`See all photos & media (${media.length})`}
-								disabled={!media.length}
-								onClick={() => {
-									setMediaIndex(null);
-									setMediaOpen(true);
-								}}
-							>
-								<SquaresPlusIcon className="size-5.5" />
-							</button>
-							{media.length > 4 && <span className="text-[10px] font-semibold text-(--text-tertiary)">+{media.length - 4}</span>}
-						</div>
+								{/* Tile 2 & 3: Two stacked pill-rounded landscape cards */}
+								{(gallery[1] || gallery[2]) && (
+									<div className="flex flex-col justify-between gap-2.5 w-36 h-full">
+										<button
+											type="button"
+											onClick={() => openMediaAt(gallery[1])}
+											className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
+										>
+											{gallery[1] && <img src={gallery[1]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
+										</button>
+										<button
+											type="button"
+											onClick={() => openMediaAt(gallery[2])}
+											className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
+										>
+											{gallery[2] && <img src={gallery[2]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />}
+										</button>
+									</div>
+								)}
+
+								{/* Tile 4: Peeking right portrait + "+N" all-media button */}
+								{gallery[3] && (
+									<button
+										type="button"
+										onClick={() => openMediaAt()}
+										title={`See all photos & media (${media.length})`}
+										className="relative w-24 h-full rounded-l-2xl overflow-hidden bg-(--tertiary) shadow-xl cursor-pointer group"
+									>
+										<img src={gallery[3]} alt="" className="size-full object-cover group-hover:scale-105 duration-300" loading="lazy" />
+										{media.length > 4 && (
+											<span className="absolute right-2.5 bottom-2.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-black/65 text-white backdrop-blur-md">
+												+{media.length - 4}
+											</span>
+										)}
+									</button>
+								)}
+							</div>
+						)}
 					</div>
 				</div>
 
+				{/* Optional Artist Pick */}
 				{custom?.pick && (
-					<button className={`group flex items-center gap-4 p-3 rounded-2xl text-left cursor-pointer duration-150 ${dark ? "bg-[#3d91ff14] hover:bg-[#3d91ff22] ring-1 ring-[#3d91ff33]" : "bg-[#3d91ff10] hover:bg-[#3d91ff1c]"}`} onClick={() => playPick(custom.pick!)}>
+					<button
+						type="button"
+						className={`group flex items-center gap-4 p-3 rounded-2xl text-left cursor-pointer duration-150 ${dark ? "bg-[#3d91ff14] hover:bg-[#3d91ff22] ring-1 ring-[#3d91ff33]" : "bg-[#3d91ff10] hover:bg-[#3d91ff1c]"}`}
+						onClick={() => playPick(custom.pick!)}
+					>
 						<div className="relative shrink-0">
-							{custom.pick.artwork ? <img src={custom.pick.artwork} alt="" className="size-16 rounded-xl object-cover" /> : <div className="size-16 rounded-xl bg-(--tertiary)" />}
+							{custom.pick.artwork ? <img src={custom.pick.artwork} alt="" className="size-15 rounded-xl object-cover" /> : <div className="size-15 rounded-xl bg-(--tertiary)" />}
 							<div className="absolute inset-0 hidden group-hover:flex items-center justify-center rounded-xl bg-black/45">
 								<PlayIcon className="size-6 text-white" />
 							</div>
 						</div>
 						<div className="flex flex-col min-w-0">
 							<span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#6aaaff]">
-								<CheckBadgeIcon className="size-3.5" /> Artist Pick
+								<CheckBadgeIcon className="size-3.5" />
+								<HolyText text="Artist Pick" />
 							</span>
 							<span className="font-bold truncate">{custom.pick.title}</span>
 							{custom.pick.note && (
@@ -1820,50 +2562,88 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 					</button>
 				)}
 
+				{/* Album-art-tinted Top Songs */}
 				{rankedSongs.length > 0 && (
 					<div className="flex flex-col gap-2.5">
 						{topSongs.map(t => (
-							<TopSongCard key={t.id} track={t} list={rankedSongs} />
+							<TopSongCard
+								key={t.id}
+								track={t}
+								list={rankedSongs}
+								dark={dark}
+								mine={myPlays[songKey(t.title, t.artist)]}
+								onPlay={handlePlay}
+								onMenu={openSongMenu}
+								onOpenAlbum={openSongAlbum}
+								onOpenArtist={openSongArtist}
+							/>
 						))}
-						<div className="flex items-center justify-center gap-1.5">
-							<button className={chip} onClick={() => handlePlayAll(rankedSongs)}>
-								Play All
-							</button>
-							{rankedSongs.length > TOP_SONGS_MIN && (
-								<button className={chip} onClick={() => setTopSongsExpanded(e => !e)}>
-									{topSongsExpanded ? "Show Less" : `Show All ${rankedSongs.length}`}
+						{rankedSongs.length > TOP_SONGS_MIN && (
+							<div className="flex items-center justify-center gap-2 pt-0.5">
+								<button type="button" className={chip} onClick={() => setTopSongsExpanded(e => !e)}>
+									{topSongsExpanded ? (
+										<HolyText text="Show Less" />
+									) : (
+										<HolyRich as="span">
+											Show All <HolyDynamic>{rankedSongs.length}</HolyDynamic>
+										</HolyRich>
+									)}
 								</button>
-							)}
-						</div>
+							</div>
+						)}
 					</div>
 				)}
 
-				<div className="flex flex-col gap-4 mt-1">
-					<Shelf title="Albums" count={albumsAndEps.length} dark={dark}>
+				{/* Discography, Videos & Related Artists */}
+				<div className="flex flex-col gap-5 mt-1">
+					<Shelf title="Albums" count={albumsAndEps.length} dark={dark} gridMin={152}>
 						{albumsAndEps.map(a => (
-							<ReleaseTile key={a.id} album={a} />
+							<ReleaseTile key={a.id} album={a} dark={dark} onOpen={openAlbum} />
 						))}
 					</Shelf>
-					<Shelf title="Singles" count={singles.length} dark={dark}>
+					<Shelf title="Singles" count={singles.length >= 10 ? "10+" : singles.length} dark={dark} gridMin={152}>
 						{singles.map(a => (
-							<ReleaseTile key={a.id} album={a} />
+							<ReleaseTile key={a.id} album={a} dark={dark} onOpen={openAlbum} />
 						))}
 					</Shelf>
-					<Shelf title="Fans might also like" dark={dark} gridMin={112}>
+					<ArtistMusicVideosShelf
+						videos={artistVideos}
+						dark={dark}
+						onPlay={playArtistVideo}
+						onPlayNext={queueArtistVideoNext}
+						onAddToQueue={queueArtistVideo}
+						onQueueAll={queueAllArtistVideos}
+						onMenu={openVideoMenu}
+					/>
+					<Shelf title="Fans might also like" dark={dark} gridMin={120}>
 						{(similar ?? []).map(s => (
-							<div key={s.name} className={`flex flex-col items-center gap-1.5 w-28 shrink-0 p-2 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`} onClick={() => openArtistByName(s.name)}>
+							<div
+								key={s.name}
+								className={`group flex flex-col items-center gap-2 w-28 @tab-sm/tab:w-30 shrink-0 p-2 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000008]"}`}
+								onClick={() => openArtistByName(s.name)}
+							>
 								{s.picture ? (
-									<img src={s.picture} alt={s.name} title={s.name} className="size-24 rounded-full object-cover bg-(--tertiary)" loading="lazy" />
+									<img src={s.picture} alt={s.name} title={s.name} className="size-24 rounded-full object-cover bg-(--tertiary) shadow-md group-hover:scale-[1.03] duration-200" loading="lazy" />
 								) : (
-									<div title={s.name} className={`flex items-center justify-center size-24 rounded-full text-2xl font-bold ${dark ? "bg-[#ffffff15]" : "bg-[#00000012]"} text-(--text-secondary)`}>
+									<div title={s.name} className={`flex items-center justify-center size-24 rounded-full text-2xl font-bold shadow-md ${dark ? "bg-[#ffffff15]" : "bg-[#00000012]"} text-(--text-secondary)`}>
 										{s.name.charAt(0).toUpperCase()}
 									</div>
 								)}
-								<div className="flex flex-col items-center w-full leading-tight">
-									<span title={s.name} className="text-xs font-semibold text-center truncate w-full">
+								<div className="flex flex-col items-center w-full leading-tight gap-0.5">
+									<span title={s.name} className="text-xs font-bold text-center truncate w-full">
 										{s.name}
 									</span>
-									{s.listeners ? <span className="text-[10px] text-(--text-tertiary)">{formatCount(s.listeners)} listeners</span> : !!s.fans && <span className="text-[10px] text-(--text-tertiary)">{formatCount(s.fans)} fans</span>}
+									{s.listeners ? (
+										<HolyRich as="span" className="text-[11px] font-medium text-(--text-tertiary)">
+											<HolyDynamic>{formatCount(s.listeners)}</HolyDynamic> monthly
+										</HolyRich>
+									) : (
+										!!s.fans && (
+											<HolyRich as="span" className="text-[11px] font-medium text-(--text-tertiary)">
+												<HolyDynamic>{formatCount(s.fans)}</HolyDynamic> fans
+											</HolyRich>
+										)
+									)}
 								</div>
 							</div>
 						))}
@@ -1872,15 +2652,15 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 
 				<div className="flex items-center justify-center gap-2 py-2 text-xs text-(--text-tertiary)">
 					{canManage ? (
-						<button className={chip} onClick={() => openTab(`about:artists?page=${encodeURIComponent(artist.id)}`, artist.name)}>
-							Manage this page
+						<button type="button" className={chip} onClick={() => openTab(`about:artists?page=${encodeURIComponent(artist.id)}`, artist.name)}>
+							<HolyText text="Manage this page" />
 						</button>
 					) : (
 						!custom?.verified && (
 							<>
-								<span>Is this you?</span>
-								<button className={chip} onClick={() => openTab(`about:artists?claim=${encodeURIComponent(artist.id)}&name=${encodeURIComponent(artist.name)}`, "Claim your page")}>
-									Claim this page
+								<HolyText text="Is this you?" />
+								<button type="button" className={chip} onClick={() => openTab(`about:artists?claim=${encodeURIComponent(artist.id)}&name=${encodeURIComponent(artist.name)}`, "Claim your page")}>
+									<HolyText text="Claim this page" />
 								</button>
 							</>
 						)
@@ -1905,76 +2685,120 @@ export const DigitalLibrary = ({ query, urlPage = "library", urlPrefix, nav, ove
 		);
 	};
 
-	return (
-		<div className="flex flex-col h-full w-full overflow-hidden">
-			{/* Header */}
-			<div className="flex flex-wrap items-center gap-3 p-4 pb-2">
-				<div className="flex items-center gap-2 min-w-0">
-					{page !== "home" && !overrideShown && !showMyMusic && (
-						<button
-							className={`p-1.5 rounded-lg duration-150 ${brightness === "dark" ? "hover:bg-[#ffffff15]" : "hover:bg-[#00000010]"}`}
-							onClick={() => {
-								setPage("home");
-								setAlbumDetail(null);
-								setArtistDetail(null);
-								syncUrl();
-							}}
-						>
-							<ChartBarIcon className="size-5 text-(--text-secondary)" />
-						</button>
-					)}
-					{nav ?? <h1 className="text-xl font-bold">Digital Library</h1>}
-				</div>
-				<div className={`flex items-center gap-2 flex-1 min-w-48 max-w-md px-3 py-2 rounded-xl duration-150 ${brightness === "dark" ? "bg-[#ffffff12] focus-within:bg-[#ffffff18]" : "bg-[#00000008] focus-within:bg-[#00000012]"}`}>
-					<MagnifyingGlassIcon className="size-4 text-(--text-tertiary) shrink-0" />
-					<input
-						ref={searchRef}
-						type="text"
-						placeholder="Search songs, albums, artists..."
-						className="flex-1 bg-transparent outline-none text-sm text-(--text-primary) placeholder:text-(--text-tertiary)"
-						value={searchQuery}
-						onChange={e => handleSearchInput(e.target.value)}
-						onKeyDown={e => {
-							if (e.key === "Enter") {
-								onBrowse?.();
-								doSearch(searchQuery);
-							}
+	const artistBannerOverlay =
+		!fullBleedShown &&
+		!overrideShown &&
+		!showMyMusic &&
+		(opening === "artist" || opening === "album" || (!opening && ((page === "artist" && !!artistDetail) || (page === "album" && !!albumDetail))));
+	const overHeroArt = artistBannerOverlay && !opening && !headerScrolled;
+
+	const headerControls = (
+		<>
+			<div className={`flex items-center gap-2 ${fullBleedShown ? "min-w-0 @3xl:shrink-0 @3xl:min-w-auto" : "min-w-0"}`}>
+				{page !== "home" && !overrideShown && !fullBleedShown && !showMyMusic && (
+					<button
+						className={`p-1.5 rounded-lg duration-150 ${overHeroArt ? "hover:bg-white/15" : brightness === "dark" ? "hover:bg-[#ffffff15]" : "hover:bg-[#00000010]"}`}
+						onClick={() => {
+							setPage("home");
+							setAlbumDetail(null);
+							setArtistDetail(null);
+							syncUrl();
 						}}
-					/>
-					{searchQuery && (
-						<button
-							className="text-(--text-tertiary) hover:text-(--text-primary) duration-150"
-							onClick={() => {
-								setSearchQuery("");
-								setTracks([]);
-								setAlbums([]);
-								setArtists([]);
-								setPage("home");
-								searchRef.current?.focus();
-							}}
-						>
-							✕
-						</button>
-					)}
-				</div>
+					>
+						<ChartBarIcon className="size-5 text-(--text-secondary)" />
+					</button>
+				)}
+				{nav ?? <h1 className="text-xl font-bold">Digital Library</h1>}
 			</div>
+			<MusicSearchBar
+				searchRef={searchRef}
+				value={searchQuery}
+				dark={brightness === "dark"}
+				overHeroArt={overHeroArt}
+				fullBleedShown={fullBleedShown}
+				recents={searchRecents}
+				onInput={handleSearchInput}
+				onCommit={q => runSearchQuery(q)}
+				onClear={() => {
+					setSearchQuery("");
+				}}
+				onRemoveRecent={removeSearchRecent}
+				onClearRecents={clearSearchRecents}
+				onPlayTrack={track => {
+					recordSearchRecent({ q: track.title, label: track.title, sub: track.artist, artwork: track.artwork, kind: "track", id: track.id });
+					handlePlay(track);
+				}}
+				onSongMenu={(e, track, onNavigate) => openSongMenu(e, track, { onNavigate })}
+				onOpenArtist={id => {
+					onBrowse?.();
+					void openArtist(id);
+				}}
+				onOpenArtistByName={name => {
+					onBrowse?.();
+					void openArtistByName(name);
+				}}
+				onOpenAlbum={id => {
+					onBrowse?.();
+					void openAlbum(id);
+				}}
+				onOpenPlaylist={id => {
+					onBrowse?.();
+					void openPlaylist(id);
+				}}
+			/>
+		</>
+	);
+
+	return (
+		<div className="relative flex flex-col h-full w-full overflow-hidden">
+			{/* Header: floats over the artist hero banner and gains a frosted backdrop once scrolled; fullBleed hosts it inside itself */}
+			{!fullBleedShown && (
+				<div
+					ref={headerRef}
+					style={
+						overHeroArt
+							? ({
+									"--text-primary": "#ffffff",
+									"--text-secondary": "rgba(255,255,255,0.82)",
+									"--text-tertiary": "rgba(255,255,255,0.65)",
+								} as React.CSSProperties)
+							: undefined
+					}
+					className={`flex flex-wrap items-center gap-3 p-4 pb-2 duration-200 ${
+						artistBannerOverlay
+							? `absolute inset-x-0 top-0 z-20 ${headerScrolled ? "bg-(--secondary)/85 backdrop-blur-xl pb-3 shadow-sm" : "bg-transparent"}`
+							: "relative z-20"
+					}`}
+				>
+					{headerControls}
+				</div>
+			)}
 
 			{/* Content */}
-			<div className={`flex-1 overflow-auto px-4 pb-4 ${overrideShown ? "hidden" : ""}`}>
+			<div
+				ref={contentRef}
+				onScroll={e => {
+					if (!artistBannerOverlay) return;
+					const scrolled = e.currentTarget.scrollTop > 16;
+					if (scrolled !== headerScrolled) setHeaderScrolled(scrolled);
+				}}
+				className={`flex-1 overflow-auto px-4 pb-4 ${overrideShown || fullBleedShown ? "hidden" : ""}`}
+			>
 				{/* Called (not <HomePage />) so Your Library keeps its state across re-renders. */}
 				{showMyMusic && MyMusicPage()}
 				{!showMyMusic && opening === "album" && <SkeletonAlbum />}
 				{!showMyMusic && opening === "artist" && <SkeletonArtist />}
 				{!showMyMusic && opening === "playlist" && <SkeletonPlaylist />}
 				{!showMyMusic && !opening && page === "home" && HomePage()}
-				{!showMyMusic && !opening && page === "search" && <SearchPage />}
-				{!showMyMusic && !opening && page === "album" && AlbumPage()}
+				{!showMyMusic && !opening && page === "search" && renderSearchPage()}
+				{!showMyMusic && !opening && page === "album" && renderAlbumPage()}
 				{/* Called, not mounted as <ArtistPage />: a fresh component identity each render would remount it as play counts stream in. */}
 				{!showMyMusic && !opening && page === "artist" && ArtistPage()}
 				{!showMyMusic && !opening && page === "playlist" && PlaylistPage()}
 			</div>
 			{override && <div className={`flex-1 min-h-0 px-4 pb-4 ${overrideShown ? "" : "hidden"}`}>{override}</div>}
-			{songMenu && <ContextMenu items={songMenu.items} position={songMenu.position} onClose={() => setSongMenu(null)} />}
+			{fullBleedShown && <div className="flex-1 min-h-0 size-full">{fullBleed(headerControls)}</div>}
+			{songMenu && <ContextMenu key={songMenu.id} items={songMenu.items} position={songMenu.position} align={songMenu.align} onClose={() => setSongMenu(prev => (prev?.id === songMenu.id ? null : prev))} />}
 		</div>
 	);
 };

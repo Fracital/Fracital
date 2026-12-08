@@ -13,6 +13,8 @@ import { HolyText } from "./common/HolyText";
 const DISMISSED_KEY = "fracital:policy-notice-dismissed";
 /** A change older than this is no longer news. */
 const MAX_AGE_MS = 60 * 24 * 60 * 60_000;
+/** Past policy posts that stay on /blog but no longer need the home-page banner. */
+const RETIRED_SLUGS = new Set(["history-backup"]);
 
 const readDismissed = () => {
 	try {
@@ -34,7 +36,7 @@ export const PolicyNotice = ({ className = "" }: { className?: string }) => {
 		);
 	}, []);
 
-	if (!post || dismissed === post.slug || Date.now() - new Date(post.date).getTime() > MAX_AGE_MS) return null;
+	if (!post || RETIRED_SLUGS.has(post.slug) || dismissed === post.slug || Date.now() - new Date(post.date).getTime() > MAX_AGE_MS) return null;
 
 	const dismiss = () => {
 		setDismissed(post.slug);

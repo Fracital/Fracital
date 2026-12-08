@@ -12,6 +12,7 @@
 import { fileExists, type Track } from "../types";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { rememberArtistNames, splitArtistCredit } from "./artistCredit";
+import { IS_LOW_SPEC } from "./device";
 
 // ============================================================
 // Configuration
@@ -210,6 +211,18 @@ export async function getArtist(id: string): Promise<ArtistDetail> {
 	return { ...res, tracks: preferExplicit(res.tracks ?? []) };
 }
 
+const PLAYS_CACHE_MAX = IS_LOW_SPEC ? 500 : 1500;
+const ARTIST_VIDEOS_CACHE_MAX = IS_LOW_SPEC ? 60 : 200;
+const MUSIC_VIDEO_CACHE_MAX = IS_LOW_SPEC ? 100 : 300;
+
+const capMap = <K, V>(map: Map<K, V>, max: number) => {
+	while (map.size > max) {
+		const oldest = map.keys().next().value;
+		if (oldest === undefined) break;
+		map.delete(oldest);
+	}
+};
+
 const playsCache = new Map<string, Promise<TrackPlays | null>>();
 /** Settled results, readable synchronously so re-mounted rows don't flash a placeholder. */
 const playsResolved = new Map<string, TrackPlays | null>();
@@ -263,6 +276,7 @@ export function getTrackPlays(title: string, artist: string): Promise<TrackPlays
 	if (!pending && stored && Date.now() - stored[3] < PLAYS_FRESH_MS) {
 		pending = Promise.resolve(playsResolved.get(key) ?? null);
 		playsCache.set(key, pending);
+		capMap(playsCache, PLAYS_CACHE_MAX);
 	}
 	if (!pending) {
 		// v=3 skips browser-cached responses from when plays were Last.fm scrobbles.
@@ -270,6 +284,7 @@ export function getTrackPlays(title: string, artist: string): Promise<TrackPlays
 			.then(r => {
 				const value = r.plays && r.source ? { plays: r.plays, source: r.source, uploads: r.uploads ?? 1, official: r.official ?? true } : (playsResolved.get(key) ?? null);
 				playsResolved.set(key, value);
+				capMap(playsResolved, PLAYS_CACHE_MAX);
 				storePlays(key, value);
 				return value;
 			})
@@ -278,6 +293,7 @@ export function getTrackPlays(title: string, artist: string): Promise<TrackPlays
 				return playsResolved.get(key) ?? null;
 			});
 		playsCache.set(key, pending);
+		capMap(playsCache, PLAYS_CACHE_MAX);
 	}
 	return pending;
 }
@@ -293,6 +309,43 @@ export interface ArtistExtras {
 
 export function getArtistExtras(name: string): Promise<ArtistExtras> {
 	return apiFetch<ArtistExtras>(`/artist-extras?name=${encodeURIComponent(name)}`).catch(() => ({ links: [], images: [] }));
+}
+
+export interface ArtistMusicVideo {
+	videoId: string;
+	title: string;
+	rawTitle: string;
+	channel: string;
+	thumbnail: string;
+	seconds: number | null;
+	views: number | null;
+	ago: string | null;
+}
+
+const artistVideosCache = new Map<string, Promise<ArtistMusicVideo[]>>();
+
+/** Official music videos for an artist profile, cached per artist in this session. */
+export function getArtistMusicVideos(name: string, limit = 16): Promise<ArtistMusicVideo[]> {
+	const key = `${name.toLowerCase().trim()}|${limit}`;
+	let found = artistVideosCache.get(key);
+	if (!found) {
+		found = apiFetch<{ videos?: ArtistMusicVideo[] }>(`/artist-videos?name=${encodeURIComponent(name)}&limit=${limit}`)
+			.then(r => {
+				const list = r.videos ?? [];
+				if (!list.length) artistVideosCache.delete(key);
+				return list;
+			})
+			.catch(() => {
+				artistVideosCache.delete(key);
+				return [];
+			});
+		if (artistVideosCache.size >= ARTIST_VIDEOS_CACHE_MAX) {
+			const oldest = artistVideosCache.keys().next().value;
+			if (oldest !== undefined) artistVideosCache.delete(oldest);
+		}
+		artistVideosCache.set(key, found);
+	}
+	return found;
 }
 
 // --- Your Library (Fracital Account + Last.fm; same-origin /api/me) ---
@@ -419,6 +472,10 @@ export function getMusicVideo(title: string, artist: string): Promise<MusicVideo
 			musicVideoCache.delete(key);
 			return { videoId: null, seconds: null };
 		});
+		if (musicVideoCache.size >= MUSIC_VIDEO_CACHE_MAX) {
+			const oldest = musicVideoCache.keys().next().value;
+			if (oldest !== undefined) musicVideoCache.delete(oldest);
+		}
 		musicVideoCache.set(key, found);
 	}
 	return found;
@@ -482,6 +539,16 @@ export function warmStream(track: MusicTrack | undefined): void {
 	}).catch(() => {});
 }
 
+/** Warm the server cache for a music video's audio stream URL by YouTube videoId. */
+export function warmVideoStream(videoId: string | undefined): void {
+	if (!videoId || !_config?.baseUrl) return;
+	const base = _config.baseUrl.replace(/\/+$/, "");
+	fetch(`${base}/playback/${encodeURIComponent(videoId)}?warm=1`, {
+		cache: "no-store",
+		mode: "no-cors",
+	}).catch(() => {});
+}
+
 // ============================================================
 // Helpers
 // ============================================================
@@ -512,6 +579,28 @@ export function trackToFracital(track: MusicTrack): Track {
 		cover: track.artwork,
 		explicit: track.explicit || false,
 		src: getStreamUrl(track),
+	};
+}
+
+/** Converts an artist music video into a playable queue Track backed by its YouTube audio + videoId. */
+export function musicVideoToFracital(video: ArtistMusicVideo, artist: { id?: string; name: string }): Track {
+	const base = _config?.baseUrl.replace(/\/+$/, "") || "";
+	const artists = splitArtistCredit(artist.name);
+	return {
+		source: "digital-library",
+		artistId: artist.id,
+		libraryId: `yt-${video.videoId}`,
+		id: `yt-${video.videoId}-${Math.random().toString(36).slice(2, 8)}`,
+		title: video.title,
+		artists: artists.length > 1 ? artists : artist.name,
+		album: "",
+		genre: "",
+		year: "",
+		cover: video.thumbnail,
+		explicit: false,
+		src: base ? `${base}/playback/${encodeURIComponent(video.videoId)}` : "",
+		videoId: video.videoId,
+		videoSeconds: video.seconds,
 	};
 }
 

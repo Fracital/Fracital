@@ -1,5 +1,5 @@
+import { patchSettingsFile } from "../libs/settingsFile";
 import { useSettingsStore } from "../store";
-import { SettingsPath } from "../types";
 import type { Extension, ExtensionSettings } from "./types";
 
 /** Every extension's settings live under this key of settings.json (so they sync with the account), by extension id. */
@@ -21,6 +21,6 @@ export const useExtensionSettings = <S extends ExtensionSettings>(extension: Ext
 export const saveExtensionSettings = async <S extends ExtensionSettings>(extension: Extension<S>, changes: Partial<S>) => {
 	const { settings, setSettings } = useSettingsStore.getState();
 	const all = { ...((settings[EXTENSIONS_SETTING] as Record<string, unknown> | undefined) ?? {}), [extension.id]: { ...extensionSettings(extension, settings), ...changes } };
-	await window.fr.fs.promises.writeFile(SettingsPath, JSON.stringify({ ...settings, [EXTENSIONS_SETTING]: all }, null, 4), "utf-8");
 	setSettings(EXTENSIONS_SETTING, all);
+	await patchSettingsFile({ [EXTENSIONS_SETTING]: all });
 };

@@ -4,8 +4,8 @@ import { IS_LOW_SPEC } from "./device";
 
 /** How often the background tabs are looked at; a tab sleeps within this long of its time running out. */
 const CHECK_MS = IS_LOW_SPEC ? 15_000 : 30_000;
-/** Hard cap on simultaneous awake background web tabs on 2-4 core / <=4 GB Chromebooks. */
-const MAX_AWAKE_BG_TABS_LOW_SPEC = 2;
+/** Hard cap on simultaneous awake background web tabs on 2-4 core / <=4 GB Chromebooks (audible tabs stay awake). */
+const MAX_AWAKE_BG_TABS_LOW_SPEC = 1;
 
 const isWebTab = (url: string) => !url.includes("about:");
 
@@ -33,10 +33,11 @@ export const startTabSleep = () => {
 
 	const enforceLowSpecCap = () => {
 		if (!IS_LOW_SPEC) return;
+		const store = useTabsStore.getState();
+		if (store.tabs.length <= MAX_AWAKE_BG_TABS_LOW_SPEC + 1) return;
 		const settings = useSettingsStore.getState().settings;
 		if (!tabSleepMinutes(settings)) return;
 		if (settings[TAB_VIEW_SETTING] === true && usePanelsStore.getState().tabViewOpen) return;
-		const store = useTabsStore.getState();
 		const { asleep } = useTabSleepStore.getState();
 		const { audible } = useTabAudioStore.getState();
 		const awakeBg = store.tabs.filter(tab => !tab.current && !asleep[tab.id] && !audible[tab.id] && isWebTab(tab.url)).sort((a, b) => (hiddenSince.get(a.id) ?? 0) - (hiddenSince.get(b.id) ?? 0));
@@ -46,8 +47,14 @@ export const startTabSleep = () => {
 		}
 	};
 
+	let lastFollowSig = "";
 	const follow = () => {
 		const { tabs } = useTabsStore.getState();
+		// Skip full scans when only a tab's title/favicon/history changed (not tab set or active tab).
+		let sig = "";
+		for (const tab of tabs) sig += `${tab.id}:${tab.current ? 1 : 0},`;
+		if (sig === lastFollowSig) return;
+		lastFollowSig = sig;
 		const sleep = useTabSleepStore.getState();
 		const now = Date.now();
 		const open = new Set<string>();

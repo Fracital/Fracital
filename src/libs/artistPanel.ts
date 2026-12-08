@@ -80,6 +80,10 @@ export function getArtistProfile(artistId: string, fresh = false): Promise<Artis
 			.then(r => (r.ok ? r.json() : { profile: null }))
 			.then(r => (r as { profile: ArtistProfile | null }).profile)
 			.catch(() => null);
+		if (profileCache.size >= 100) {
+			const oldest = profileCache.keys().next().value;
+			if (oldest !== undefined) profileCache.delete(oldest);
+		}
 		profileCache.set(artistId, p);
 	}
 	return p;

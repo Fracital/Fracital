@@ -1,14 +1,16 @@
 import { MagnifyingGlassIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
-import { type ChangeEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ChangeEvent, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aboutPages, getPageFromUrl, getQueryFromUrl } from "../libs/aboutPages";
 import { appRoot } from "../libs/cloak";
 import { navigationEvent } from "../libs/eventBus";
+import { useHolyAttr } from "../libs/holy-attr";
+import { recordSearch } from "../libs/omni/searchHistory";
 import { isSearchQuery, searchUrl, urlFromInput } from "../libs/searchEngines";
 import XOR from "../libs/XOR";
 import { useTabsStore } from "../store";
 import { HolyText } from "./common/HolyText";
-import { type OmniTarget, useOmniBox } from "./OmniBox";
+import { type OmniTarget, useOmniBox } from "../libs/omni/useOmniBox";
 import type { TabProps } from "./Tab";
 
 /**
@@ -29,7 +31,7 @@ interface SearchProps {
 	tab?: TabProps;
 }
 
-export const Search = ({ tab }: SearchProps) => {
+export const Search = memo(function Search({ tab }: SearchProps) {
 	// The open tab, not the whole list: every copy of the bar (one per tab) re-rendered on any tab's change.
 	const currentTab = useTabsStore(state => state.tabs.find(tab => tab.current === true));
 	const newTab = useTabsStore(state => state.newTab);
@@ -53,10 +55,13 @@ export const Search = ({ tab }: SearchProps) => {
 	const searchHandler = (query: string) => {
 		const q = query.trim();
 		if (!q) return;
+		if (isSearchQuery(q)) recordSearch(q);
 		const url = isSearchQuery(q) ? searchUrl(q) : urlFromInput(q);
 		const info = url.includes("about:") ? pageInfo(url) : { title: "New Tab", icon: null };
 		openUrl({ url, displayUrl: q, title: info.title, icon: info.icon });
 	};
+
+	const acceptHintAttr = useHolyAttr({ title: "Press Tab or Right Arrow to complete" });
 
 	// On large screens the bar is sized to its text (see URL_WIDTH below), so track what it shows.
 	const [text, setText] = useState("");
@@ -64,26 +69,29 @@ export const Search = ({ tab }: SearchProps) => {
 	const [typed, setTyped] = useState("");
 	const measureRef = useRef<HTMLSpanElement>(null);
 	const [textWidth, setTextWidth] = useState(0);
-	useLayoutEffect(() => {
-		if (measureRef.current) setTextWidth(measureRef.current.scrollWidth);
-	}, [text]);
 
 	// The bar shows the open tab's address when the tab or its address changes, not on every change to the tab (a
-	// title, the page's history), and never over what's being typed into it for that same tab.
+	// title, the page's history), and never over what's being typed into it for that same tab — unless the user
+	// explicitly triggered a navigation (Home button, back/forward, quick link, etc.), which bumps `navNonce`.
 	const shownTabId = useRef<string | undefined>(undefined);
+	const shownNavNonce = useRef<number | undefined>(undefined);
 	const currentId = currentTab?.id;
-	const currentAddress = currentTab?.displayUrl;
+	const currentAddress = currentTab?.displayUrl ?? currentTab?.url;
+	const currentNavNonce = currentTab?.navNonce;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: searchFocused is read, not followed: blurring must not put the address back over the typing.
 	useEffect(() => {
 		if (!inputRef.current || currentId === undefined || currentAddress === undefined) return;
 		const sameTab = shownTabId.current === currentId;
+		const userNavigated = sameTab && shownNavNonce.current !== currentNavNonce;
 		shownTabId.current = currentId;
-		if (sameTab && searchFocused) return;
+		shownNavNonce.current = currentNavNonce;
+		if (sameTab && searchFocused && !userNavigated) return;
 		inputRef.current.value = currentAddress;
 		setHasQuery(!!currentAddress);
 		setText(currentAddress);
 		setTyped("");
-	}, [currentId, currentAddress]);
+		if (userNavigated && searchFocused) inputRef.current.blur();
+	}, [currentId, currentAddress, currentNavNonce]);
 
 	// Only the bar of the tab on screen can have focus, so the hidden copies never open a dropdown.
 	const isCurrent = !tab || tab.current === true;
@@ -101,6 +109,10 @@ export const Search = ({ tab }: SearchProps) => {
 		},
 		onSubmitPlain: searchHandler,
 	});
+
+	useLayoutEffect(() => {
+		if (measureRef.current) setTextWidth(measureRef.current.scrollWidth);
+	}, [text, omni.ghost?.suffix]);
 
 	return (
 		<div
@@ -120,7 +132,7 @@ export const Search = ({ tab }: SearchProps) => {
 					`flex flex-1 min-w-0 ${URL_WIDTH} items-center bg-(--secondary) h-12 gap-1 rounded-2xl cursor-text duration-150` +
 					" " +
 					`
-                ${searchFocused ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-secondary)"}
+                ${searchFocused ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-primary)"}
             `
 				}
 				onMouseDown={() => {
@@ -133,9 +145,9 @@ export const Search = ({ tab }: SearchProps) => {
 				}}
 			>
 				<div className={"relative flex flex-1 min-w-0 items-center justify-start h-full z-10 overflow-hidden duration-150"}>
-					{/* Invisible copy of the text, only used to measure its width. */}
-					<span ref={measureRef} aria-hidden className="invisible absolute left-0 top-0 whitespace-pre font-semibold pointer-events-none">
-						{text ? text : <HolyText text="Search or enter a URL" />}
+					{/* Invisible copy of the text (plus any inline completion), only used to measure its width. */}
+					<span ref={measureRef} aria-hidden className="invisible absolute left-0 top-0 whitespace-pre font-medium pointer-events-none">
+						{text ? `${text}${omni.ghost?.suffix ?? ""}` : <HolyText text="Search or enter a URL" />}
 					</span>
 					<span
 						className={
@@ -149,12 +161,19 @@ export const Search = ({ tab }: SearchProps) => {
 					>
 						<HolyText text="Search or enter a URL" />
 					</span>
+					{/* Inline ghost completion ("rest of sentence") aligned pixel-for-pixel with the typed text. */}
+					{omni.ghost && (
+						<div aria-hidden className="pointer-events-none absolute inset-0 flex items-center pl-4 overflow-hidden whitespace-pre font-medium">
+							<span className="invisible">{typed}</span>
+							<span className="text-(--text-tertiary)/70">{omni.ghost.suffix}</span>
+						</div>
+					)}
 					<input
 						id="input"
 						ref={inputRef}
 						type="text"
 						{...omni.inputProps}
-						className="size-full min-w-0 pl-4 text-(--text-secondary) font-medium focus:outline-none focus:ring-0 z-10"
+						className="size-full min-w-0 pl-4 bg-transparent text-(--text-secondary) font-medium focus:outline-none focus:ring-0 z-10"
 						onFocus={() => {
 							setSearchFocused(true);
 						}}
@@ -170,6 +189,18 @@ export const Search = ({ tab }: SearchProps) => {
 						onKeyDown={omni.onKeyDown}
 					/>
 				</div>
+				{omni.ghost && (
+					<button
+						type="button"
+						ref={acceptHintAttr.ref}
+						{...acceptHintAttr.placeholder}
+						onMouseDown={e => e.preventDefault()}
+						onClick={() => omni.acceptGhost()}
+						className="shrink-0 px-1.5 py-0.5 rounded-md border border-(--border-primary)/60 bg-(--tertiary)/70 text-[10px] font-semibold text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 z-20"
+					>
+						<HolyText text="Tab" />
+					</button>
+				)}
 				<div className={"p-1.5 pl-0"}>
 					<button
 						type="button"
@@ -189,4 +220,4 @@ export const Search = ({ tab }: SearchProps) => {
 			{omni.dropdown}
 		</div>
 	);
-};
+});

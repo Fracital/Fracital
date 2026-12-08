@@ -31,13 +31,20 @@ import {
 	ChatBubbleLeftRightIcon,
 	ClockIcon,
 	NewspaperIcon,
+	ShoppingBagIcon,
+	LightBulbIcon,
+	Squares2X2Icon,
+	ArrowsRightLeftIcon,
+	PlusIcon,
+	ArrowUturnLeftIcon,
 } from "@heroicons/react/24/solid";
+import { isEmptySplitSlot, MAX_SPLIT_TILES, SPLIT_PRESETS_BY_COUNT } from "../libs/splitLayout";
 import { readBootAccount } from "../libs/bootCache";
 import { BarHoldContext, BarOpenHandle, BarSettingsMenu, BarSettingsPanel, useCollapsibleBar, useHoldBar, useHoverReveal, useNoHover } from "../components/CollapsibleBar";
 import { useHolyAttr } from "../libs/holy-attr";
 import { appRoot, portalTarget } from "../libs/cloak";
 import { StarIcon as StarIconOutline } from "@heroicons/react/24/outline";
-import { Suspense, useEffect, useState, useRef } from "react";
+import { memo, Suspense, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ShellButton } from "../components/ShellButton";
 import { useTabsStore, useSettingsStore, useTabLoadingStore, usePanelsStore } from "../store";
@@ -50,12 +57,15 @@ import type { linkProps } from "../views/Home";
 import { useModal } from "../components/Modal/ModalContext";
 import { QuickLinkEditor } from "../components/Modal/QuickLinkEditor";
 import { Modal } from "../components/Modal/Modal";
-import { changeProxy, TAB_VIEW_SETTING, getLogin, getProxy, isProxyEngine, type ProxyEngine } from "../types";
+import { changeProxy, TAB_VIEW_SETTING, tabsPosition, getLogin, getProxy, isProxyEngine, type ProxyEngine } from "../types";
 import { useStompStore } from "../libs/stompEngine";
+import { useScramjetStore } from "../libs/scramjetEngine";
+import { useScramjet3Store } from "../libs/scramjet3Engine";
 import { getMe, signOut } from "../libs/auth";
 import { useEngineVersions } from "../libs/proxyEngines";
 import { HolyText } from "../components/common/HolyText";
-import { PuzzlePieceIcon, ShieldCheckIcon, SparklesIcon } from "@heroicons/react/24/solid";
+import { CodeBracketIcon, PuzzlePieceIcon, ShieldCheckIcon, SparklesIcon } from "@heroicons/react/24/solid";
+import { openInStudio } from "../libs/studioNav";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 
 declare global {
@@ -77,7 +87,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 	// The account dropdown hangs below the top bar: keep the bar up while it's open.
 	useHoldBar(contextOpen);
 
-	const settings = useSettingsStore(state => state.settings);
+	const isLight = useSettingsStore(state => state.settings.brightness === "light");
 
 	const accountRef = useRef<HTMLDivElement>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
@@ -120,9 +130,9 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 	const hasStreak = useStreakStore(state => (state.streak?.current ?? 0) > 0);
 	const { ref: premiumRef, placeholder: premiumAttrs } = useHolyAttr({ title: "Premium", "aria-label": "Premium" });
 	const { ref: adminRef, placeholder: adminAttrs } = useHolyAttr({ title: "Admin", "aria-label": "Admin" });
-	const badgeHover = settings.brightness === "light" ? "hover:bg-[#ffffff30]" : "hover:bg-[#ffffff18]";
+	const badgeHover = isLight ? "hover:bg-[#ffffff30]" : "hover:bg-[#ffffff18]";
 	const openPremium = () => newTab({ id: createId(), url: "about:subscriptions", displayUrl: "about:subscriptions", title: "Premium", icon: null, current: true });
-	const menuItemCls = "group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer " + (settings.brightness === "light" ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]");
+	const menuItemCls = "group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer " + (isLight ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]");
 
 	return (
 		<>
@@ -148,7 +158,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 				<div
 					ref={menuRef}
 					className={
-						"absolute flex flex-col items-center gap-1 top-[calc(20px+28px)] -right-3 bg-(--secondary) inset-shadow-(--inset-shadow-secondary) rounded-xl z-10 duration-150 overflow-hidden" +
+						"absolute flex flex-col items-center gap-1 top-[calc(20px+28px)] -right-3 bg-(--secondary) inset-shadow-(--inset-shadow-primary) rounded-xl z-10 duration-150 overflow-hidden" +
 						" " +
 						`
                     ${contextOpen ? "" : "-translate-y-2 opacity-0 pointer-events-none"}
@@ -169,7 +179,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								"group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer" +
 								" " +
 								`
-                            ${settings.brightness === "light" ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
+                            ${isLight ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
                         `
 							}
 							onClick={() => {
@@ -205,7 +215,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								"group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer" +
 								" " +
 								`
-                            ${settings.brightness === "light" ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
+                            ${isLight ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
                         `
 							}
 							onClick={() => {
@@ -228,7 +238,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								"group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer" +
 								" " +
 								`
-                            ${settings.brightness === "light" ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
+                            ${isLight ? "hover:bg-[#00000018]" : "hover:bg-[#ffffff10]"}
                         `
 							}
 							onClick={() => {
@@ -250,7 +260,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								"group flex items-center justify-between gap-5 w-[calc(100%)] p-2 pl-3 pr-2 rounded-md leading-none text-(--text-secondary) hover:text-(--text-primary) duration-100 cursor-pointer" +
 								" " +
 								`
-                            ${settings.brightness === "light" ? "hover:bg-[#00000018] hover:text-[#ff5656] hover:text-shadow-[0_0_6px_#00000040]" : "hover:bg-[#ffffff10] hover:text-[#d03b3b]"}
+                            ${isLight ? "hover:bg-[#00000018] hover:text-[#ff5656] hover:text-shadow-[0_0_6px_#00000040]" : "hover:bg-[#ffffff10] hover:text-[#d03b3b]"}
                         `
 							}
 							onClick={async () => {
@@ -267,7 +277,7 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								"flex justify-between items-center gap-6 w-full rounded-lg bg-(--tertiary) overflow-hidden" +
 								" " +
 								`
-                            ${settings.brightness === "light" ? "" : ""}
+                            ${isLight ? "" : ""}
                         `
 							}
 						>
@@ -285,12 +295,12 @@ export const UserCard = ({ id, display, handle, avatar }: UserProps) => {
 								<StreakBadge className={`p-1 rounded-md ${badgeHover}`} />
 								{isPremium && (
 									<button type="button" ref={premiumRef} {...premiumAttrs} className={`p-1 rounded-md duration-150 cursor-pointer ${badgeHover}`} onClick={openPremium}>
-										<CheckBadgeIcon className={`size-5 stroke-0.5 ${settings.brightness === "light" ? "text-[#9fc8ff]" : "text-[#398fff]"}`} />
+										<CheckBadgeIcon className={`size-5 stroke-0.5 ${isLight ? "text-[#9fc8ff]" : "text-[#398fff]"}`} />
 									</button>
 								)}
 								{isAdmin && (
 									<span ref={adminRef} {...adminAttrs} className={`p-1.5 rounded-md duration-150 ${badgeHover}`}>
-										<WrenchScrewdriverIcon className={`size-4 ${settings.brightness === "light" ? "text-[#eef370]" : "text-[#dbe050]"}`} />
+										<WrenchScrewdriverIcon className={`size-4 ${isLight ? "text-[#eef370]" : "text-[#dbe050]"}`} />
 									</span>
 								)}
 								{!(hasStreak || isPremium || isAdmin) && <HolyText className="text-xs font-medium whitespace-nowrap text-[#ffffff68] cursor-default pr-1.5" text="No Badges" />}
@@ -330,10 +340,9 @@ const Shell = () => {
 	const newTab = useTabsStore(state => state.newTab);
 	const currentTab = useTabsStore(state => state.tabs.find(tab => tab.current === true));
 	const tabCount = useTabsStore(state => state.tabs.length);
-	const updateTab = useTabsStore(state => state.updateTab);
 	const currentTabLoading = useTabLoadingStore(state => (currentTab ? Boolean(state.loading[currentTab.id]) : false));
 
-	const settings = useSettingsStore(state => state.settings);
+	const isLight = useSettingsStore(state => state.settings.brightness === "light");
 
 	const [proxy, setProxy] = useState<ProxyEngine>("st");
 	const proxyUserChangedRef = useRef(false);
@@ -342,7 +351,7 @@ const Shell = () => {
 
 	const [isFullscreen, setIsFullscreen] = useState<boolean>(Boolean(document.fullscreenElement));
 
-	const dark = settings.brightness !== "light";
+	const dark = !isLight;
 	const bar = useCollapsibleBar("shellBar");
 	const noHover = useNoHover();
 	const overlayRef = useRef<HTMLDivElement>(null);
@@ -369,9 +378,13 @@ const Shell = () => {
 	const { ref: menuHomeRef, placeholder: menuHomeAttrs } = useHolyAttr({ title: "Home", "aria-label": "Home" });
 
 	const versions = useEngineVersions();
-	const { uv: uvVersion, sj: sjVersion } = versions;
-	const engines: ProxyEngine[] = ["st", "sj", "uv"];
+	const { uv: uvVersion, sj: sjVersion, sj3: sj3Version } = versions;
+	const engines: ProxyEngine[] = ["st", "sj", "sj3", "uv"];
 	const shownProxy: ProxyEngine = engines.includes(proxy) ? proxy : "st";
+	const sjStatus = useScramjetStore(state => state.status);
+	const sjState = sjStatus === "booting" ? "starting" : sjStatus === "failed" ? "failed" : null;
+	const sj3Status = useScramjet3Store(state => state.status);
+	const sj3State = sj3Status === "booting" ? "starting" : sj3Status === "failed" ? "failed" : null;
 	const stompStatus = useStompStore(state => state.status);
 	const stompStale = useStompStore(state => state.stale);
 	// The controller's build string (version plus commit), known once it booted.
@@ -497,7 +510,8 @@ const Shell = () => {
 
 	/** The current tab back to the new tab page. */
 	const goHome = () => {
-		if (currentTab) updateTab(currentTab.id, { url: "about:newtab", displayUrl: "about:newtab", title: "New Tab", icon: null });
+		if (!currentTab) return;
+		navigationEvent({ url: "about:newtab", displayUrl: "about:newtab", title: "New Tab", icon: null, id: currentTab.id });
 	};
 
 	const openPage = (url: string, title: string, icon: React.ReactNode = null) => newTab({ id: createId(), url, displayUrl: url, title, icon, current: true });
@@ -532,14 +546,18 @@ const Shell = () => {
 		return () => window.removeEventListener("account-upd", load);
 	}, []);
 
-	const engineName = (engine: ProxyEngine) => (engine === "st" ? <HolyText text="Stomp" /> : engine === "uv" ? "UV" : "Scramjet");
+	const engineName = (engine: ProxyEngine) => (engine === "st" ? <HolyText text="Stomp" /> : engine === "uv" ? "UV" : engine === "sj3" ? <HolyText text="Scramjet v3" /> : "Scramjet");
 	const check = (on: boolean) => (on ? <CheckIcon className="size-4" /> : null);
 	// An engine as a menu row: its name and version (a data value).
 	const engineItem = (engine: ProxyEngine): MenuItem => ({
 		title: (
-			<span className="flex items-center gap-2">
-				{engineName(engine)}
-				{versions[engine] && <span className="text-xs font-medium text-(--text-tertiary)">{versions[engine]}</span>}
+			<span className="flex items-center gap-2 min-w-0">
+				<span className="shrink-0">{engineName(engine)}</span>
+				{versions[engine] && (
+					<span className="min-w-0 max-w-44 truncate text-xs font-medium text-(--text-tertiary)" title={versions[engine]}>
+						{versions[engine]}
+					</span>
+				)}
 			</span>
 		),
 		icon: check(engine === shownProxy),
@@ -565,7 +583,7 @@ const Shell = () => {
 			isHistoryNavigation: true,
 		} as any);
 	};
-	const navButtonClass = `group flex p-2 rounded-full cursor-pointer inset-shadow-[0_0_0_2px_transparent] hover:inset-shadow-[0_0_0_2px_var(--accent)] duration-150 ${settings.brightness === "light" ? "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-[#00000018]" : "text-(--text-primary) hover:text-(--text-secondary) hover:bg-[#ffffff10]"}`;
+	const navButtonClass = `group flex p-2 rounded-full cursor-pointer inset-shadow-[0_0_0_2px_transparent] hover:inset-shadow-[0_0_0_2px_var(--accent)] duration-150 ${isLight ? "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-[#00000018]" : "text-(--text-primary) hover:text-(--text-secondary) hover:bg-[#ffffff10]"}`;
 	/** Refresh, back, forward and favorite: in the bar, or in the compact menu on tiny screens with a home button in front. */
 	const navPill = (inBar: boolean) => (
 		<div ref={inBar ? navButtonsRef : undefined} className="flex items-center justify-center gap-0.5 p-1.5 bg-(--secondary) inset-shadow-(--inset-shadow-primary) rounded-full duration-150">
@@ -621,12 +639,15 @@ const Shell = () => {
 		items.push(
 			{ title: <HolyText text="Settings" />, icon: <Cog6ToothIcon className="size-5" />, onClick: () => openPage("about:settings", "Settings", <Cog6ToothIcon className="size-5" />) },
 			{ title: <HolyText text="File Manager" />, icon: <FolderIcon className="size-5" />, onClick: () => openPage("about:files", "File Manager", <FolderIcon className="size-4.5" />) },
+			{ title: <HolyText text="Studio" />, icon: <CodeBracketIcon className="size-5" />, onClick: () => openInStudio() },
 			{ title: <HolyText text="Games" />, icon: <PlayIcon className="size-5" />, onClick: () => openPage("about:games", "Games", <PlayIcon className="size-4.5" />) },
 			{ title: <HolyText text="History" />, icon: <ClockIcon className="size-5" />, onClick: () => openPage("about:history", "History", <ClockIcon className="size-4.5" />) },
 			{ title: <HolyText text="Extensions" />, icon: <PuzzlePieceIcon className="size-5" />, onClick: () => openPage("about:extensions", "Extensions", <PuzzlePieceIcon className="size-4.5" />) },
+			{ title: <HolyText text="Web Store" />, icon: <ShoppingBagIcon className="size-5" />, onClick: () => openPage("about:store", "Web Store", <ShoppingBagIcon className="size-4.5" />) },
 			{ title: <HolyText text="Music" />, icon: <MusicalNoteIcon className="size-5" />, onClick: () => openLibraryPage("") },
 			{ title: <HolyText text="Chat" />, icon: <ChatBubbleLeftRightIcon className="size-5" />, onClick: () => openPage("about:chat", "Chat", <ChatBubbleLeftRightIcon className="size-4.5" />) },
 			{ title: <HolyText text="Blog" />, icon: <NewspaperIcon className="size-5" />, onClick: () => openPage("about:blog", "Blog", <NewspaperIcon className="size-4.5" />) },
+			{ title: <HolyText text="Feedback" />, icon: <LightBulbIcon className="size-5" />, onClick: () => openPage("about:feedback", "Feedback", <LightBulbIcon className="size-4.5" />) },
 		);
 		items.push(sep);
 		if (accountinfo) {
@@ -643,7 +664,11 @@ const Shell = () => {
 				{ title: <HolyText text="Logout" />, icon: <ArrowLeftStartOnRectangleIcon className="size-5" />, onClick: () => void signOut() },
 			);
 		} else {
-			items.push({ title: <HolyText text="Sign in" />, icon: <UserCircleIcon className="size-5" />, onClick: () => openPage("about:account", "Fracital Account") });
+			items.push(
+				// Absolute: on a decoy host a relative path would stay on the decoy, which doesn't serve it.
+				{ title: <HolyText text="Privacy Policy" />, icon: <InformationCircleIcon className="size-5" />, onClick: () => openPage("https://fracit.al/privacy", "Privacy Policy") },
+				{ title: <HolyText text="Sign in" />, icon: <UserCircleIcon className="size-5" />, onClick: () => openPage("about:account", "Fracital Account") },
+			);
 		}
 		// The account card sits at the bottom, as in the account dropdown.
 		if (accountinfo) {
@@ -680,15 +705,194 @@ const Shell = () => {
 
 	const { ref: menuTriggerRef, placeholder: menuTriggerAttrs } = useHolyAttr({ title: "Menu", "aria-label": "Menu" });
 
+	const [smallScreen, setSmallScreen] = useState(() => (typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false));
+	useEffect(() => {
+		const mq = window.matchMedia("(max-width: 1023px)");
+		const update = () => setSmallScreen(mq.matches);
+		update();
+		mq.addEventListener("change", update);
+		return () => mq.removeEventListener("change", update);
+	}, []);
+
 	/** Opens the tab view, which holds the tabs while the tab view setting is on. Shows the tab count. */
-	const tabView = settings[TAB_VIEW_SETTING] === true;
+	const tabView = useSettingsStore(state => state.settings[TAB_VIEW_SETTING] === true);
+	const compactTabs = useSettingsStore(state => state.settings["compact-tabs"] === true);
+	const tabsPos = useSettingsStore(state => tabsPosition(state.settings));
+	const horizontalTabs = !tabView && (tabsPos === "top" || tabsPos === "bottom");
+	const sideTabsHideable = !tabView && (tabsPos === "left" || tabsPos === "right") && compactTabs && smallScreen;
+	const showTabBarToggle = horizontalTabs || sideTabsHideable;
 	const tabViewOpen = usePanelsStore(state => state.tabViewOpen);
 	const setTabViewOpen = usePanelsStore(state => state.setTabViewOpen);
+	const horizontalTabsOpen = usePanelsStore(state => state.horizontalTabsOpen);
+	const setHorizontalTabsOpen = usePanelsStore(state => state.setHorizontalTabsOpen);
+	const sideTabsOpen = usePanelsStore(state => state.sideTabsOpen);
+	const setSideTabsOpen = usePanelsStore(state => state.setSideTabsOpen);
+	const tabBarOpen = horizontalTabs ? horizontalTabsOpen : sideTabsOpen;
+	const activeSplit = useTabsStore(state => {
+		const cur = state.tabs.find(t => t.current);
+		if (!cur) return null;
+		const s = state.splits.find(g => g.tabIds.includes(cur.id));
+		if (!s) return null;
+		const validCount = s.tabIds.filter(id => isEmptySplitSlot(id) || state.tabs.some(t => t.id === id)).length;
+		return validCount >= 2 ? s : null;
+	});
+	const activeSplitCount = activeSplit?.tabIds.length ?? 0;
+	const { ref: splitBtnRef, placeholder: splitBtnAttrs } = useHolyAttr({
+		title: activeSplit ? `Split view (${activeSplitCount} tiles)` : "Open split view",
+		"aria-label": activeSplit ? `Split view (${activeSplitCount} tiles)` : "Open split view",
+	});
 	const { ref: tabViewRef, placeholder: tabViewAttrs } = useHolyAttr({ title: tabViewOpen ? "Close tabs" : "Show tabs", "aria-label": tabViewOpen ? "Close tabs" : "Show tabs" });
-	const tabViewButton = tabView && (
-		<ShellButton ref={tabViewRef} {...tabViewAttrs} aria-pressed={tabViewOpen} onClick={() => setTabViewOpen(!tabViewOpen)}>
-			<TabCountIcon count={tabCount} className="size-8" />
-		</ShellButton>
+	const tabBarToggleLabel = horizontalTabs ? (horizontalTabsOpen ? "Hide tab bar" : "Show tab bar") : sideTabsOpen ? "Hide tab panel" : "Show tab panel";
+	const { ref: horizontalTabsRef, placeholder: horizontalTabsAttrs } = useHolyAttr({ title: tabBarToggleLabel, "aria-label": tabBarToggleLabel });
+	const tabBarChevronClass = horizontalTabs
+		? (tabsPos === "top" && horizontalTabsOpen) || (tabsPos === "bottom" && !horizontalTabsOpen)
+			? "rotate-180"
+			: ""
+		: (tabsPos === "left" && sideTabsOpen) || (tabsPos === "right" && !sideTabsOpen)
+			? "rotate-90"
+			: "-rotate-90";
+	const openSplitMenu = (e: React.MouseEvent<HTMLElement>) => {
+		const store = useTabsStore.getState();
+		const cur = store.tabs.find(t => t.current);
+		if (!cur) return;
+		const rect = e.currentTarget.getBoundingClientRect();
+		const split = store.splits.find(g => g.tabIds.includes(cur.id));
+		const items: MenuItem[] = [];
+		if (!split) {
+			items.push(
+				{ title: <HolyText text="Split side by side" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("cols2") },
+				{ title: <HolyText text="Split top & bottom" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("rows2") },
+			);
+			const others = store.tabs.filter(t => t.id !== cur.id).slice(0, 10);
+			if (others.length > 0) {
+				items.push({
+					title: <HolyText text="Split with open tab" />,
+					icon: <PlusIcon className="size-4.5" />,
+					onClick: () => undefined,
+					children: others.map(t => ({
+						title: t.title || t.displayUrl || "Tab",
+						icon: null,
+						onClick: () => store.splitTabs(cur.id, t.id),
+					})),
+				});
+			}
+		} else {
+			const count = split.tabIds.length;
+			const emptySlotId = split.tabIds.find(isEmptySplitSlot);
+			const presets = SPLIT_PRESETS_BY_COUNT[(count >= 4 ? 4 : count === 3 ? 3 : 2) as 2 | 3 | 4];
+			for (const p of presets) {
+				items.push({
+					title: <HolyText text={p.label} />,
+					icon: split.preset === p.id ? <CheckIcon className="size-4 text-(--accent)" /> : <Squares2X2Icon className="size-4 opacity-60" />,
+					onClick: () => store.setSplitPreset(split.id, p.id),
+				});
+			}
+			if (!emptySlotId && count < MAX_SPLIT_TILES) {
+				items.push({
+					title: <HolyText text={`Add tile (${count}/${MAX_SPLIT_TILES})`} />,
+					icon: <PlusIcon className="size-4.5" />,
+					onClick: () => store.openSplitSlot(),
+				});
+				const available = store.tabs.filter(t => !split.tabIds.includes(t.id)).slice(0, 10);
+				if (available.length > 0) {
+					items.push({
+						title: <HolyText text="Add open tab to split" />,
+						icon: <PlusIcon className="size-4.5" />,
+						onClick: () => undefined,
+						children: available.map(t => ({
+							title: t.title || t.displayUrl || "Tab",
+							icon: null,
+							onClick: () => store.splitTabs(cur.id, t.id),
+						})),
+					});
+				}
+			}
+			if (emptySlotId) {
+				items.push({
+					title: <HolyText text="Cancel empty slot" />,
+					icon: <ArrowUturnLeftIcon className="size-4.5" />,
+					onClick: () => store.dismissSplitSlot(split.id, emptySlotId),
+				});
+			}
+			items.push(
+				{ title: <HolyText text="Rotate tiles" />, icon: <ArrowsRightLeftIcon className="size-4.5" />, onClick: () => store.rotateSplitTiles(split.id) },
+				{ title: <HolyText text="Reset tile sizes" />, icon: <ArrowPathIcon className="size-4.5" />, onClick: () => store.setSplitRatios(split.id, { splitX: 0.5, splitY: 0.5, splitX2: 0.67 }) },
+				{ title: <HolyText text="Un-tile split" />, icon: <ArrowUturnLeftIcon className="size-4.5" />, onClick: () => store.unsplitGroup(split.id) },
+			);
+		}
+		setContextMenu({ x: rect.right, y: rect.bottom + 8, visible: true, items, align: "end" });
+	};
+	const splitButton = currentTab ? (
+		<button
+			type="button"
+			ref={splitBtnRef}
+			{...splitBtnAttrs}
+			aria-haspopup={activeSplit ? "menu" : undefined}
+			aria-pressed={Boolean(activeSplit)}
+			onClick={e => {
+				if (!activeSplit) {
+					useTabsStore.getState().openSplitSlot("cols2");
+					return;
+				}
+				openSplitMenu(e);
+			}}
+			onContextMenu={e => {
+				e.preventDefault();
+				openSplitMenu(e);
+			}}
+			className={`group flex shrink-0 items-center justify-center gap-1 rounded-full cursor-pointer duration-200 ${
+				activeSplit
+					? "h-9 px-2.5 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-accent)"
+					: "p-0.5 text-(--text-secondary) hover:text-(--text-primary)"
+			}`}
+		>
+			<Squares2X2Icon className={activeSplit ? "size-4.5 text-(--accent)" : "size-6"} />
+			{activeSplit && <span className="text-xs font-bold tabular-nums leading-none">{activeSplitCount}</span>}
+		</button>
+	) : null;
+	const tabViewButton = (
+		<div
+			aria-hidden={!tabView}
+			inert={!tabView}
+			className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+				tabView ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"
+			}`}
+		>
+			<div className="min-w-0 overflow-hidden">
+				<ShellButton
+					ref={tabViewRef}
+					{...tabViewAttrs}
+					aria-pressed={tabViewOpen}
+					className={compact ? "p-0.5 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) aria-pressed:inset-shadow-(--inset-shadow-accent)" : undefined}
+					onClick={() => setTabViewOpen(!tabViewOpen)}
+				>
+					<TabCountIcon count={tabCount} className="size-8" />
+				</ShellButton>
+			</div>
+		</div>
+	);
+	const horizontalTabsButton = (
+		<div
+			aria-hidden={!showTabBarToggle}
+			inert={!showTabBarToggle}
+			className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+				showTabBarToggle ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"
+			}`}
+		>
+			<div className="min-w-0 overflow-hidden">
+				<button
+					type="button"
+					ref={horizontalTabsRef}
+					{...horizontalTabsAttrs}
+					aria-pressed={tabBarOpen}
+					onClick={() => (horizontalTabs ? setHorizontalTabsOpen(!horizontalTabsOpen) : setSideTabsOpen(!sideTabsOpen))}
+					className="group flex shrink-0 items-center gap-0.5 h-9 px-2 rounded-full bg-(--secondary) text-(--text-secondary) hover:text-(--text-primary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) cursor-pointer duration-200"
+				>
+					<TabCountIcon count={tabCount} className="size-7" />
+					<ChevronDownIcon className={`size-3.5 text-(--text-tertiary) group-hover:text-(--text-primary) transition-transform duration-200 ${tabBarChevronClass}`} />
+				</button>
+			</div>
+		</div>
 	);
 	const openCompactMenu = (e: React.MouseEvent<HTMLElement>) => {
 		const rect = e.currentTarget.getBoundingClientRect();
@@ -697,8 +901,8 @@ const Shell = () => {
 		setContextMenu({ ...anchor, visible: true, items: compactMenu(anchor), align: "end" });
 	};
 	const compactTrigger = (
-		<button ref={menuTriggerRef} {...menuTriggerAttrs} aria-haspopup="menu" className="group flex shrink-0 items-center gap-1.5 p-1 pl-2 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary) hover:inset-shadow-(--inset-shadow-accent) cursor-pointer duration-200" onClick={openCompactMenu}>
-			<Bars3Icon className="size-5 text-(--text-secondary) group-hover:text-(--text-primary) duration-150" />
+		<button ref={menuTriggerRef} {...menuTriggerAttrs} aria-haspopup="menu" className="group flex shrink-0 items-center gap-1.5 p-1 pl-2 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) cursor-pointer duration-200" onClick={openCompactMenu}>
+			<Bars3Icon className="size-5.5 stroke-[0.5] stroke-current text-(--text-secondary) group-hover:text-(--text-primary) duration-150" />
 			{accountinfo?.avatar ? (
 				typeof accountinfo.avatar === "string" ? (
 					<img src={accountinfo.avatar} alt="" className="size-7 rounded-full pointer-events-none select-none" />
@@ -717,14 +921,14 @@ const Shell = () => {
 				<div className="flex flex-1 min-w-0 items-center justify-start gap-2.5">
 					{/* On tiny screens home and the nav buttons live in the compact menu; hiding the whole group lets the search sit flush left. */}
 					<div className={`relative items-center justify-center gap-1 ${tiny ? "hidden" : "flex"}`}>
-						<button className="group relative flex items-center justify-center mr-1 cursor-pointer" title={`Home - Go to the homepage`} onMouseDown={goHome}>
+						<button type="button" className="group relative flex items-center justify-center mr-1 cursor-pointer" title={`Home - Go to the homepage`} onClick={goHome}>
 							<FracitalLogo className="size-9 group-hover:-translate-y-1 group-hover:opacity-0 duration-150 pointer-events-none" />
 							<HomeIcon
 								className={
 									"absolute size-7 text-(--text-secondary) opacity-0 translate-y-1 group-hover:text-(--text-primary) group-hover:opacity-100 group-hover:translate-y-0 pointer-events-none duration-150" +
 									" " +
 									`
-                            ${settings.brightness === "light" ? "text-(--text-secondary)" : "text-(--text-primary)"}
+                            ${isLight ? "text-(--text-secondary)" : "text-(--text-primary)"}
                         `
 								}
 							/>
@@ -739,70 +943,16 @@ const Shell = () => {
 					{compact ? (
 						<>
 							{tabViewButton}
-							{barToggle("flex shrink-0 items-center justify-center p-2 rounded-full bg-(--secondary) text-(--text-secondary) inset-shadow-(--inset-shadow-secondary) hover:inset-shadow-(--inset-shadow-accent) hover:text-(--text-primary) cursor-pointer duration-200")}
+							{horizontalTabsButton}
+							{splitButton}
+							{barToggle("flex shrink-0 items-center justify-center p-2 rounded-full bg-(--secondary) text-(--text-secondary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) hover:text-(--text-primary) cursor-pointer duration-200")}
 							{compactTrigger}
 						</>
 					) : (
 						<>
 							{tabViewButton}
-							<ShellButton
-								title="Page selector"
-								onClick={(e: React.MouseEvent) => {
-									const items: MenuItem[] = [
-										{
-											title: "File Manager",
-											onClick: () => {
-												newTab({
-													id: createId(),
-													title: "File Manager",
-													url: "about:files",
-													icon: <FolderIcon className="size-4.5" />,
-													displayUrl: "about:files",
-												});
-											},
-											icon: <FolderIcon className="size-4.5" />,
-										},
-										{
-											title: "Games",
-											onClick: () => {
-												newTab({
-													id: createId(),
-													title: "Games",
-													url: "about:games",
-													icon: <PlayIcon className="size-4.5" />,
-													displayUrl: "about:games",
-												});
-											},
-											icon: <PlayIcon className="size-4.5" />,
-										},
-										{
-											title: "Music",
-											onClick: () => openLibraryPage(""),
-											icon: <MusicalNoteIcon className="size-4.5" />,
-										},
-										{
-											title: <HolyText text="History" />,
-											onClick: () => openPage("about:history", "History", <ClockIcon className="size-4.5" />),
-											icon: <ClockIcon className="size-4.5" />,
-										},
-										{
-											title: <HolyText text="Extensions" />,
-											onClick: () => openPage("about:extensions", "Extensions", <PuzzlePieceIcon className="size-4.5" />),
-											icon: <PuzzlePieceIcon className="size-4.5" />,
-										},
-										{
-											title: <HolyText text="Blog" />,
-											onClick: () => openPage("about:blog", "Blog", <NewspaperIcon className="size-4.5" />),
-											icon: <NewspaperIcon className="size-4.5" />,
-										},
-									];
-
-									const rect = e.currentTarget.getBoundingClientRect();
-									setContextMenu({ x: rect.right, y: rect.bottom + 8, visible: true, items, align: "end" });
-								}}
-							>
-								<Bars3Icon className="size-5.5 stroke-1 stroke-current" />
-							</ShellButton>
+							{horizontalTabsButton}
+							{splitButton}
 							<ShellButton
 								title={isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
 								onClick={() => {
@@ -838,7 +988,7 @@ const Shell = () => {
 									"group relative flex justify-center items-center min-h-5 p-2 px-3 gap-1 rounded-full bg-(--secondary) cursor-pointer duration-200" +
 									" " +
 									`
-                    inset-shadow-(--inset-shadow-secondary)
+                    inset-shadow-(--inset-shadow-primary)
                     hover:inset-shadow-[0_0_0_2px_var(--accent)]
                 `
 								}
@@ -883,6 +1033,22 @@ const Shell = () => {
 											<span className="max-w-16 truncate text-(--text-tertiary) group-hover:text-(--text-primary) font-semibold duration-150" title={sjVersion}>
 												{sjVersion}
 											</span>
+											{sjState && <HolyText as="span" className="text-(--text-tertiary) group-hover:text-(--text-primary) font-medium text-sm duration-150" text={sjState} />}
+										</div>
+										<div
+											className={
+												"flex items-center justify-center gap-2 duration-150" +
+												" " +
+												`
+                                ${shownProxy === "sj3" ? "" : "absolute opacity-0 pointer-events-none"}
+                            `
+											}
+										>
+											<HolyText as="span" className="text-(--text-secondary) group-hover:text-(--text-primary) font-bold text-lg duration-150" text="Scramjet v3" />
+											<span className="max-w-16 truncate text-(--text-tertiary) group-hover:text-(--text-primary) font-semibold duration-150" title={sj3Version}>
+												{sj3Version}
+											</span>
+											{sj3State && <HolyText as="span" className="text-(--text-tertiary) group-hover:text-(--text-primary) font-medium text-sm duration-150" text={sj3State} />}
 										</div>
 										<div
 											className={
@@ -908,7 +1074,7 @@ const Shell = () => {
 								dark={dark}
 								title="Top bar"
 								trigger={(toggle, open) => (
-									<div className={`flex items-center rounded-full bg-(--secondary) text-(--text-secondary) duration-200 inset-shadow-(--inset-shadow-secondary) hover:inset-shadow-(--inset-shadow-accent) ${open ? "inset-shadow-(--inset-shadow-accent)" : ""}`}>
+									<div className={`flex items-center rounded-full bg-(--secondary) text-(--text-secondary) duration-200 inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) ${open ? "inset-shadow-(--inset-shadow-accent)" : ""}`}>
 										{barToggle("flex items-center justify-center p-2 pr-1 rounded-l-full hover:text-(--text-primary) cursor-pointer duration-200", e => {
 											e.preventDefault();
 											toggle();
@@ -919,6 +1085,87 @@ const Shell = () => {
 									</div>
 								)}
 							/>
+							<ShellButton
+								title="Page selector"
+								onClick={(e: React.MouseEvent) => {
+									const items: MenuItem[] = [
+										{
+											title: "File Manager",
+											onClick: () => {
+												newTab({
+													id: createId(),
+													title: "File Manager",
+													url: "about:files",
+													icon: <FolderIcon className="size-4.5" />,
+													displayUrl: "about:files",
+												});
+											},
+											icon: <FolderIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="Studio" />,
+											onClick: () => openInStudio(),
+											icon: <CodeBracketIcon className="size-4.5" />,
+										},
+										{
+											title: "Games",
+											onClick: () => {
+												newTab({
+													id: createId(),
+													title: "Games",
+													url: "about:games",
+													icon: <PlayIcon className="size-4.5" />,
+													displayUrl: "about:games",
+												});
+											},
+											icon: <PlayIcon className="size-4.5" />,
+										},
+										{
+											title: "Music",
+											onClick: () => openLibraryPage(""),
+											icon: <MusicalNoteIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="History" />,
+											onClick: () => openPage("about:history", "History", <ClockIcon className="size-4.5" />),
+											icon: <ClockIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="Extensions" />,
+											onClick: () => openPage("about:extensions", "Extensions", <PuzzlePieceIcon className="size-4.5" />),
+											icon: <PuzzlePieceIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="Web Store" />,
+											onClick: () => openPage("about:store", "Web Store", <ShoppingBagIcon className="size-4.5" />),
+											icon: <ShoppingBagIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="Blog" />,
+											onClick: () => openPage("about:blog", "Blog", <NewspaperIcon className="size-4.5" />),
+											icon: <NewspaperIcon className="size-4.5" />,
+										},
+										{
+											title: <HolyText text="Feedback" />,
+											onClick: () => openPage("about:feedback", "Feedback", <LightBulbIcon className="size-4.5" />),
+											icon: <LightBulbIcon className="size-4.5" />,
+										},
+									];
+									if (!accountinfo) {
+										// Signed-in users get Privacy Policy in the account dropdown; expose it here for signed-out visitors.
+										items.push(sep, {
+											title: <HolyText text="Privacy Policy" />,
+											onClick: () => openPage("https://fracit.al/privacy", "Privacy Policy"),
+											icon: <InformationCircleIcon className="size-4.5" />,
+										});
+									}
+
+									const rect = e.currentTarget.getBoundingClientRect();
+									setContextMenu({ x: rect.right, y: rect.bottom + 8, visible: true, items, align: "end" });
+								}}
+							>
+								<Bars3Icon className="size-5.5 stroke-[0.5] stroke-current" />
+							</ShellButton>
 							{accountinfo ? (
 								<UserCard
 									avatar={
@@ -934,7 +1181,7 @@ const Shell = () => {
 													"size-7" +
 													" " +
 													`
-								${settings.brightness === "light" ? "text-(--text-secondary)" : "text-(--text-primary)"}
+								${isLight ? "text-(--text-secondary)" : "text-(--text-primary)"}
 							`
 												}
 											/>
@@ -951,7 +1198,7 @@ const Shell = () => {
 										" " +
 										"cursor-pointer" +
 										`
-                        ${settings.brightness === "light" ? "text-(--text-secondary)" : "text-(--text-primary)"}
+                        ${isLight ? "text-(--text-secondary)" : "text-(--text-primary)"}
                     `
 									}
 									onClick={() => {
@@ -997,4 +1244,4 @@ const Shell = () => {
 	);
 };
 
-export default Shell;
+export default memo(Shell);

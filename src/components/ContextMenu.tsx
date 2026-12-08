@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "@heroicons/react/24/solid";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { portalTarget } from "../libs/cloak";
+import { getCloakShadowRoot, portalTarget } from "../libs/cloak";
 import { handleImg } from "../libs/imgHandler";
 import { useSettingsStore } from "../store";
 import { useHoldBar } from "./CollapsibleBar";
@@ -173,10 +173,20 @@ export const ContextMenu = ({ items, position, onClose, align = "start" }: MenuP
 		onClose();
 	};
 
-	// Portaled to the app root: a transformed, filtered or contained ancestor would otherwise make this
-	// fixed menu position against (and be clipped by) that ancestor instead of the window.
+	const fsEl = (getCloakShadowRoot()?.fullscreenElement ?? document.fullscreenElement) as HTMLElement | null;
+	const target = fsEl && fsEl.tagName !== "IFRAME" && fsEl.tagName !== "VIDEO" ? fsEl : portalTarget();
+
+	// Portaled to the app root (or active fullscreen container so menus stay above the fullscreen top layer):
+	// a transformed, filtered or contained ancestor would otherwise clip this fixed menu.
 	return createPortal(
-		<div ref={menuRef} className="fixed z-50 min-w-[180px] p-1.5 overflow-y-auto overscroll-contain text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) rounded-xl shadow-lg translate-y-2 opacity-0" style={{ top: adjustedPos.y, left: adjustedPos.x, maxHeight }}>
+		<div
+			ref={menuRef}
+			data-context-menu
+			onClick={e => e.stopPropagation()}
+			onDoubleClick={e => e.stopPropagation()}
+			className="fixed z-50 min-w-[180px] p-1.5 overflow-y-auto overscroll-contain text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) rounded-xl shadow-lg translate-y-2 opacity-0"
+			style={{ top: adjustedPos.y, left: adjustedPos.x, maxHeight }}
+		>
 			<div ref={itemsRef} className="flex flex-col translate-y-4 opacity-0 duration-500">
 				{items.map((item, i) =>
 					item.isSeparator ? (
@@ -270,6 +280,6 @@ export const ContextMenu = ({ items, position, onClose, align = "start" }: MenuP
 				)}
 			</div>
 		</div>,
-		portalTarget(),
+		target,
 	);
 };

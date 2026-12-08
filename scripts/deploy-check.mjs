@@ -190,6 +190,21 @@ const visit = async (label, dir, write, emptyHttpCache = false) => {
 				async ([code, persistMs]) => {
 					const within = (promise, ms, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what}: not within ${ms / 1000} s`)), ms))]);
 					try {
+						if (!window.scramjetReady) {
+							window.dispatchEvent(new CustomEvent("proxy-change", { detail: { proxy: "sj" } }));
+							await within(
+								new Promise(resolve => {
+									const t = setInterval(() => {
+										if (window.scramjetReady) {
+											clearInterval(t);
+											resolve();
+										}
+									}, 50);
+								}),
+								10000,
+								"the engine starts",
+							);
+						}
 						await within(window.scramjetReady, 20000, "the engine starts");
 						const iframe = document.createElement("iframe");
 						iframe.style.cssText = "position:fixed;inset:0;opacity:0;pointer-events:none";

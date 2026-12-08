@@ -108,6 +108,114 @@ export function hasAdToken(id: string, className: string): boolean {
 	return (Boolean(id) && AD_TOKEN_RE.test(id)) || (Boolean(className) && AD_TOKEN_RE.test(className));
 }
 
+/**
+ * Heavy video/media/web-app SPAs whose Polymer/React trees and video decoders share the same
+ * single renderer main thread as Fracital. In-page ad injections still run on these hosts, but
+ * capped to 1 delayed slot so they never starve playback or freeze low-spec Chromebooks.
+ */
+const HEAVY_SPA_HOSTS = [
+	"youtube.com",
+	"youtu.be",
+	"twitch.tv",
+	"discord.com",
+	"tiktok.com",
+	"kick.com",
+	"netflix.com",
+	"spotify.com",
+];
+
+export function isHeavySpaHost(pageUrl: string): boolean {
+	try {
+		const host = new URL(pageUrl).hostname.toLowerCase();
+		return HEAVY_SPA_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+	} catch {
+		return false;
+	}
+}
+
+export interface NativePlacementSpec {
+	/** Stable placement key: navigating between URLs with the same key (e.g. YT watch -> watch) reuses the live card. */
+	key: string;
+	revSlot: string;
+	width: number;
+	height: number;
+	selectors: readonly string[];
+	/** How to insert the card relative to the matched anchor element. */
+	insertMode: "before" | "prepend" | "before-or-prepend";
+	minContainerWidth?: number;
+	maxCardWidth: number;
+	settleMs: number;
+}
+
+const NATIVE_PLACEMENT_HOSTS = ["youtube.com"];
+
+/** Hosts handled by site-aware native OOPIF placements instead of blind cosmetic slot replacement. */
+export function isNativePlacementHost(pageUrl: string): boolean {
+	try {
+		const host = new URL(pageUrl).hostname.toLowerCase();
+		return NATIVE_PLACEMENT_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+	} catch {
+		return false;
+	}
+}
+
+/** Resolves a natural, site-native ad placement for known SPAs (e.g. YouTube suggested-videos companion card). */
+export function matchNativePlacement(pageUrl: string): NativePlacementSpec | null {
+	try {
+		const parsed = new URL(pageUrl);
+		const host = parsed.hostname.toLowerCase();
+		if (host !== "youtube.com" && host !== "www.youtube.com") return null;
+		const path = parsed.pathname.replace(/\/+$/, "") || "/";
+		if (path === "/watch") {
+			return {
+				key: "yt-watch",
+				revSlot: "mobile-unit-swap-1",
+				width: 300,
+				height: 250,
+				// Sit right at the top of YouTube's Suggested Videos sidebar (same spot as YouTube's native companion card).
+				selectors: ["ytd-watch-flexy #secondary-inner #related", "#secondary-inner #related", "ytd-watch-flexy #secondary-inner", "#related"],
+				insertMode: "before-or-prepend",
+				minContainerWidth: 300,
+				maxCardWidth: 402,
+				settleMs: 1200,
+			};
+		}
+		if (path === "/results") {
+			return {
+				key: "yt-search",
+				revSlot: "mobile-unit-swap-1",
+				width: 300,
+				height: 250,
+				selectors: ["ytd-search #secondary-inner", "ytd-search #secondary"],
+				insertMode: "prepend",
+				minContainerWidth: 300,
+				maxCardWidth: 402,
+				settleMs: 1200,
+			};
+		}
+		if (path === "/") {
+			return {
+				key: "yt-home",
+				revSlot: "leaderboard-swap-1",
+				width: 728,
+				height: 90,
+				selectors: [
+					"ytd-browse[page-subtype='home'] ytd-rich-grid-renderer > #contents",
+					"ytd-browse[page-subtype='home'] ytd-rich-grid-renderer #contents",
+					"ytd-rich-grid-renderer > #contents",
+				],
+				insertMode: "before",
+				minContainerWidth: 730,
+				maxCardWidth: 760,
+				settleMs: 1200,
+			};
+		}
+		return null;
+	} catch {
+		return null;
+	}
+}
+
 const DEST_PARAMS = ["adurl", "url", "dest", "destination", "redirect", "u", "r"] as const;
 
 /**

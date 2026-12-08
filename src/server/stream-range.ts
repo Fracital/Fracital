@@ -21,10 +21,10 @@ async function streamSize(url: string, headers: Record<string, string>): Promise
 }
 
 /** The Range header to send upstream for the browser's `range` (unchanged unless it's a suffix range). */
-export async function upstreamRange(range: string | undefined, url: string, headers: Record<string, string>): Promise<string | undefined> {
+export async function upstreamRange(range: string | undefined, url: string, headers: Record<string, string>, knownSize?: number): Promise<string | undefined> {
 	const m = range ? SUFFIX.exec(range.trim()) : null;
 	if (!m) return range;
-	const size = await streamSize(url, headers);
+	const size = knownSize && knownSize > 0 ? knownSize : await streamSize(url, headers);
 	if (!size) return "bytes=0-";
 	return `bytes=${Math.max(0, size - Number(m[1]))}-${size - 1}`;
 }

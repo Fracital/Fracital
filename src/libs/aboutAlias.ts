@@ -17,5 +17,6 @@ export function normalizeAboutUrl(url: string | undefined): string | undefined {
 	// The blog holds the dev log and the policy changes.
 	const blog = /^about:(?:devlog|changelog)(\?.*)?$/.exec(url);
 	if (blog) return `about:blog${blog[1] ?? ""}`;
+	if (url === "about:requests") return "about:feedback";
 	return url;
 }

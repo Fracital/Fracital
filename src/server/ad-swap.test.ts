@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifySlotSize, extractAdDestination, hasAdToken, isAdIframeSrc, mapStompSlotKind, matchesIabSize, pickRevSlotName } from "../libs/adSwapMatch";
+import { classifySlotSize, extractAdDestination, hasAdToken, isAdIframeSrc, isHeavySpaHost, isNativePlacementHost, mapStompSlotKind, matchesIabSize, matchNativePlacement, pickRevSlotName } from "../libs/adSwapMatch";
 
 test("classifySlotSize maps standard IAB dimensions to RevIQ slot families", () => {
 	assert.equal(classifySlotSize(728, 90), "leaderboard");
@@ -54,4 +54,29 @@ test("hasAdToken matches ad-slot names without matching common UI words", () => 
 test("extractAdDestination unwraps advertiser landing URLs from click trackers", () => {
 	assert.equal(extractAdDestination("https://www.googleadservices.com/pagead/aclk?sa=L&adurl=https%3A%2F%2Fexample.com%2Fpromo"), "https://example.com/promo");
 	assert.equal(extractAdDestination("https://example.com/landing"), null);
+});
+
+test("isHeavySpaHost identifies heavy video/SPA hosts like YouTube for 1-slot throttling", () => {
+	assert.equal(isHeavySpaHost("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+	assert.equal(isHeavySpaHost("https://m.youtube.com/"), true);
+	assert.equal(isHeavySpaHost("https://www.twitch.tv/directory"), true);
+	assert.equal(isHeavySpaHost("https://discord.com/channels/@me"), true);
+	assert.equal(isHeavySpaHost("https://www.ign.com/articles/test"), false);
+	assert.equal(isHeavySpaHost("https://en.wikipedia.org/wiki/Main_Page"), false);
+});
+
+test("matchNativePlacement maps YouTube watch, search, and home to natural placements", () => {
+	assert.equal(isNativePlacementHost("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+	assert.equal(isNativePlacementHost("https://www.ign.com/"), false);
+	const watch = matchNativePlacement("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+	assert.equal(watch?.key, "yt-watch");
+	assert.equal(watch?.width, 300);
+	assert.equal(watch?.height, 250);
+	const search = matchNativePlacement("https://www.youtube.com/results?search_query=music");
+	assert.equal(search?.key, "yt-search");
+	const home = matchNativePlacement("https://www.youtube.com/");
+	assert.equal(home?.key, "yt-home");
+	assert.equal(home?.width, 728);
+	assert.equal(home?.height, 90);
+	assert.equal(matchNativePlacement("https://www.youtube.com/@channel"), null);
 });

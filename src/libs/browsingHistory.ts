@@ -121,6 +121,10 @@ export const recordVisit = (tabId: string, entry: { url: string; title?: string;
 			return { visits: visits.map(v => (v.id === last.id ? { ...v, title: title || v.title, icon: icon ?? v.icon } : v)) };
 		}
 		const visit: HistoryVisit = { id: createId(), url: entry.url, title: title || hostOf(entry.url), icon, at: now };
+		if (lastByTab.size >= 200) {
+			const oldest = lastByTab.keys().next().value;
+			if (oldest !== undefined) lastByTab.delete(oldest);
+		}
 		lastByTab.set(tabId, visit.id);
 		return { visits: [visit, ...visits].slice(0, maxVisits) };
 	});

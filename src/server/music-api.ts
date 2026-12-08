@@ -1,5 +1,5 @@
+import fs from "node:fs";
 import type { Plugin, ViteDevServer } from "vite";
-import { create as createYoutubeDl } from "youtube-dl-exec";
 import { rankAlbums, rankArtists, rankTracks } from "./music-rank.ts";
 import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists, searchDeezerTracks } from "./music-radio.ts";
 import { artistStats, lastfmKey, trackPlays } from "./music-stats.ts";
@@ -11,8 +11,8 @@ import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPost
 import { renderLegalPage } from "./legal.ts";
 import { artistExtras } from "./artist-extras.ts";
 import { albumInfo, songCredits, songInfo } from "./song-info.ts";
-import { findMusicVideo, findYoutubeMatch, isExplicitEdition, playbackHints } from "./youtube-match.ts";
-import { upstreamRange } from "./stream-range.ts";
+import { findArtistMusicVideos, findMusicVideo, isExplicitEdition, playbackHints } from "./youtube-match.ts";
+import { createMusicStreamer } from "./music-stream.ts";
 import { FILTER_LISTS, type FilterListId, getFilterList, isFilterListId } from "./filter-lists.ts";
 import type { SimilarArtist } from "./music-radio.ts";
 
@@ -42,11 +42,6 @@ interface ItunesTrack {
 	releaseDate?: string;
 }
 
-const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
-const trackToVideoCache = new Map<string, string>();
-const streamUrlCache = new Map<string, { url: string; at: number }>();
-const STREAM_URL_TTL = 15 * 60_000;
-
 function sendJson(res: import("node:http").ServerResponse, status: number, data: unknown) {
 	res.statusCode = status;
 	res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -68,28 +63,15 @@ function albumType(title: string | undefined): "album" | "single" | "ep" {
 	return "album";
 }
 
-async function lookupItunesTrack(id: string): Promise<{ title: string; artist: string; preview: string } | null> {
-	try {
-		const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song`, { headers: { Accept: "application/json" } });
-		if (!res.ok) return null;
-		const data = (await res.json()) as { results?: ItunesTrack[] };
-		const track = data.results?.find(r => r.wrapperType === "track");
-		if (!track?.trackName || !track?.artistName) return null;
-		return { title: track.trackName, artist: track.artistName, preview: track.previewUrl || "" };
-	} catch {
-		return null;
-	}
-}
-
 function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] }, apiBase: string, resolverPath: string) {
-	const youtubeDl = createYoutubeDl(resolverPath);
+	const musicStreamer = createMusicStreamer({ ytDlpPath: resolverPath });
 
 	// Fracital Accounts — the same Hono app the production server mounts.
 	void initAccounts();
 	startDiscordBot();
 	const accounts = getRequestListener(getAccountsApp().fetch);
 	server.middlewares.use((req, res, next) => {
-		if (/^\/api\/(auth|me|admin|artist-profile|artist-media|play-event|export|comments|profiles|profile-media|blog|promo)(\/|\?|$)/.test(req.url || "")) void accounts(req, res);
+		if (/^\/api\/(auth|me|admin|artist-profile|artist-media|play-event|game-event|export|comments|profiles|profile-media|blog|promo|store|feedback|announcements|complete|for-you)(\/|\?|$)/.test(req.url || "")) void accounts(req, res);
 		else next();
 	});
 
@@ -159,8 +141,8 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 			const skip = Promise.resolve(null);
 			const [songRes, albumRes, artistRes, deezerTracks] = await Promise.all([
 				fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=${limit}&country=US`, { headers: { Accept: "application/json" } }),
-				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=12&country=US`, { headers: { Accept: "application/json" } }),
-				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=6&country=US`, { headers: { Accept: "application/json" } }),
+				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=24&country=US`, { headers: { Accept: "application/json" } }),
+				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=12&country=US`, { headers: { Accept: "application/json" } }),
 				// Deezer's catalog too: what iTunes lacks or buries under covers (ranking merges the two).
 				searchDeezerTracks(query, apiBase, brief ? 8 : 25).catch(() => []),
 			]);
@@ -199,19 +181,40 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 					type: albumType(r.collectionName),
 				}));
 
-			// Profile pictures come from Deezer (cached); iTunes has none. Brief: the songs' own artists, no pictures.
+			// Profile pictures come from Deezer (cached); iTunes has none.
+			const briefRawArtists = brief
+				? rankArtists(
+						query,
+						[
+							...new Map(
+								tracks
+									.filter(t => t.artistId && t.artist)
+									.map(t => [t.artist.trim().toLowerCase(), { id: t.artistId as string, name: t.artist, picture: "" }]),
+							).values(),
+						],
+					).slice(0, 3)
+				: [];
 			const artists = brief
-				? [...new Map(tracks.filter(t => t.artistId).map(t => [t.artistId, { id: t.artistId as string, name: t.artist, picture: "" }])).values()].slice(0, 3)
+				? await Promise.all(
+						briefRawArtists.map(async a => {
+							const dz = await findDeezerArtist(a.name).catch(() => null);
+							const picture = dz?.picture_medium || dz?.picture_big || "";
+							const banner = dz?.picture_xl || dz?.picture_big || "";
+							return { ...a, picture, banner, fans: dz?.nb_fan };
+						}),
+					)
 				: await Promise.all(
 						(artistCatalog.results || [])
 							.filter((r: any) => r.artistId && r.artistName)
 							// iTunes lists the same artist more than once (regional and compilation entries under other ids);
 							// one per name, the first (its best-ranked) kept.
 							.filter((r: any, i: number, all: any[]) => all.findIndex((o: any) => String(o.artistName).trim().toLowerCase() === String(r.artistName).trim().toLowerCase()) === i)
-							.slice(0, 6)
+							.slice(0, 10)
 							.map(async (r: any) => {
 								const dz = await findDeezerArtist(r.artistName).catch(() => null);
-								return { id: String(r.artistId), name: r.artistName, picture: dz?.picture_big || dz?.picture_medium || "" };
+								const picture = dz?.picture_big || dz?.picture_medium || "";
+								const banner = dz?.picture_xl || dz?.picture_big || "";
+								return { id: String(r.artistId), name: r.artistName, picture, banner, fans: dz?.nb_fan };
 							}),
 					);
 
@@ -373,90 +376,51 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 		if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
 		const reqUrl = parseUrl(req.url);
 		const id = decodeURIComponent(reqUrl.pathname.replace(/^\//, ""));
-		const titleHint = reqUrl.searchParams.get("title") || "";
-		const artistHint = reqUrl.searchParams.get("artist") || "";
-		const explicitHint = reqUrl.searchParams.get("explicit") === "1";
-		const durationHint = Number(reqUrl.searchParams.get("dur")) || undefined;
-		const warmOnly = reqUrl.searchParams.get("warm") === "1";
+		const result = await musicStreamer.handlePlayback({
+			id,
+			title: reqUrl.searchParams.get("title") || "",
+			artist: reqUrl.searchParams.get("artist") || "",
+			explicit: reqUrl.searchParams.get("explicit") === "1",
+			duration: Number(reqUrl.searchParams.get("dur")) || undefined,
+			range: typeof req.headers.range === "string" ? req.headers.range : undefined,
+			warm: reqUrl.searchParams.get("warm") === "1",
+			fresh: reqUrl.searchParams.get("fresh") === "1",
+		});
 
-		let videoId: string | null = null;
-		if (videoIdPattern.test(id)) {
-			videoId = id;
-			// Numeric catalog ids, or lfm-<hash> for Last.fm songs that resolve via the title/artist hints.
-		} else if (/^(\d+|lfm-[a-f0-9]+)$/.test(id)) {
-			const cacheKey = titleHint && artistHint ? `${id}|${artistHint}|${titleHint}`.toLowerCase() : id;
-			videoId = trackToVideoCache.get(cacheKey) || null;
-			if (!videoId) {
-				let title = titleHint,
-					artist = artistHint;
-				if (!title || !artist) {
-					const info = await lookupItunesTrack(id);
-					if (info) {
-						title = title || info.title;
-						artist = artist || info.artist;
-					}
-				}
-				if (title && artist) {
-					videoId = await findYoutubeMatch({ title, artist, explicit: explicitHint, duration: durationHint });
-					if (videoId) trackToVideoCache.set(cacheKey, videoId);
-				}
-			}
-		}
-
-		// Never substitute the 30-second store preview: the player reports the song as unplayable instead.
-		if (!videoId) return sendJson(res, 404, { error: "Could not resolve track" });
-
-		if (warmOnly) {
-			try {
-				const cached = streamUrlCache.get(videoId);
-				if (!cached || Date.now() - cached.at > STREAM_URL_TTL) {
-					const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
-					const url = String(result).trim().split("\n")[0];
-					if (url.startsWith("http")) streamUrlCache.set(videoId, { url, at: Date.now() });
-				}
-			} catch {}
+		if (result.kind === "warmed") {
 			res.statusCode = 204;
 			return res.end();
 		}
-
-		try {
-			const cached = streamUrlCache.get(videoId);
-			let streamUrl = cached && Date.now() - cached.at < STREAM_URL_TTL ? cached.url : "";
-			if (!streamUrl) {
-				const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
-				streamUrl = String(result).trim().split("\n")[0];
-				if (!streamUrl.startsWith("http")) throw new Error("yt-dlp did not return a stream URL");
-				streamUrlCache.set(videoId, { url: streamUrl, at: Date.now() });
+		if (result.kind === "error") {
+			if (result.headers) {
+				for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
 			}
-			const headers: Record<string, string> = { "User-Agent": "Mozilla/5.0", Referer: "https://www.youtube.com/" };
-			const range = await upstreamRange(req.headers.range, streamUrl, headers);
-			if (range) headers.Range = range;
-			const upstream = await fetch(streamUrl, { headers });
-			if (!upstream.ok || !upstream.body) {
-				// The URL may have expired; the player's retry should resolve a fresh one.
-				streamUrlCache.delete(videoId);
-				throw new Error(`Upstream ${upstream.status}`);
-			}
-			res.statusCode = upstream.status;
-			for (const name of ["content-type", "content-length", "content-range", "accept-ranges"]) {
-				const v = upstream.headers.get(name);
-				if (v) res.setHeader(name, v);
-			}
-			res.setHeader("Cache-Control", "private, max-age=3600");
-			const reader = upstream.body.getReader();
-			const pump = async () => {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					res.write(Buffer.from(value));
-				}
-				res.end();
-			};
-			pump().catch(() => res.end());
-			req.on("close", () => reader.cancel().catch(() => {}));
-		} catch (err) {
-			if (!res.headersSent) sendJson(res, 502, { error: err instanceof Error ? err.message : "Stream failed" });
+			return sendJson(res, result.status, { error: result.message });
 		}
+		res.statusCode = result.status;
+		for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
+		if (result.kind === "file") {
+			const rs = fs.createReadStream(result.filePath, { start: result.start, end: result.end });
+			rs.on("error", () => {
+				if (!res.writableEnded) res.end();
+			});
+			req.on("close", () => rs.destroy());
+			rs.pipe(res);
+			return;
+		}
+		const reader = result.body.getReader();
+		const pump = async () => {
+			while (!res.destroyed && !res.writableEnded) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				if (!res.destroyed && !res.writableEnded) res.write(Buffer.from(value));
+			}
+			if (!res.writableEnded) res.end();
+		};
+		pump().catch(() => {
+			if (!res.writableEnded) res.end();
+		});
+		req.on("close", () => reader.cancel().catch(() => {}));
 	});
 
 	// Radio: a seeded, variety-tunable mix built from Deezer's artist graph.
@@ -530,6 +494,18 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 		sendJson(res, 200, { videoId: video?.videoId ?? null, seconds: video?.seconds ?? null });
 	});
 
+	// Artist profile: official music videos for an artist.
+	server.middlewares.use(`${apiBase}/artist-videos`, async (req, res) => {
+		if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
+		const q = parseUrl(req.url).searchParams;
+		const name = q.get("name")?.trim();
+		if (!name) return sendJson(res, 400, { error: "name is required" });
+		const limit = Math.min(Math.max(Number(q.get("limit")) || 16, 1), 24);
+		const videos = await findArtistMusicVideos(name, limit);
+		res.setHeader("Cache-Control", videos.length ? "public, max-age=3600" : "no-store");
+		sendJson(res, 200, { videos });
+	});
+
 	// A song's total YouTube streams across its official uploads.
 	server.middlewares.use(`${apiBase}/plays`, async (req, res) => {
 		if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
@@ -544,13 +520,13 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 	});
 
 	server.middlewares.use(`${apiBase}/health`, (_req, res) => {
-		sendJson(res, 200, { status: "ok", lastfm: !!lastfmKey(), caches: { videos: trackToVideoCache.size, streams: streamUrlCache.size } });
+		sendJson(res, 200, { status: "ok", lastfm: !!lastfmKey(), caches: musicStreamer.stats() });
 	});
 }
 
 export function musicApi(options: { apiBase?: string; resolverPath?: string } = {}): Plugin {
 	const apiBase = (options.apiBase || "/api/music").replace(/\/$/, "");
-	const resolverPath = options.resolverPath || "yt-dlp";
+	const resolverPath = options.resolverPath || process.env.YT_DLP_PATH || "yt-dlp";
 	return {
 		name: "fracital-music-api",
 		configureServer(server) {

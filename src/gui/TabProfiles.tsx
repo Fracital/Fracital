@@ -35,6 +35,7 @@ import { useModal } from "../components/Modal/ModalContext";
 import { useHolyAttr } from "../libs/holy-attr";
 import { normalizeSite } from "../libs/profileRules";
 import { createProfile, deleteProfile, FOCUS_ON, focusActive, MAIN_PROFILE_ID, PROFILE_ICONS, PROFILE_NAME_MAX, PROFILES_MAX, type ProfileIcon, type SiteMode, switchProfile, type TabProfile, updateProfile, useTabProfiles } from "../libs/tabProfiles";
+import { useSettingsStore } from "../store";
 
 const field = "w-full rounded-xl px-3 py-2 text-sm bg-[#ffffff0d] outline-none inset-shadow-[0_0_0_1.5px_#ffffff18] focus:inset-shadow-[0_0_0_1.5px_var(--accent)] duration-150";
 
@@ -90,14 +91,14 @@ const IconChoice = ({ icon, on, onPick }: { icon: ProfileIcon | null; on: boolea
 	const { ref, placeholder } = useHolyAttr({ "aria-label": label, title: label });
 	const Icon = icon ? ICONS[icon].Icon : null;
 	return (
-		<button ref={ref} {...placeholder} type="button" aria-pressed={on} className={`flex size-8 items-center justify-center rounded-lg cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff1c] hover:text-(--text-primary)"}`} onClick={onPick}>
+		<button ref={ref} {...placeholder} type="button" aria-pressed={on} className={`flex size-8 items-center justify-center rounded-lg cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"}`} onClick={onPick}>
 			{Icon ? <Icon className="size-4.5" /> : <span className="size-2.5 rounded-full bg-current" />}
 		</button>
 	);
 };
 
 const section = "flex flex-col gap-2";
-const choice = (on: boolean) => `px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-[#ffffff10] hover:bg-[#ffffff1c]"}`;
+const choice = (on: boolean) => `px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 hover:bg-(--text-primary)/15"}`;
 
 /** Minutes left in a timed focus session, rounded up. */
 const minutesLeft = (until: number) => Math.max(1, Math.ceil((until - Date.now()) / 60_000));
@@ -217,7 +218,7 @@ const ProfileOptions = ({ value, onChange }: { value: ProfileOptionValues; onCha
 									addSite();
 								}}
 							/>
-							<button type="button" disabled={!site.trim()} className="flex shrink-0 items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-[#ffffff15] hover:bg-[#ffffff25] disabled:opacity-50 cursor-pointer" onClick={addSite}>
+							<button type="button" disabled={!site.trim()} className="flex shrink-0 items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-(--text-primary)/10 hover:bg-(--text-primary)/18 disabled:opacity-50 cursor-pointer" onClick={addSite}>
 								<PlusIcon className="size-4" />
 								<HolyText text="Add" />
 							</button>
@@ -309,7 +310,7 @@ export const ProfileSettingsDialog = ({ id, onDone }: { id: string; onDone: () =
 const SiteRemove = ({ onClick }: { onClick: () => void }) => {
 	const { ref, placeholder } = useHolyAttr({ "aria-label": "Remove", title: "Remove" });
 	return (
-		<button ref={ref} {...placeholder} type="button" className="rounded-full p-0.5 hover:bg-[#ffffff20] cursor-pointer" onClick={onClick}>
+		<button ref={ref} {...placeholder} type="button" className="rounded-full p-0.5 hover:bg-(--text-primary)/14 cursor-pointer" onClick={onClick}>
 			<XMarkIcon className="size-3.5" />
 		</button>
 	);
@@ -325,6 +326,8 @@ const profileActions = (profile: TabProfile, openModal: (content: React.ReactNod
 export const ProfileStrip = () => {
 	const profiles = useTabProfiles(state => state.profiles);
 	const activeId = useTabProfiles(state => state.activeId);
+	const dark = useSettingsStore(state => state.settings.brightness !== "light");
+	const inactiveRing = dark ? "inset-shadow-[0_0_0_1.5px_#ffffff30] hover:inset-shadow-[0_0_0_1.5px_#ffffff60]" : "inset-shadow-[0_0_0_1.5px_#00000028] hover:inset-shadow-[0_0_0_1.5px_#00000050]";
 	const { openModal, closeModal } = useModal();
 	const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 	const { ref: addRef, placeholder: addAttrs } = useHolyAttr({ "aria-label": "New tab profile", title: "New tab profile" });
@@ -334,7 +337,9 @@ export const ProfileStrip = () => {
 	const [, setTick] = useState(0);
 	useEffect(() => {
 		if (!timed) return;
-		const timer = window.setInterval(() => setTick(t => t + 1), 30_000);
+		const timer = window.setInterval(() => {
+			if (document.visibilityState === "visible") setTick(t => t + 1);
+		}, 30_000);
 		return () => window.clearInterval(timer);
 	}, [timed]);
 
@@ -348,7 +353,7 @@ export const ProfileStrip = () => {
 				return (
 					<div
 						key={profile.id}
-						className={`flex shrink-0 items-center h-9 rounded-xl text-sm font-semibold duration-150 ${active ? `${profile.color ? "" : "bg-(--accent)"} text-white` : "text-(--text-secondary) inset-shadow-[0_0_0_1.5px_#ffffff30] hover:inset-shadow-[0_0_0_1.5px_#ffffff60] hover:text-(--text-primary)"}`}
+						className={`flex shrink-0 items-center h-9 rounded-xl text-sm font-semibold duration-150 ${active ? `${profile.color ? "" : "bg-(--accent)"} text-white` : `text-(--text-secondary) ${inactiveRing} hover:text-(--text-primary)`}`}
 						style={active && profile.color ? { background: profile.color } : undefined}
 					>
 						<button
@@ -387,7 +392,7 @@ export const ProfileStrip = () => {
 					ref={addRef}
 					{...addAttrs}
 					type="button"
-					className="flex shrink-0 items-center justify-center size-9 rounded-xl text-(--text-secondary) inset-shadow-[0_0_0_1.5px_#ffffff30] hover:inset-shadow-[0_0_0_1.5px_#ffffff60] hover:text-(--text-primary) cursor-pointer duration-150"
+					className={`flex shrink-0 items-center justify-center size-9 rounded-lg text-(--text-secondary) ${inactiveRing} hover:text-(--text-primary) cursor-pointer duration-150`}
 					onClick={() => openModal(<CreateProfile onDone={closeModal} />)}
 				>
 					<PlusIcon className="size-4.5" />
@@ -408,6 +413,8 @@ const profileName = (profile: TabProfile) => (profile.id === MAIN_PROFILE_ID ? <
 export const ProfileSwitcher = ({ rail = false }: { rail?: boolean }) => {
 	const profiles = useTabProfiles(state => state.profiles);
 	const active = useTabProfiles(state => state.profiles.find(p => p.id === state.activeId) ?? state.profiles[0]);
+	const dark = useSettingsStore(state => state.settings.brightness !== "light");
+	const hoverBg = dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000012]";
 	const { openModal, closeModal } = useModal();
 	const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 	const { ref, placeholder } = useHolyAttr({ title: "Tab profiles", "aria-label": "Tab profiles" });
@@ -441,8 +448,8 @@ export const ProfileSwitcher = ({ rail = false }: { rail?: boolean }) => {
 				data-profile-switcher
 				className={
 					rail
-						? `flex size-8 items-center justify-center rounded-full hover:bg-[#ffffff10] cursor-pointer duration-200 ${focusActive(active) ? "ring-2 ring-(--accent)" : ""}`
-						: "flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-semibold text-(--text-secondary) hover:bg-[#ffffff10] hover:text-(--text-primary) cursor-pointer duration-200"
+						? `flex size-8 items-center justify-center rounded-full ${hoverBg} cursor-pointer duration-200 ${focusActive(active) ? "ring-2 ring-(--accent)" : ""}`
+						: `flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-semibold text-(--text-secondary) ${hoverBg} hover:text-(--text-primary) cursor-pointer duration-200`
 				}
 				onClick={e => {
 					const r = e.currentTarget.getBoundingClientRect();

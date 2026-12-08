@@ -11,7 +11,7 @@
  */
 import { createId } from "@paralleldrive/cuid2";
 import { cryptoFetch } from "./api-crypto-fetch";
-import { useStompStore, type StompRequestInfo } from "./stompEngine";
+import { bootStomp, useStompStore, type StompRequestInfo } from "./stompEngine";
 import { useTabsStore } from "../store";
 
 interface LastfmStart {
@@ -19,10 +19,10 @@ interface LastfmStart {
 	callback: string;
 }
 
-/** The engine is the active one and has a controller to open tabs on. */
+/** The engine is the active one (boots on demand if not yet started on low-spec devices). */
 export const lastfmProxyAvailable = (): boolean => {
-	const { active, status, controller } = useStompStore.getState();
-	return active && status === "ready" && !!controller;
+	const { active, status } = useStompStore.getState();
+	return active && status !== "failed";
 };
 
 /** Asks the server to begin Last.fm's auth and hand back the URL (instead of redirecting to it). */
@@ -75,7 +75,7 @@ const tokenFrom = (url: string, callback: string): string | null => {
 export function connectLastfmInProxy(mode: "signin" | "link"): Promise<void> {
 	return new Promise((resolve, reject) => {
 		void (async () => {
-			const controller = useStompStore.getState().controller;
+			const controller = useStompStore.getState().controller ?? (await bootStomp());
 			if (!controller) throw new Error("The proxy engine is not running");
 			const { url, callback } = await beginLastfm(mode);
 

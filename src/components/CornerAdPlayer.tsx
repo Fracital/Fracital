@@ -1,52 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
-import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useMusicAds } from "../libs/music-ads";
-import { grantAdFreeHour } from "../libs/rewarded-ad";
-import { buildAdFrameUrl, startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
-import type { StompFrame } from "../libs/stompEngine";
+import { startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
 import { useShowAds } from "./AdBanner";
 import { HolyText } from "./common/HolyText";
 
 /** How long the corner player stays dismissed after the user closes it. */
 const DISMISS_COOLDOWN_MS = 10 * 60_000;
-/** Quiet pause before loading the next corner ad after one finishes without earning the ad-free hour. */
-const RELOAD_COOLDOWN_MS = 3 * 60_000;
-
-interface AdBridgeMessage {
-	__frAd?: boolean;
-	frameId?: string;
-	tag?: string;
-	state?: "ready" | "playing" | "granted" | "closed" | "error";
-	kind?: string;
-	seconds?: number;
-}
 
 /**
- * Non-blocking corner video/rewarded ad player.
+ * Non-blocking corner video ad player (direct mode only).
  *
- * Direct-first: renders a compact corner video slot directly on residential
- * networks so no proxy/WARP detection fires, and switches to the STomp +
- * obfuscateDom frame (/_/v?t=corner) automatically when js.rev.iq is blocked.
- * Stays invisible until an ad is actually playing so there is zero friction
- * between opening the site and using the proxy.
+ * In direct mode this shares the page's single RevIQ/GPT instance with zero
+ * extra frame cost. In STomp fallback mode it renders nothing so we don't spawn
+ * an extra concurrent RevIQ/Prebid/GPT proxied frame on top of SideAd and
+ * RewardedAdOverlay.
  */
-export function CornerAdPlayer() {
+export const CornerAdPlayer = memo(function CornerAdPlayer() {
 	const showAds = useShowAds();
 	const musicBreakActive = useMusicAds(state => state.breakUntil > 0);
 	const mode = useAdStompStore(state => state.mode);
-	const controller = useAdStompStore(state => state.controller);
-	const frameId = useAdStompStore(state => state.frameId);
 
 	const directSlotRef = useRef<HTMLDivElement>(null);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const stFrameRef = useRef<StompFrame | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [dismissed, setDismissed] = useState(false);
-	const [cycle, setCycle] = useState(0);
 
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close ad", "aria-label": "Close ad" });
 
@@ -57,10 +37,7 @@ export function CornerAdPlayer() {
 	// Re-arm after user dismiss.
 	useEffect(() => {
 		if (!dismissed) return;
-		const t = window.setTimeout(() => {
-			setDismissed(false);
-			setCycle(c => c + 1);
-		}, DISMISS_COOLDOWN_MS);
+		const t = window.setTimeout(() => setDismissed(false), DISMISS_COOLDOWN_MS);
 		return () => window.clearTimeout(t);
 	}, [dismissed]);
 
@@ -77,7 +54,9 @@ export function CornerAdPlayer() {
 			if (media && media.offsetWidth > 40 && media.offsetHeight > 40) {
 				if (media instanceof HTMLVideoElement) media.muted = true;
 				setPlaying(true);
+				// Once active, disconnect so video player progress/style mutations stop forcing layout reflows.
 				mo?.disconnect();
+				mo = null;
 			}
 		};
 		check();
@@ -89,52 +68,9 @@ export function CornerAdPlayer() {
 			if (timer) window.clearTimeout(timer);
 			mo?.disconnect();
 		};
-	}, [showAds, dismissed, mode, cycle]);
+	}, [showAds, dismissed, mode]);
 
-	// STomp fallback mode: navigate the STomp frame to /_/v?t=corner.
-	// Stagger the first boot briefly so visible sidebar slots win CPU and Wisp lanes first.
-	useEffect(() => {
-		if (!showAds || dismissed || mode !== "stomp" || !controller) return;
-		const iframe = iframeRef.current;
-		if (!iframe) return;
-		if (stFrameRef.current?.element !== iframe) {
-			stFrameRef.current = controller.createFrame(iframe);
-		}
-		setPlaying(false);
-		const target = buildAdFrameUrl({ tag: "corner" });
-		const delay = cycle === 0 ? (IS_FIREFOX || IS_LOW_SPEC ? 4500 : 2200) : 0;
-		const timer = window.setTimeout(() => {
-			void stFrameRef.current?.go(target).catch(() => undefined);
-		}, delay);
-		return () => window.clearTimeout(timer);
-	}, [showAds, dismissed, mode, controller, cycle]);
-
-	// Listen for lifecycle messages from the STomp pre-hook bridge inside the ad frame.
-	useEffect(() => {
-		if (!frameId || mode !== "stomp") return;
-		let retryTimer = 0;
-		const onMessage = (event: MessageEvent) => {
-			const data = event.data as AdBridgeMessage | null;
-			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== "corner") return;
-			if (data.state === "playing") {
-				setPlaying(true);
-			} else if (data.state === "granted") {
-				grantAdFreeHour();
-				setPlaying(false);
-			} else if (data.state === "closed") {
-				setPlaying(false);
-				window.clearTimeout(retryTimer);
-				retryTimer = window.setTimeout(() => setCycle(c => c + 1), RELOAD_COOLDOWN_MS);
-			}
-		};
-		window.addEventListener("message", onMessage);
-		return () => {
-			window.removeEventListener("message", onMessage);
-			window.clearTimeout(retryTimer);
-		};
-	}, [frameId, mode]);
-
-	if (!showAds || dismissed) return null;
+	if (!showAds || dismissed || mode !== "direct") return null;
 
 	const visible = playing && !musicBreakActive;
 
@@ -146,7 +82,7 @@ export function CornerAdPlayer() {
 					ref={closeRef}
 					type="button"
 					{...closeAttrs}
-					className="flex items-center justify-center size-5 rounded-md text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff18] duration-150"
+					className="flex items-center justify-center size-5 rounded-md text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/12 cursor-pointer duration-150"
 					onClick={() => {
 						setPlaying(false);
 						setDismissed(true);
@@ -156,15 +92,11 @@ export function CornerAdPlayer() {
 				</button>
 			</div>
 			<div className="relative w-[320px] h-[196px] bg-[#141418] flex items-center justify-center overflow-hidden">
-				{mode === "stomp" ? (
-					<iframe ref={iframeRef} className="w-full h-full border-0 block" />
-				) : (
-					<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
-						<div data-ad="video" />
-					</div>
-				)}
+				<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
+					<div data-ad="video" />
+				</div>
 			</div>
 		</div>,
 		portalTarget(),
 	);
-}
+});

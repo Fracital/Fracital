@@ -1,6 +1,7 @@
 import { ListBulletIcon, MusicalNoteIcon, PlusIcon } from "@heroicons/react/24/solid";
+import { PlusCircleIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
-import type { MenuItem } from "./ContextMenu";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { HolyText } from "./common/HolyText";
 import { useModal } from "./Modal/ModalContext";
 import { useHolyAttr } from "../libs/holy-attr";
@@ -52,7 +53,7 @@ export const PlaylistNameDialog = ({ track, playlist, onDone }: { track?: MusicT
 				className="w-full px-3 py-2 rounded-xl text-sm outline-none bg-[#ffffff10] focus:bg-[#ffffff18]"
 			/>
 			<div className="flex justify-end gap-2">
-				<button className="px-3 py-1.5 rounded-full text-sm font-semibold bg-[#ffffff15] hover:bg-[#ffffff25] cursor-pointer duration-150" onClick={closeModal}>
+				<button className="px-3 py-1.5 rounded-full text-sm font-semibold bg-(--text-primary)/10 hover:bg-(--text-primary)/18 cursor-pointer duration-150" onClick={closeModal}>
 					<HolyText text="Cancel" />
 				</button>
 				<button className="px-3 py-1.5 rounded-full text-sm font-semibold text-white bg-(--accent) hover:brightness-110 disabled:opacity-50 cursor-pointer duration-150" disabled={busy || !name.trim()} onClick={() => void save()}>
@@ -84,3 +85,45 @@ export function usePlaylistMenu(): (track: MusicTrack) => MenuItem {
 		],
 	});
 }
+
+/** Plus-circle icon button that opens a playlist picker menu to add `track` directly to a playlist. */
+export const AddToPlaylistButton = ({
+	track,
+	buttonClassName,
+	iconClassName = "size-5",
+	align = "end",
+}: {
+	track: MusicTrack;
+	buttonClassName: string;
+	iconClassName?: string;
+	align?: "start" | "end";
+}) => {
+	const { openModal } = useModal();
+	const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+	const { ref, placeholder } = useHolyAttr({ title: "Add to playlist", "aria-label": "Add to playlist" });
+
+	const open = (e: React.MouseEvent<HTMLButtonElement>) => {
+		e.preventDefault();
+		e.stopPropagation();
+		ensurePlaylistsLoaded();
+		const rect = e.currentTarget.getBoundingClientRect();
+		const items: MenuItem[] = [
+			{ title: <HolyText text="Add to playlist" />, icon: null, isHeader: true, onClick: () => undefined },
+			{ title: <HolyText text="New playlist…" />, icon: <PlusIcon className="size-4" />, onClick: () => requireSignIn() && openModal(<PlaylistNameDialog track={track} />) },
+			...usePlaylistStore
+				.getState()
+				.playlists.slice(0, 15)
+				.map(p => ({ title: p.name, icon: <MusicalNoteIcon className="size-4 opacity-60" />, onClick: () => void addToPlaylist(p.id, track).catch(() => undefined) })),
+		];
+		setMenu({ x: align === "end" ? rect.right : rect.left, y: rect.bottom + 6, items });
+	};
+
+	return (
+		<>
+			<button type="button" ref={ref} {...placeholder} aria-haspopup="menu" className={buttonClassName} onClick={open}>
+				<PlusCircleIcon className={`${iconClassName} pointer-events-none`} />
+			</button>
+			{menu && <ContextMenu items={menu.items} position={{ x: menu.x, y: menu.y }} align={align} onClose={() => setMenu(null)} />}
+		</>
+	);
+};

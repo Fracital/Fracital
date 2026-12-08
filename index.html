@@ -15,6 +15,7 @@ window.__reviqRewardedGate = true;
 window.addEventListener("error", function (e) {
 var t = e && e.target;
 if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("rev.iq/") !== -1) window.__frRevFailed = true;
+if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("doubleclick.net/tag/js/gpt.js") !== -1) window.__frGptFailed = true;
 }, true);
 var add = EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener = function (type, fn, opts) {
@@ -32,7 +33,14 @@ window.dispatchEvent(new Event("rewarded-held"));
 var g = (window.googletag = window.googletag || {});
 g.cmd = g.cmd || [];
 g.cmd.push(function () {
-var p = window.googletag.pubads(), on = p.addEventListener;
+var p = window.googletag.pubads(), on = p.addEventListener, ds = window.googletag.destroySlots;
+if (typeof ds === "function") {
+window.googletag.destroySlots = function (slots) {
+var h = window.__heldRewarded;
+if (h && (!slots || slots.indexOf(h.slot) !== -1)) { window.__heldRewarded = null; window.dispatchEvent(new Event("rewarded-held")); }
+return ds.apply(this, arguments);
+};
+}
 p.addEventListener = function (type, fn) {
 if (type === "rewardedSlotReady" && typeof fn === "function") return on.call(this, type, function (e) { hold(e); return fn.apply(this, arguments); });
 return on.apply(this, arguments);

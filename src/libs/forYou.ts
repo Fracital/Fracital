@@ -12,7 +12,9 @@ import { useGameHistory } from "./gameHistory";
 import { ensureInstalledGames, type InstalledGame, readFavorites, useInstalledGames } from "./installedGames";
 import { getCharts, type MusicTrack } from "./music-service";
 import { canonicalUrl, type FrecentSite, frecentSites } from "./omni/rank";
+import { useSearchHistory } from "./omni/searchHistory";
 import { readLinks } from "./quickLinks";
+import { type RecommendedSite, recommendSites } from "./siteRecommendations";
 
 const CACHE_KEY = "fracital:for-you";
 const CACHE_MS = 10 * 60_000;
@@ -43,6 +45,8 @@ export interface ForYouData {
 		trending: { key: string; title: string; players: number; installed?: InstalledGame }[];
 	};
 	music: ForYouServer["music"];
+	/** New sites recommended from browsing history, pinned links, and searches. */
+	recommendedSites: RecommendedSite[];
 	sites: FrecentSite[];
 }
 
@@ -104,8 +108,11 @@ export async function loadForYou(): Promise<ForYouData> {
 	const byId = new Map(installed.map(g => [g.id, g]));
 	const byKey = new Map(installed.map(g => [g.folderName.toLowerCase(), g]));
 
-	const open = new Set(useTabsStore.getState().tabs.map(t => canonicalUrl(t.url)));
-	const sites = frecentSites(useBrowsingHistory.getState().visits).filter(s => !open.has(s.canonical));
+	const openTabs = useTabsStore.getState().tabs;
+	const open = new Set(openTabs.map(t => canonicalUrl(t.url)));
+	const visits = useBrowsingHistory.getState().visits;
+	const pinnedLinks = readLinks();
+	const sites = frecentSites(visits).filter(s => !open.has(s.canonical));
 	const recentSites = [...sites].sort((a, b) => b.lastAt - a.lastAt);
 	const recentGames = useGameHistory
 		.getState()
@@ -119,11 +126,14 @@ export async function loadForYou(): Promise<ForYouData> {
 	const favorites = readFavorites()
 		.map(name => byKey.get(name.toLowerCase()))
 		.filter((g): g is InstalledGame => !!g && !recentGames.includes(g));
-	// Quick links the user pinned count as sites, after the ones history ranks.
-	const known = new Set(sites.map(s => s.canonical));
-	const pinned: FrecentSite[] = readLinks()
-		.filter(l => /^https?:\/\//i.test(l.href) && !known.has(canonicalUrl(l.href)) && !open.has(canonicalUrl(l.href)))
-		.map(l => ({ url: l.href, canonical: canonicalUrl(l.href), title: l.title, frecency: 0, lastAt: 0, visits: 0 }));
+
+	const recommendedSites = recommendSites({
+		visits,
+		pinned: pinnedLinks,
+		openUrls: openTabs.map(t => t.url),
+		searches: useSearchHistory.getState().entries,
+		limit: 12,
+	});
 
 	return {
 		jumpBackIn,
@@ -133,6 +143,7 @@ export async function loadForYou(): Promise<ForYouData> {
 			trending: server.games.trending.map(t => ({ ...t, installed: byKey.get(t.key) })),
 		},
 		music: server.music,
-		sites: [...sites.slice(0, 8), ...pinned].slice(0, 12),
+		recommendedSites,
+		sites: sites.slice(0, 10),
 	};
 }

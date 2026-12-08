@@ -33,6 +33,7 @@ window.__reviqRewardedGate = true;
 window.addEventListener("error", function (e) {
 var t = e && e.target;
 if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("rev.iq/") !== -1) window.__frRevFailed = true;
+if (t && t.tagName === "SCRIPT" && t.src && t.src.indexOf("doubleclick.net/tag/js/gpt.js") !== -1) window.__frGptFailed = true;
 }, true);
 var add = EventTarget.prototype.addEventListener;
 EventTarget.prototype.addEventListener = function (type, fn, opts) {
@@ -50,7 +51,14 @@ window.dispatchEvent(new Event("rewarded-held"));
 var g = (window.googletag = window.googletag || {});
 g.cmd = g.cmd || [];
 g.cmd.push(function () {
-var p = window.googletag.pubads(), on = p.addEventListener;
+var p = window.googletag.pubads(), on = p.addEventListener, ds = window.googletag.destroySlots;
+if (typeof ds === "function") {
+window.googletag.destroySlots = function (slots) {
+var h = window.__heldRewarded;
+if (h && (!slots || slots.indexOf(h.slot) !== -1)) { window.__heldRewarded = null; window.dispatchEvent(new Event("rewarded-held")); }
+return ds.apply(this, arguments);
+};
+}
 p.addEventListener = function (type, fn) {
 if (type === "rewardedSlotReady" && typeof fn === "function") return on.call(this, type, function (e) { hold(e); return fn.apply(this, arguments); });
 return on.apply(this, arguments);
@@ -102,8 +110,53 @@ export function injectAdTag(html: string, rawHostHeader: string): string {
 	return `${html}${tag}`;
 }
 
-/** Neutral path serving the minimal ad frame loaded inside the STomp corner player. */
+/** Neutral path serving the minimal ad frame loaded inside the STomp corner player and OOPIF slots. */
 export const AD_FRAME_PATH = "/_/v";
+
+const SUBDOMAIN_PREFIX_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i;
+
+/**
+ * Resolves the cross-origin OOPIF host (`AD_FRAME_ORIGIN`) for isolated ad frames.
+ * Supports either:
+ * - A full origin URL (e.g. `https://v.fracit.al` or `https://ads.example.com`)
+ * - A subdomain prefix (e.g. `v.` or `v`) which resolves per request hostname to
+ *   `https://v.<hostname>` so cloak domains stay isolated without referencing another domain.
+ * Returns null when unset or when it resolves to the same origin as the current request.
+ */
+export function resolveAdFrameOrigin(envValue: string | undefined, rawHostHeader: string, proto = "https"): string | null {
+	const raw = (envValue || "").trim();
+	if (!raw) return null;
+	const reqHost = rawHostHeader.split(",")[0].trim().toLowerCase().replace(/\.$/, "");
+	const reqHostNoPort = reqHost.replace(/:\d+$/, "");
+	if (/^https?:\/\//i.test(raw)) {
+		try {
+			const parsed = new URL(raw);
+			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+			const targetHost = parsed.host.toLowerCase();
+			if (targetHost === reqHost || parsed.hostname.toLowerCase() === reqHostNoPort) return null;
+			return parsed.origin;
+		} catch {
+			return null;
+		}
+	}
+	if (SUBDOMAIN_PREFIX_RE.test(raw)) {
+		const prefix = raw.replace(/\.$/, "").toLowerCase();
+		const baseHost = adHostname(rawHostHeader);
+		if (!baseHost || baseHost.startsWith(`${prefix}.`)) return null;
+		const scheme = proto === "http" ? "http" : "https";
+		return `${scheme}://${prefix}.${baseHost}`;
+	}
+	return null;
+}
+
+/** Strips a configured `AD_FRAME_ORIGIN` subdomain prefix (e.g. `v.example.org` -> `example.org`) for RevIQ tag lookup. */
+export function stripAdFrameSubdomain(rawHostHeader: string, envValue: string | undefined): string {
+	const raw = (envValue || "").trim();
+	if (!raw || /^https?:\/\//i.test(raw) || !SUBDOMAIN_PREFIX_RE.test(raw)) return rawHostHeader;
+	const prefix = `${raw.replace(/\.$/, "").toLowerCase()}.`;
+	const first = rawHostHeader.split(",")[0].trim();
+	return first.toLowerCase().startsWith(prefix) ? first.slice(prefix.length) : rawHostHeader;
+}
 
 const CLOUDFLARE_CIDRS: ReadonlyArray<[string, number, "ipv4" | "ipv6"]> = [
 	["173.245.48.0", 20, "ipv4"],
@@ -244,9 +297,16 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 	const maxWidth = Number.isFinite(options?.maxWidth) && (options?.maxWidth ?? 0) > 0 ? Math.min(1200, Math.round(options!.maxWidth!)) : 0;
 	const rawTag = options?.frameTag?.trim() || "";
 	const frameTag = /^[a-z0-9_-]{1,32}$/i.test(rawTag) ? rawTag : "";
-	const cornerMode = !slot && !hasSlots;
+	const rewardedOnly = slot === "rewarded" || frameTag === "rewarded";
+	const cornerMode = !slot && !hasSlots && !rewardedOnly;
 
-	const bodySlot = hasSlots ? slots.map(s => `<div data-ad="${s}"></div>`).join("") : slot ? `<div data-ad="${slot}"></div>` : `<div data-ad="video"></div>`;
+	const bodySlot = rewardedOnly
+		? `<button data-av-rewarded="true" aria-hidden="true" tabindex="-1" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none"></button>`
+		: hasSlots
+			? slots.map(s => `<div data-ad="${s}"></div>`).join("")
+			: slot
+				? `<div data-ad="${slot}"></div>`
+				: `<div data-ad="video"></div>`;
 	const revScript = `<script src="https://js.rev.iq/${hostname}" async onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
@@ -263,16 +323,19 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:${hasSlots ? "hidden auto" : "hidden"};color-scheme:dark;background:transparent;color:#e5e5e5;font-family:system-ui,-apple-system,sans-serif;scrollbar-width:none}
 body::-webkit-scrollbar{display:none}
-#v-wrap{position:relative;width:100%;${hasSlots ? "min-height:100%;display:flex;flex-direction:column;align-items:center;gap:8px" : "height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden"}}
+#v-wrap{position:relative;width:100%;${hasSlots ? "min-height:100%;display:flex;flex-direction:column;align-items:center;gap:8px" : "height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:10px"}}
 #v-wrap>div{${hasSlots ? "width:100%;display:flex;justify-content:center;overflow:hidden" : "width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden"}}
 #v-wrap iframe,#v-wrap video{max-width:100%;${hasSlots ? "" : "max-height:100%"}}
+[data-dev-placeholder]{display:none!important}
 </style>
 <script>(function(){
 window.__reviqRewardedGate=true;
+window.__frAdSlotWatched=true;
 var TAG=${JSON.stringify(frameTag)};
 var SLOT=${JSON.stringify(slot || (hasSlots ? slots[0] : ""))};
 var MAX_W=${maxWidth};
 var CORNER=${JSON.stringify(cornerMode)};
+var REWARDED_ONLY=${JSON.stringify(rewardedOnly)};
 var emit=function(state,extra){
 var payload=Object.assign({__frAd:true,state:state,tag:TAG},extra||{});
 try{if(typeof window.__frAdBridge==="function"){window.__frAdBridge(payload);return;}}catch(e){}
@@ -284,6 +347,7 @@ if(type==="click"&&this instanceof Element&&this.hasAttribute("data-google-rewar
 return add.call(this,type,fn,opts);
 };
 var muteMedia=function(root){
+if(REWARDED_ONLY)return;
 try{
 var els=(root||document).querySelectorAll("video,audio");
 for(var i=0;i<els.length;i++){
@@ -291,11 +355,68 @@ if(!els[i].dataset.frUserAudio){els[i].muted=true;els[i].setAttribute("muted",""
 }
 }catch(e){}
 };
-var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false,emptyCount=0;
+var activeSlot=null,shownAt=0,earned=0,notifiedPlay=false,emptyRetries=0,creativeRetries=0;
 var markPlaying=function(kind){
 if(notifiedPlay)return;
 notifiedPlay=true;
+try{var w=document.getElementById("v-wrap");if(w)w.classList.add("fr-live");}catch(e){}
 emit("playing",{kind:kind||"video"});
+};
+var hasOnlyBrokenBanner=function(root){
+try{
+var docs=[],queue=[{node:root,depth:0}],seen=[root],crossOrigin=false,visibleFrame=false;
+for(var q=0;q<queue.length&&docs.length<16;q++){
+var item=queue[q];
+var frames=item.node&&item.node.querySelectorAll?item.node.querySelectorAll("iframe"):[];
+for(var i=0;i<frames.length;i++){
+var f=frames[i];
+var fr=f.getBoundingClientRect?f.getBoundingClientRect():null;
+var isVis=!!(fr&&fr.width>=100&&fr.height>=40);
+if(isVis)visibleFrame=true;
+try{var cd=f.contentDocument;if(cd&&seen.indexOf(cd)===-1){seen.push(cd);docs.push(cd);if(item.depth<4)queue.push({node:cd,depth:item.depth+1});}}catch(e){if(isVis)crossOrigin=true;}
+}
+}
+if(crossOrigin)return false;
+var brokenBanner=false,painted=false,textChars=0;
+var chromeRe=/advertisement|ads by|ad options|send feedback|why this ad\\??|seen this ad multiple times|not interested in this ad|ad was inappropriate|ad covered content|stop seeing this ad|thanks\\.?\\s*feedback improves google ads|report this ad|open/gi;
+for(var d=0;d<docs.length;d++){
+var doc=docs[d];
+if(!doc||!doc.body)continue;
+var view=doc.defaultView;
+var imgs=doc.querySelectorAll("img");
+for(var k=0;k<imgs.length;k++){
+var im=imgs[k];
+if(!im.complete)continue;
+if((im.naturalWidth>=80&&im.naturalHeight>=40)||(im.naturalWidth>=48&&im.naturalHeight>=48)){painted=true;continue;}
+if(im.naturalWidth===0){
+var aw=Number(im.getAttribute("width")||0),ah=Number(im.getAttribute("height")||0);
+var alt=String(im.getAttribute("alt")||"");
+var r=im.getBoundingClientRect();
+if(aw>=100||ah>=50||/advert/i.test(alt)||(r.width>=100&&r.height>=40))brokenBanner=true;
+}
+}
+if(!painted){
+var media=doc.querySelectorAll("canvas,video,svg");
+for(var m=0;m<media.length;m++){
+var mr=media[m].getBoundingClientRect();
+if(mr.width>=80&&mr.height>=40){painted=true;break;}
+}
+}
+if(!painted&&view&&typeof view.getComputedStyle==="function"){
+var els=doc.querySelectorAll("div,a,span,section");
+for(var b=0;b<els.length&&b<40;b++){
+var br=els[b].getBoundingClientRect();
+if(br.width<80||br.height<40)continue;
+var bg=view.getComputedStyle(els[b]).backgroundImage;
+if(bg&&bg!=="none"){painted=true;break;}
+}
+}
+var txt=(doc.body.innerText||"").replace(chromeRe,"").replace(/\\s+/g," ").trim();
+textChars+=txt.length;
+}
+if(painted||textChars>=24)return false;
+return brokenBanner||visibleFrame;
+}catch(e){return false;}
 };
 window.__frRevErr=function(){
 emit("empty",{reason:"rev-error"});
@@ -337,23 +458,47 @@ notifiedPlay=false;
 emit("closed",{seconds:earned});
 });
 on.call(p,"slotRenderEnded",function(e){
-if(!e)return;
+if(!e||!e.slot)return;
+if(SLOT&&!REWARDED_ONLY&&!CORNER){
+var sw=document.getElementById("v-wrap");
+var sid=typeof e.slot.getSlotElementId==="function"?e.slot.getSlotElementId():"";
+var st=sid?document.getElementById(sid):null;
+if(!sw||!st||!sw.contains(st))return;
+}
 var w=Array.isArray(e.size)?e.size[0]:0;
 var tooWide=MAX_W>0&&w>MAX_W+40;
 if(e.isEmpty||tooWide){
-if(!notifiedPlay&&SLOT&&TAG.indexOf("st-")===0){
-if(tooWide||++emptyCount>=2){
-emit("empty",{reason:e.isEmpty?"unfilled":"too-wide"});
+if(SLOT&&!REWARDED_ONLY&&!CORNER&&!notifiedPlay){
+if(tooWide){
+emit("empty",{reason:"too-wide"});
+}else{
+var maxEmpty=SLOT==="left-rail-2"?1:2;
+if(emptyRetries<maxEmpty){
+emptyRetries++;
+setTimeout(function(){try{if(!notifiedPlay)p.refresh([e.slot]);}catch(err){}},SLOT==="left-rail-2"?2000:2500);
+}else{
+emit("empty",{reason:"unfilled"});
+}
 }
 }
 return;
 }
-emptyCount=0;
+emptyRetries=0;
 markPlaying("slot");
 muteMedia(document);
+if(SLOT&&!REWARDED_ONLY&&!CORNER&&creativeRetries<2){
+setTimeout(function(){
+if(creativeRetries>=2)return;
+var wrap=document.getElementById("v-wrap");
+if(wrap&&hasOnlyBrokenBanner(wrap)){
+creativeRetries++;
+try{p.refresh([e.slot]);}catch(err){}
+}
+},4200);
+}
 });
 var unit=${JSON.stringify(rewardedUnit)};
-if(unit&&CORNER){
+if(unit&&(CORNER||REWARDED_ONLY)){
 try{
 var own=g.defineOutOfPageSlot(unit,g.enums.OutOfPageFormat.REWARDED);
 if(own){
@@ -370,7 +515,7 @@ var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
 if(!a)return;
 var href=a.getAttribute("href")||"";
 if(!href||href.charAt(0)==="#"||/^javascript:/i.test(href))return;
-if(typeof window.__frAdBridge!=="function"&&window.parent&&window.parent!==window&&/^https?:/i.test(a.href)){
+if((typeof window.__frAdBridge==="function"||(window.parent&&window.parent!==window))&&/^https?:/i.test(a.href)){
 e.preventDefault();
 emit("open",{url:a.href});
 return;
@@ -423,8 +568,15 @@ mo=new MutationObserver(function(){
 if(!moTimer)moTimer=setTimeout(scan,250);
 });
 mo.observe(host,{childList:true,subtree:true,attributes:true,attributeFilter:["width","style"]});
+if(SLOT&&!REWARDED_ONLY&&!CORNER){
+setTimeout(function(){
+stopObserver();
+if(!notifiedPlay)emit("empty",{reason:"timeout"});
+},22000);
+}else{
 // Hard upper bound: never keep observing indefinitely if a slot stays unfilled.
 setTimeout(stopObserver,20000);
+}
 });
 })();</script>
 ${revScript}

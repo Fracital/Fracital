@@ -2,6 +2,14 @@
 /* Font Awesome's base styles, in the base layer so size and color utilities on its icons win (App.tsx turns off its own
    unlayered copy, which overrode them: every icon came out 1em). Here they also reach the cloak's shadow root. */
 @import "@fortawesome/fontawesome-svg-core/styles.css" layer(base);
+/* Container-query breakpoints matching Tailwind's sm/md/lg/xl/2xl so built-in views respond to split-screen tile resizing too. */
+@theme {
+  --container-tab-sm: 640px;
+  --container-tab-md: 768px;
+  --container-tab-lg: 1024px;
+  --container-tab-xl: 1280px;
+  --container-tab-2xl: 1536px;
+}
 
 @font-face {
   font-family: Inter;
@@ -9,51 +17,55 @@
   font-display: swap;
 }
 
-/* Apply the default theme before Filer and settings finish loading. */
-:root {
-  --primary: #1a1a1a;
-  --secondary: #232323;
-  --tertiary: #2a2a2a;
-  --quaternary: #333333;
-  --logo-primary: #fb74fe;
-  --logo-secondary: #ffe866;
-  --accent: #fb74fe;
-  --accent-opaque: #fc74fea5;
-  --text-primary: #ffffffdb;
-  --text-secondary: #ffffffa5;
-  --text-tertiary: #ffffff80;
-  --text-quaternary: #ffffff4d;
-  --shadow-primary: 0 0 2px 0px #00000040;
-  --shadow-accent: 0 0 2px 0px #fb74fe;
-  --inset-shadow-primary: 0 0 0 2px #ffffff18;
-  --inset-shadow-secondary: 0 0 0 2px #ffffff10;
-  --inset-shadow-accent: 0 0 0 2px #fb74fe;
-}
+/* Apply the default theme in the base layer before Filer and settings finish loading.
+   Keeping these defaults in @layer base guarantees that unlayered <style id="theme-style">
+   always wins the cascade, even when Vite CSS HMR re-injects index.css later in <head>. */
+@layer base {
+  :root {
+    --primary: #1a1a1a;
+    --secondary: #232323;
+    --tertiary: #2a2a2a;
+    --quaternary: #333333;
+    --logo-primary: #fb74fe;
+    --logo-secondary: #ffe866;
+    --accent: #fb74fe;
+    --accent-opaque: #fc74fea5;
+    --text-primary: #ffffffdb;
+    --text-secondary: #ffffffa5;
+    --text-tertiary: #ffffff80;
+    --text-quaternary: #ffffff4d;
+    --shadow-primary: 0 0 2px 0px #00000040;
+    --shadow-accent: 0 0 2px 0px #fb74fe;
+    --inset-shadow-primary: 0 0 0 2px #ffffff18;
+    --inset-shadow-secondary: 0 0 0 2px #ffffff10;
+    --inset-shadow-accent: 0 0 0 2px #fb74fe;
+  }
 
-/* :host matters for the cloak shadow root — when the app mounts inside the
-   closed shadow tree, :root/html/body selectors never match, so the host
-   element carries the same theme variables and base layout. Matches nothing
-   in a normal (light-DOM) page. */
-:host {
-  --primary: #1a1a1a;
-  --secondary: #232323;
-  --tertiary: #2a2a2a;
-  --quaternary: #333333;
-  --logo-primary: #fb74fe;
-  --logo-secondary: #ffe866;
-  --accent: #fb74fe;
-  --accent-opaque: #fc74fea5;
-  --text-primary: #ffffffdb;
-  --text-secondary: #ffffffa5;
-  --text-tertiary: #ffffff80;
-  --text-quaternary: #ffffff4d;
-  --shadow-primary: 0 0 2px 0px #00000040;
-  --shadow-accent: 0 0 2px 0px #fb74fe;
-  --inset-shadow-primary: 0 0 0 2px #ffffff18;
-  --inset-shadow-secondary: 0 0 0 2px #ffffff10;
-  --inset-shadow-accent: 0 0 0 2px #fb74fe;
-  height: 100%;
-  font-family: Inter;
+  /* :host matters for the cloak shadow root — when the app mounts inside the
+     closed shadow tree, :root/html/body selectors never match, so the host
+     element carries the same theme variables and base layout. Matches nothing
+     in a normal (light-DOM) page. */
+  :host {
+    --primary: #1a1a1a;
+    --secondary: #232323;
+    --tertiary: #2a2a2a;
+    --quaternary: #333333;
+    --logo-primary: #fb74fe;
+    --logo-secondary: #ffe866;
+    --accent: #fb74fe;
+    --accent-opaque: #fc74fea5;
+    --text-primary: #ffffffdb;
+    --text-secondary: #ffffffa5;
+    --text-tertiary: #ffffff80;
+    --text-quaternary: #ffffff4d;
+    --shadow-primary: 0 0 2px 0px #00000040;
+    --shadow-accent: 0 0 2px 0px #fb74fe;
+    --inset-shadow-primary: 0 0 0 2px #ffffff18;
+    --inset-shadow-secondary: 0 0 0 2px #ffffff10;
+    --inset-shadow-accent: 0 0 0 2px #fb74fe;
+    height: 100%;
+    font-family: Inter;
+  }
 }
 
 @utility stroke-0.5 {
@@ -62,6 +74,12 @@
 
 span {
   line-height: 1;
+}
+
+.profile-page span:not(.leading-none),
+.profile-card span:not(.leading-none),
+.file-manager span:not(.leading-none) {
+  line-height: 1.35;
 }
 
 html, body {
@@ -85,62 +103,55 @@ html, body {
   }
 }
 
-/* Custom EQ Slider Styles */
+/* Seekbar-style range slider helper: zero-width native thumb so pointer scrubbing maps 0..100% edge-to-edge. */
+.seek-range-input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.seek-range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 2px;
+  height: 100%;
+}
+.seek-range-input::-moz-range-thumb {
+  width: 2px;
+  height: 100%;
+  border: none;
+  background: transparent;
+}
+
+/* Fallback seekbar-style class for any bare .eq-slider */
 .eq-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 8px;
-  border-radius: 6px;
+  height: 10px;
+  border-radius: 9999px;
   outline: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  overflow: hidden;
+  transition: height 150ms ease-out;
   position: relative;
   z-index: 10;
 }
 
-.eq-slider:hover {
-  height: 10px;
+.eq-slider:hover,
+.eq-slider:active {
+  height: 12px;
 }
 
-/* Webkit (Chrome, Safari, Edge) */
 .eq-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--accent);
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  transition: all 0.15s ease;
-  position: relative;
-  z-index: 20;
+  width: 0;
+  height: 0;
 }
 
-.eq-slider::-webkit-slider-thumb:hover {
-  width: 18px;
-  height: 18px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
-}
-
-/* Firefox */
 .eq-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--accent);
-  cursor: pointer;
+  width: 0;
+  height: 0;
   border: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  transition: all 0.15s ease;
-  position: relative;
-  z-index: 20;
-}
-
-.eq-slider::-moz-range-thumb:hover {
-  width: 18px;
-  height: 18px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+  background: transparent;
 }
 
 /* Page-load bar over proxied frames. The bar eases toward ~92% while a page loads, then the
@@ -189,6 +200,173 @@ html, body {
   .view-load-bar, .view-load-bar::after, .view-load-spin { animation: none; }
 }
 
+/* Quick Player top/bottom bar two-layer slide-in (matching the views/context dropdown). */
+@keyframes qp-box-up {
+  from { opacity: 0; transform: translateY(0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes qp-inner-up {
+  from { opacity: 0; transform: translateY(1rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes qp-box-down {
+  from { opacity: 0; transform: translateY(-0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes qp-inner-down {
+  from { opacity: 0; transform: translateY(-1rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.qp-box-up { animation: qp-box-up 150ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.qp-inner-up { animation: qp-inner-up 500ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.qp-box-down { animation: qp-box-down 150ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.qp-inner-down { animation: qp-inner-down 500ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+
+/* Media previewer / lightbox slide, gallery tile, and toast transitions. */
+@keyframes media-slide-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes media-slide-next {
+  from { opacity: 0; transform: translate3d(22px, 0, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes media-slide-prev {
+  from { opacity: 0; transform: translate3d(-22px, 0, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes media-tile-in {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes media-toast-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.media-slide-in { animation: media-slide-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.media-slide-next { animation: media-slide-next 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.media-slide-prev { animation: media-slide-prev 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.media-tile-in { animation: media-tile-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.media-toast-in { animation: media-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Morphing equalizer / chart bars for Listening Now */
+@keyframes listening-bar-1 {
+  0%, 100% { transform: scaleY(0.32); }
+  25% { transform: scaleY(0.92); }
+  55% { transform: scaleY(0.48); }
+  78% { transform: scaleY(0.76); }
+}
+@keyframes listening-bar-2 {
+  0%, 100% { transform: scaleY(0.95); }
+  28% { transform: scaleY(0.38); }
+  58% { transform: scaleY(0.84); }
+  82% { transform: scaleY(0.45); }
+}
+@keyframes listening-bar-3 {
+  0%, 100% { transform: scaleY(0.55); }
+  30% { transform: scaleY(0.28); }
+  62% { transform: scaleY(1); }
+  85% { transform: scaleY(0.62); }
+}
+@keyframes listening-bar-4 {
+  0%, 100% { transform: scaleY(0.72); }
+  22% { transform: scaleY(0.4); }
+  50% { transform: scaleY(0.88); }
+  75% { transform: scaleY(0.3); }
+}
+.listening-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.listening-eq > span {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 9999px;
+  transform-origin: bottom;
+  will-change: transform;
+}
+.listening-eq > span:nth-child(1) { animation: listening-bar-1 1.15s ease-in-out infinite; }
+.listening-eq > span:nth-child(2) { animation: listening-bar-2 0.95s ease-in-out infinite; }
+.listening-eq > span:nth-child(3) { animation: listening-bar-3 1.25s ease-in-out infinite; }
+.listening-eq > span:nth-child(4) { animation: listening-bar-4 1.05s ease-in-out infinite; }
+.listening-eq[data-idle="true"] > span { animation: none; }
+.listening-eq[data-idle="true"] > span:nth-child(1) { transform: scaleY(0.38); }
+.listening-eq[data-idle="true"] > span:nth-child(2) { transform: scaleY(0.76); }
+.listening-eq[data-idle="true"] > span:nth-child(3) { transform: scaleY(0.52); }
+.listening-eq[data-idle="true"] > span:nth-child(4) { transform: scaleY(0.32); }
+
+/* Gentle twinkling holiday lights on the Home page when a Christmas theme is active (opacity-only so it stays on the GPU compositor) */
+@keyframes holiday-twinkle {
+  0%, 100% { opacity: 0.96; }
+  50% { opacity: 0.48; }
+}
+.holiday-bulb {
+  animation: holiday-twinkle 2.8s ease-in-out infinite;
+}
+
+/* Candy-cane striped FRACITAL wordmark on the Home page when a Christmas theme is active */
+.candy-cane-text {
+  display: inline-block;
+  line-height: 1.08;
+  padding: 0 0.04em;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #e63946 0px,
+    #e63946 11px,
+    #fff7f7 11px,
+    #fff7f7 22px
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(230, 57, 70, 0.3));
+}
+.candy-cane-text-light {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #d62839 0px,
+    #d62839 11px,
+    #fff5f6 11px,
+    #fff5f6 22px
+  );
+  /* Outline the composited alpha silhouette with drop-shadow rather than -webkit-text-stroke,
+     which exposes internal overlapping vector contours in variable fonts (e.g. R and A). */
+  filter:
+    drop-shadow(1px 0 0 rgba(153, 27, 45, 0.34))
+    drop-shadow(-1px 0 0 rgba(153, 27, 45, 0.34))
+    drop-shadow(0 1px 0 rgba(153, 27, 45, 0.34))
+    drop-shadow(0 -1px 0 rgba(153, 27, 45, 0.34))
+    drop-shadow(0 2px 6px rgba(18, 38, 32, 0.16));
+}
+
+/* Pause all CSS animations inside hidden background Fracital tabs so Firefox/WebRender does zero compositor work off-screen. */
+[data-tab-hidden="true"] *,
+[data-tab-hidden="true"] *::before,
+[data-tab-hidden="true"] *::after {
+  animation-play-state: paused !important;
+}
+
+/* Smooth color crossfade during an active theme switch (toggled briefly by src/libs/theme.ts).
+   Scoped strictly to color/shadow properties so layout, transforms, and spinners never stutter,
+   and disabled on hidden tabs, iframes, and canvases for zero off-screen Firefox/WebRender work. */
+[data-theme-transitioning],
+[data-theme-transitioning] *,
+[data-theme-transitioning] *::before,
+[data-theme-transitioning] *::after {
+  transition-property: background-color, color, border-color, outline-color, fill, stroke, box-shadow !important;
+  transition-duration: 320ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+[data-theme-transitioning] [data-tab-hidden="true"] *,
+[data-theme-transitioning] iframe,
+[data-theme-transitioning] canvas,
+[data-theme-transitioning] video {
+  transition: none !important;
+}
+
 /* Reduced motion (Settings → Appearance, or the OS preference): src/libs/motion.ts sets data-motion on
    the app's root. Transitions and animations finish instantly, so things still change state, just
    without moving. Loading spinners keep turning so busy states stay readable. */
@@ -212,6 +390,40 @@ html, body {
   animation: none !important;
 }
 
+/* Low-spec hardware (2-4 core / <=4 GB Chromebooks): skip expensive per-frame backdrop-filter framebuffer
+   readbacks and Gaussian blurs on weak integrated GPUs while keeping crisp translucent surfaces. */
+[data-low-spec="true"] .backdrop-blur-xs,
+[data-low-spec="true"] .backdrop-blur-sm,
+[data-low-spec="true"] .backdrop-blur-md,
+[data-low-spec="true"] .backdrop-blur-lg,
+[data-low-spec="true"] .backdrop-blur-xl,
+[data-low-spec="true"] .backdrop-blur-2xl {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+[data-low-spec="true"] .player-ambient-a,
+[data-low-spec="true"] .player-ambient-b {
+  animation: none !important;
+}
+
+/* Slow ambient artwork glow drift behind the fullscreen music player (GPU transform only). */
+@keyframes player-ambient-a {
+  0% { transform: translate3d(-6%, -6%, 0) scale(1.22); }
+  100% { transform: translate3d(6%, 5%, 0) scale(1.34); }
+}
+@keyframes player-ambient-b {
+  0% { transform: translate3d(6%, 6%, 0) scale(1.28); }
+  100% { transform: translate3d(-5%, -6%, 0) scale(1.18); }
+}
+.player-ambient-a {
+  animation: player-ambient-a 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.player-ambient-b {
+  animation: player-ambient-b 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
 /* A blog post's body (about:blog and the admin preview): sanitized HTML from Markdown, so it gets its own type styles. */
 .blog-post { line-height: 1.65; }
 .blog-post > :first-child { margin-top: 0; }
@@ -226,6 +438,24 @@ html, body {
 .blog-post a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .blog-post strong { font-weight: 700; }
 .blog-post code { font-size: 0.92em; padding: 0.1em 0.35em; border-radius: 0.35rem; background: #8882; }
+
+/* RevIQ injects a bright #eee "DEV placeholder: no fill" div on localhost / un-onboarded hosts when a slot has no fill. */
+[data-dev-placeholder] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+@keyframes split-tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .blog-post pre { overflow: auto; padding: 0.8em 1em; border-radius: 0.75rem; background: #8881; }
 .blog-post pre code { padding: 0; background: none; }
 .blog-post blockquote { padding-left: 0.9em; border-left: 3px solid #8884; color: var(--text-secondary); }

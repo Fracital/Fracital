@@ -3,21 +3,26 @@ import { HolyText } from "./common/HolyText";
 import { GROUP_ICONS, GroupIcon, type GroupIconKey } from "./GroupIcon";
 import { groupKey, usePanelsStore, useSettingsStore, useTabsStore } from "../store";
 import { Tab } from "./Tab";
-import { useEffect, useRef, useState } from "react";
+import { MergedSplitRow } from "./SplitTiles";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { createId } from "@paralleldrive/cuid2";
 import { EASE, pressToDrag, scrollParent } from "../libs/dragFeel";
 import { useHolyAttr } from "../libs/holy-attr";
 import { reducedMotion } from "../libs/motion";
 import { moveToEnd, useMoreOnHold, useOpenLinks } from "../gui/tabBatch";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { appRoot } from "../libs/cloak";
-import { CLOSE_GROUP_TABS_SETTING, TAB_VIEW_SETTING } from "../types";
+import { appRoot, portalTarget } from "../libs/cloak";
+import { CLOSE_GROUP_TABS_SETTING, splitTabDisplay } from "../types";
+import { isEmptySplitSlot } from "../libs/splitLayout";
 
 interface TabGroupProps {
 	id: string;
 	name: string;
 	icon?: string | React.ReactNode | null;
+	orientation?: "vertical" | "horizontal";
+	compact?: boolean;
 }
 
 /** Closes a group, with its tabs or keeping them (they stay open, out of any group). */
@@ -160,21 +165,24 @@ interface GroupDragView {
 	left: number;
 	top: number;
 	width: number;
-	line: { left: number; top: number; width: number } | null;
+	line: { left: number; top: number; width: number; height: number } | null;
 	dropping: boolean;
 }
 
 const ICON_BUTTON = "flex shrink-0 items-center justify-center p-0.5 rounded-full text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150";
 
-const TabGroup = ({ id, name, icon }: TabGroupProps) => {
-	const tabs = useTabsStore(state => state.tabs);
-	const settings = useSettingsStore(state => state.settings);
+const TabGroup = ({ id, name, icon, orientation = "vertical", compact = false }: TabGroupProps) => {
+	// Subscribe only to this group's tabs (shallow-compared) and the exact layout settings this group uses.
+	const members = useTabsStore(useShallow(state => state.tabs.filter(tab => tab.groupId === id)));
+	const splits = useTabsStore(state => state.splits);
+	const currentTabId = useTabsStore(state => state.tabs.find(t => t.current)?.id);
+	const compactTabs = useSettingsStore(state => state.settings["compact-tabs"] === true);
+	const tabsLeft = useSettingsStore(state => state.settings["tabs-position"] === "left");
+	const tabDisplay = useSettingsStore(state => splitTabDisplay(state.settings));
 	const panelsOpen = usePanelsStore(state => state.panelsOpen);
-	// In the tab view the side panel's collapsed layouts don't apply.
-	const tabView = settings[TAB_VIEW_SETTING] === true;
-	const collapsed = !tabView && !panelsOpen && settings["compact-tabs"] === true;
-	const tabsLeft = settings["tabs-position"] === "left";
-	const mirrored = !tabView && tabsLeft && settings["compact-tabs"] !== true && !panelsOpen;
+	const horizontal = orientation === "horizontal";
+	const collapsed = horizontal ? compact : !panelsOpen && compactTabs;
+	const mirrored = !horizontal && tabsLeft && !compactTabs && !panelsOpen;
 
 	const setCurrentTab = useTabsStore(state => state.setCurrentTab);
 	const closeGroup = useTabsStore(state => state.closeGroup);
@@ -248,8 +256,7 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 			if (targetId === draggedId) return;
 			updateTab(draggedId, { groupId: id });
 			const rect = tabEl.getBoundingClientRect();
-			const y = e.clientY - rect.top;
-			const placeBefore = y < rect.height / 2;
+			const placeBefore = horizontal ? e.clientX - rect.left < rect.width / 2 : e.clientY - rect.top < rect.height / 2;
 			moveTabRelative(draggedId, targetId, placeBefore);
 			return;
 		}
@@ -262,8 +269,7 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 		}
 	};
 
-	const groups = useTabsStore(state => state.groups);
-	const group = groups.find(g => g.id === id);
+	const group = useTabsStore(state => state.groups.find(g => g.id === id));
 	const accent = group?.accent;
 
 	const readableTextColor = (hex?: string | null) => {
@@ -275,7 +281,6 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 		return lum > 0.5 ? "#000000" : "#ffffff";
 	};
 
-	const members = tabs.filter(t => t.groupId === id);
 	// A colored group's border and header: 55% while it's open and holds the open tab (or is hovered), 35% otherwise.
 	const strong = groupOpen && members.some(t => t.current);
 	const held = !!drag && !drag.dropping;
@@ -286,16 +291,23 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 	 * middle it's past. The line marks spots between two items only. `ids` are the items' top-level keys.
 	 */
 	const selfKey = groupKey(id);
-	const dropTarget = (y: number) => {
+	const dropTarget = (x: number, y: number) => {
 		const els = [...(wrapperRef.current?.parentElement?.querySelectorAll<HTMLElement>(":scope > [data-top-item]") ?? [])];
 		const ids = els.map(el => el.dataset.topItem ?? "");
 		const others = els.filter(el => el.dataset.topItem !== selfKey).map(el => el.getBoundingClientRect());
-		const box = scrollParent(wrapperRef.current)?.getBoundingClientRect();
+		const box = scrollParent(wrapperRef.current, horizontal ? "x" : "y")?.getBoundingClientRect();
 		if (!others.length) return { ids, to: 0, line: null };
+		if (horizontal) {
+			let to = others.filter(r => r.left + r.width / 2 < x).length;
+			if (x < others[0].left || (box && x < box.left)) to = 0;
+			else if (x > others[others.length - 1].right || (box && x > box.right)) to = others.length;
+			const line = to === 0 || to === others.length || to === ids.indexOf(selfKey) ? null : { left: (others[to - 1].right + others[to].left) / 2 - 2, top: others[to].top, width: 4, height: others[to].height };
+			return { ids, to, line };
+		}
 		let to = others.filter(r => r.top + r.height / 2 < y).length;
 		if (y < others[0].top || (box && y < box.top)) to = 0;
 		else if (y > others[others.length - 1].bottom || (box && y > box.bottom)) to = others.length;
-		const line = to === 0 || to === others.length || to === ids.indexOf(selfKey) ? null : { left: others[to].left, top: (others[to - 1].bottom + others[to].top) / 2 - 2, width: others[to].width };
+		const line = to === 0 || to === others.length || to === ids.indexOf(selfKey) ? null : { left: others[to].left, top: (others[to - 1].bottom + others[to].top) / 2 - 2, width: others[to].width, height: 4 };
 		return { ids, to, line };
 	};
 
@@ -305,18 +317,19 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 		const header = e.currentTarget.getBoundingClientRect();
 		const grabX = e.clientX - header.left;
 		const grabY = e.clientY - header.top;
-		const scroller = scrollParent(wrapperRef.current);
+		const scroller = scrollParent(wrapperRef.current, horizontal ? "x" : "y");
 		suppressToggle.current = false;
 		hold.current = pressToDrag(e, {
 			scroller: () => scroller,
+			axis: horizontal ? "x" : "y",
 			onBegin: () => window.clearTimeout(fadeTimer.current),
-			onMove: (x, y) => setDrag({ left: x - grabX, top: y - grabY, width: header.width, line: dropTarget(y).line, dropping: false }),
+			onMove: (x, y) => setDrag({ left: x - grabX, top: y - grabY, width: header.width, line: dropTarget(x, y).line, dropping: false }),
 			onRelease: () => {
 				hold.current = null;
 			},
-			onEnd: (_x, y, cancelled) => {
+			onEnd: (x, y, cancelled) => {
 				suppressToggle.current = true;
-				const target = cancelled ? null : dropTarget(y);
+				const target = cancelled ? null : dropTarget(x, y);
 				if (target && target.to !== target.ids.indexOf(selfKey)) {
 					const order = target.ids.filter(other => other !== selfKey);
 					order.splice(target.to, 0, selfKey);
@@ -336,8 +349,8 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 		moveToEnd(tabId, id);
 	};
 
-	// The lifted header and the drop line are fixed to the screen; they go in #main, which nothing transforms.
-	const floatRoot = wrapperRef.current?.closest<HTMLElement>("#main");
+	// The lifted header and the drop line are fixed to the screen; fall back to portalTarget() for top/bottom bars outside #main.
+	const floatRoot = wrapperRef.current?.closest<HTMLElement>("#main") ?? portalTarget();
 
 	return (
 		<div
@@ -347,7 +360,7 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 			// Its top-level key, for the panel's drops and the group drag.
 			data-top-item={groupKey(id)}
 			// A colored group: a 2px border in its color. Otherwise the theme's ring.
-			className={`group/section flex flex-col w-full h-max ${collapsed ? "rounded-3xl" : "rounded-2xl"} overflow-hidden flex-shrink-0 duration-100 ${held ? "opacity-40" : ""} ${accent ? (strong ? "border-2 border-(--group-accent)/55" : "border-2 border-(--group-accent)/35 hover:border-(--group-accent)/55") : "inset-shadow-(--inset-shadow-secondary)"}`}
+			className={`group/section flex ${horizontal ? `flex-row items-center w-max ${collapsed ? "p-0.5 rounded-3xl" : "py-0.5 rounded-xl"}` : `flex-col w-full h-max ${collapsed ? "rounded-3xl" : "rounded-2xl"}`} overflow-hidden flex-shrink-0 duration-100 ${held ? "opacity-40" : ""} ${accent ? (strong ? "border-2 border-(--group-accent)/55" : "border-2 border-(--group-accent)/35 hover:border-(--group-accent)/55") : "inset-shadow-(--inset-shadow-secondary)"}`}
 			style={accent ? ({ "--group-accent": accent } as React.CSSProperties) : undefined}
 		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the header collapses the group on click and is its drag handle; its buttons are the keyboard path. */}
@@ -365,17 +378,28 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 					}
 					if (members.length) setGroupOpen(!groupOpen);
 				}}
+				onContextMenu={e => {
+					e.preventDefault();
+					setContextMenu({ x: e.clientX, y: e.clientY, visible: true, items: buildGroupMenu(id, name, { kind: horizontal ? "grid" : "list" }) });
+				}}
 				className={
-					(collapsed ? "flex items-center justify-center p-1.5 duration-100" : "flex items-center justify-between gap-1.5 p-2.5 duration-100") +
+					(horizontal
+						? collapsed
+							? "flex size-8 items-center justify-center rounded-full duration-100"
+							: "flex self-stretch min-h-9 items-center justify-between gap-1.5 px-2.5 duration-100"
+						: collapsed
+							? "flex items-center justify-center p-1.5 duration-100"
+							: "flex items-center justify-between gap-1.5 p-2.5 duration-100") +
 					(mirrored ? " flex-row-reverse [&>div:first-child]:flex-row-reverse" : "") +
 					` select-none [-webkit-touch-callout:none] ${accent ? (strong ? "bg-(--group-accent)/55" : "bg-(--group-accent)/35 group-hover/section:bg-(--group-accent)/55") : ""}` +
 					` ${dragOver ? "bg-[#ffffff12]" : ""} ${members.length === 0 ? "cursor-default" : "cursor-pointer"}`
 				}
 			>
 				<div className="flex min-w-0 items-center gap-1.5" title={collapsed ? name : undefined}>
-					<GroupIcon icon={group?.icon} className="size-5 shrink-0" />
+					<GroupIcon icon={group?.icon} className={horizontal ? "size-4 shrink-0" : "size-5 shrink-0"} />
 					{/* The group's own name: a data value. */}
-					{!collapsed && <span className="truncate font-semibold pointer-events-none">{name}</span>}
+					{!collapsed && <span className={`truncate font-semibold pointer-events-none ${horizontal ? "max-w-28 text-xs" : ""}`}>{name}</span>}
+					{horizontal && !groupOpen && !collapsed && members.length > 0 && <span className="text-[11px] font-semibold text-(--text-secondary) pointer-events-none">{members.length}</span>}
 				</div>
 				<div className={`flex shrink-0 items-center gap-1 ${collapsed ? "hidden" : ""}`}>
 					<button
@@ -386,10 +410,10 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 						onClick={e => {
 							e.stopPropagation();
 							const rect = e.currentTarget.getBoundingClientRect();
-							setContextMenu({ x: rect.left, y: rect.bottom + 6, visible: true, items: buildGroupMenu(id, name) });
+							setContextMenu({ x: rect.left, y: rect.bottom + 6, visible: true, items: buildGroupMenu(id, name, { kind: horizontal ? "grid" : "list" }) });
 						}}
 					>
-						<ChevronDownIcon className="size-4.5 stroke-current stroke-1" />
+						<ChevronDownIcon className={horizontal ? "size-4 stroke-current stroke-1" : "size-4.5 stroke-current stroke-1"} />
 					</button>
 					<button
 						ref={addRef}
@@ -401,7 +425,7 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 							addTab();
 						}}
 					>
-						<PlusIcon className="size-4.5 stroke-current stroke-1" />
+						<PlusIcon className={horizontal ? "size-4 stroke-current stroke-1" : "size-4.5 stroke-current stroke-1"} />
 					</button>
 					<button
 						ref={closeRef}
@@ -412,7 +436,7 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 							closeGroupAsSet(id);
 						}}
 					>
-						<XMarkIcon className="size-4.5" />
+						<XMarkIcon className={horizontal ? "size-4" : "size-4.5"} />
 					</button>
 				</div>
 			</div>
@@ -421,21 +445,38 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 				onDragOver={onWrapperDragOver}
 				onDrop={onWrapperDrop}
 				className={
-					"flex flex-col gap-1.5 duration-150" +
-					" " +
-					`
+					horizontal
+						? `flex flex-row items-center gap-1 duration-150 ${!groupOpen || members.length === 0 ? "p-0 w-0 opacity-0 overflow-hidden" : collapsed ? "pl-0.5 pr-0.5" : "px-1"}`
+						: "flex flex-col gap-1.5 duration-150" +
+							" " +
+							`
                 ${!groupOpen ? "p-0" : members.length === 0 ? "p-0" : collapsed ? "p-0.5" : "p-1.5 pt-1"}
                 ${groupOpen ? "" : "h-0 opacity-0"}
             `
 				}
 			>
-				{groupOpen === true && members.map(tab => <Tab title={tab.title} url={tab.url} id={tab.id} icon={tab.icon} displayUrl={tab.url} key={tab.id} />)}
+				{groupOpen === true &&
+					(() => {
+						const renderedSplits = new Set<string>();
+						return members.map(tab => {
+							if (tabDisplay === "merged") {
+								const s = splits.find(g => g.tabIds.includes(tab.id));
+								const realIds = s ? s.tabIds.filter(tid => !isEmptySplitSlot(tid)) : [];
+								if (s && s.tabIds.length >= 2 && realIds.length >= 1 && realIds.every(tid => members.some(m => m.id === tid))) {
+									if (renderedSplits.has(s.id)) return null;
+									renderedSplits.add(s.id);
+									return <MergedSplitRow key={s.id} split={s} tabs={members} currentTabId={currentTabId} orientation={orientation} compact={collapsed} />;
+								}
+							}
+							return <Tab title={tab.title} url={tab.url} id={tab.id} icon={tab.icon} displayUrl={tab.url} orientation={orientation} compact={compact} key={tab.id} />;
+						});
+					})()}
 			</div>
 			{drag &&
 				floatRoot &&
 				createPortal(
 					<>
-						{drag.line && <span className="fixed z-50 h-1 rounded-full bg-(--accent) pointer-events-none" style={{ left: drag.line.left, top: drag.line.top, width: drag.line.width }} />}
+						{drag.line && <span className="fixed z-50 rounded-full bg-(--accent) pointer-events-none" style={{ left: drag.line.left, top: drag.line.top, width: drag.line.width, height: drag.line.height }} />}
 						<div
 							className="fixed z-50 rounded-2xl overflow-hidden bg-(--secondary) pointer-events-none"
 							style={{
@@ -462,4 +503,4 @@ const TabGroup = ({ id, name, icon }: TabGroupProps) => {
 	);
 };
 
-export default TabGroup;
+export default memo(TabGroup);

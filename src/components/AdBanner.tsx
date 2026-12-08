@@ -1,18 +1,21 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
 import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
+import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "../libs/fallbackCards";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { buildAdFrameUrl, startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, startAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
+import { HolyText } from "./common/HolyText";
 
 /**
- * Direct-first, STomp-fallback RevIQ display ads:
+ * Direct-first, STomp-fallback RevIQ display ads (`data-ad="..."`):
  * - On unblocked residential networks, RevIQ loads directly from the user's
  *   real IP with zero proxy/WARP detection.
  * - When js.rev.iq or GPT is blocked by a school filter or adblocker,
  *   startAdTransportProbe() flips mode to "stomp" and every slot loads via
  *   the dedicated STomp ad controller (adblock: false, obfuscateDom: true,
  *   0xE5 transparent HTTP/S).
+ * - Hidden for premium accounts and during an earned ad-free hour.
  */
 
 const PREMIUM_KEY = "fr:premium";
@@ -46,10 +49,12 @@ export function useShowAds(): boolean | undefined {
 	return show && !adFree;
 }
 
-const slotDimensions = (name: string, maxWidth?: number) => {
-	if (name.endsWith("-2")) return { width: Math.min(maxWidth ?? 300, 300), height: 600 };
-	if (name === "video") return { width: maxWidth ?? 360, height: 210 };
-	return { width: maxWidth ? Math.min(maxWidth, 300) : 300, height: 250 };
+const slotDimensions = (name: string, maxWidth?: number, height?: number) => {
+	if (name.startsWith("leaderboard")) return { width: Math.min(maxWidth ?? 728, 728), height: height ?? 90 };
+	if (name === "mobile-unit-bottom") return { width: Math.min(maxWidth ?? 320, 320), height: height ?? 50 };
+	if (name.endsWith("-2")) return { width: Math.min(maxWidth ?? 300, 300), height: height ?? 600 };
+	if (name === "video") return { width: maxWidth ?? 360, height: height ?? 210 };
+	return { width: maxWidth ? Math.min(maxWidth, 300) : 300, height: height ?? 250 };
 };
 
 // Stagger STomp ad iframe navigations so multiple RevSlot instances never boot
@@ -59,33 +64,146 @@ let stompSlotQueueIndex = 0;
 const STOMP_SLOT_FIRST_DELAY_MS = IS_FIREFOX || IS_LOW_SPEC ? 600 : 150;
 const STOMP_SLOT_STEP_MS = IS_FIREFOX || IS_LOW_SPEC ? 1800 : 900;
 
-export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: string; className?: string; maxWidth?: number; onFilled?: () => void }) => {
+/**
+ * Zero-RAM, 100% first-party fallback card rendered inside SideAd when an external adblocker
+ * (uBlock, Brave, Betterfox, school DNS) blocks RevIQ and heavy STomp deep-proxying is off.
+ */
+const FallbackSidebarCard = ({ maxWidth = 300, className = "" }: { maxWidth?: number; className?: string }) => {
+	const [card, setCard] = useState<FallbackCard>(() => pickFallbackCard("sidebar"));
+	useEffect(() => {
+		let cancelled = false;
+		void loadFallbackCards().then(cards => {
+			if (!cancelled) setCard(pickFallbackCard("sidebar", cards));
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return (
+		<div
+			className={`flex flex-col gap-2.5 w-full rounded-xl p-3 bg-(--tertiary) border border-[#ffffff14] text-left ${className}`}
+			style={{ maxWidth }}
+		>
+			<div className="text-[11px] font-medium uppercase tracking-wide text-(--text-secondary)">
+				<HolyText text={card.badge || "Sponsored"} />
+			</div>
+			{card.image && <img src={card.image} alt="" loading="lazy" className="w-full aspect-video object-cover rounded-lg" />}
+			<div className="text-sm font-semibold leading-snug text-(--text-primary)">
+				<HolyText text={card.title} />
+			</div>
+			<div className="text-xs leading-relaxed text-(--text-secondary)">
+				<HolyText text={card.body} />
+			</div>
+			<button
+				type="button"
+				onClick={() => openFallbackCardUrl(card.url)}
+				className="mt-1 inline-flex items-center justify-center w-full px-3 py-1.5 rounded-lg text-xs font-semibold text-white hover:brightness-110 active:scale-[0.98] duration-150 cursor-pointer"
+				style={{ background: card.accent || "var(--accent)" }}
+			>
+				<HolyText text={card.cta} />
+			</button>
+		</div>
+	);
+};
+
+export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, canShrink, showFallback, onFilled, onEmpty }: { name: string; fallbackSlot?: string; className?: string; maxWidth?: number; height?: number; canShrink?: boolean; showFallback?: boolean; onFilled?: () => void; onEmpty?: () => void }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);
+	const frameOrigin = useAdStompStore(state => state.frameOrigin);
+	const frameOriginState = useAdStompStore(state => state.frameOriginState);
 	const directRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
+	const [activeName, setActiveName] = useState(name);
 	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
+	const [oopifFilled, setOopifFilled] = useState(false);
+	const [oopifDead, setOopifDead] = useState(false);
+	const [dropped, setDropped] = useState(false);
 	const rawId = useId();
-	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}`;
+	const tag = `s-${rawId.replace(/[^a-z0-9]/gi, "")}-${activeName.replace(/[^a-z0-9]/gi, "")}`.slice(0, 32);
+	const useOopif = mode === "direct" && frameOriginState === "ready" && !!frameOrigin;
+
+	useEffect(() => {
+		setActiveName(name);
+		setStompFilled(false);
+		setStompDead(false);
+		setOopifFilled(false);
+		setOopifDead(false);
+	}, [name]);
 
 	useEffect(() => {
 		if (show) startAdTransportProbe();
 	}, [show]);
 
-	// Direct mode: let RevIQ fill the div directly, destroying any oversized slot.
+	// Direct OOPIF mode: keep iframe at opacity-100 (transparent background, never flashes white)
+	// so Chromium's IntersectionObserver v2 reports isVisible=true and RevIQ/GPT fires bids immediately.
 	useEffect(() => {
-		if (mode !== "direct") return;
+		if (!show || !useOopif || oopifDead) return;
+		setOopifFilled(false);
+		const onMessage = (event: MessageEvent) => {
+			if (event.origin !== frameOrigin) return;
+			const data = event.data as { __frAd?: boolean; tag?: string; state?: string; reason?: string } | null;
+			if (!data || data.__frAd !== true || data.tag !== tag) return;
+			if (data.state === "playing") {
+				setOopifFilled(true);
+				onFilled?.();
+			} else if (data.state === "empty" || data.state === "error") {
+				if (data.reason === "rev-error") {
+					switchAdsToStomp();
+					return;
+				}
+				setOopifFilled(false);
+				if (fallbackSlot && activeName !== fallbackSlot) {
+					setActiveName(fallbackSlot);
+				} else {
+					setOopifDead(true);
+					onEmpty?.();
+				}
+			}
+		};
+		window.addEventListener("message", onMessage);
+		return () => window.removeEventListener("message", onMessage);
+	}, [show, useOopif, frameOrigin, tag, oopifDead, onFilled, onEmpty, fallbackSlot, activeName]);
+
+	// Safety net: if a STomp or OOPIF slot with fallback never reports fill within timeout
+	// (e.g. unfilled GAM auction), step down to fallbackSlot or swap cleanly to the first-party fallback card.
+	useEffect(() => {
+		if (!show || !showFallback) return;
+		const onTimeout = (kind: "stomp" | "oopif") => {
+			if (fallbackSlot && activeName !== fallbackSlot) {
+				setActiveName(fallbackSlot);
+			} else if (kind === "stomp") {
+				setStompDead(true);
+				onEmpty?.();
+			} else {
+				setOopifDead(true);
+				onEmpty?.();
+			}
+		};
+		if (mode === "stomp" && !stompFilled && !stompDead && controller) {
+			const t = window.setTimeout(() => onTimeout("stomp"), 26000);
+			return () => window.clearTimeout(t);
+		}
+		if (useOopif && !oopifFilled && !oopifDead) {
+			const t = window.setTimeout(() => onTimeout("oopif"), 24000);
+			return () => window.clearTimeout(t);
+		}
+	}, [show, showFallback, mode, controller, stompFilled, stompDead, useOopif, oopifFilled, oopifDead, fallbackSlot, activeName, onEmpty]);
+
+	// Direct same-origin fallback (only when no cross-origin OOPIF host is configured/reachable):
+	// let the single top-level RevIQ instance fill the div directly, never booting a duplicate same-origin iframe.
+	useEffect(() => {
+		if (mode !== "direct" || frameOriginState !== "none") return;
 		const el = directRef.current;
-		if (!el || !show) return;
+		if (!el || !show || dropped) return;
 		const frames = () => [...el.querySelectorAll("iframe, video")].filter(frame => (frame as HTMLElement).offsetWidth > 0 && (frame as HTMLElement).offsetHeight > 0);
 		const tooWide = () => !!maxWidth && frames().some(frame => (frame as HTMLElement).offsetWidth > maxWidth);
 		const gt = window.googletag;
 		let gptSlot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] | null = null;
-		const dropOversized = () => {
+		const destroySlot = () => {
 			gt?.cmd.push(() => {
 				const slots = gptSlot
 					? [gptSlot]
@@ -99,6 +217,10 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 				if (slots.length) gt.destroySlots(slots);
 			});
 		};
+		const dropOversized = () => {
+			destroySlot();
+			setDropped(true);
+		};
 		const onRender = (e: { slot: Parameters<NonNullable<typeof gt>["destroySlots"]>[0][number] & { getSlotElementId: () => string }; isEmpty?: boolean; size?: number[] | string | null }) => {
 			const target = document.getElementById(e.slot.getSlotElementId());
 			if (!target || (target !== el && !el.contains(target))) return;
@@ -108,23 +230,23 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 			else if (!e.isEmpty) onFilled?.();
 		};
 		gt?.cmd.push(() => gt.pubads().addEventListener("slotRenderEnded", onRender));
-		let watchRaf = 0;
+		let raf = 0;
+		const checkSlot = () => {
+			raf = 0;
+			if (tooWide()) dropOversized();
+			else if (frames().length) onFilled?.();
+		};
 		const watch = new MutationObserver(() => {
-			if (watchRaf) return;
-			watchRaf = window.requestAnimationFrame(() => {
-				watchRaf = 0;
-				if (tooWide()) dropOversized();
-				else if (frames().length) onFilled?.();
-			});
+			if (!raf) raf = window.requestAnimationFrame(checkSlot);
 		});
 		watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["width", "style"] });
 		return () => {
-			if (watchRaf) window.cancelAnimationFrame(watchRaf);
+			if (raf) window.cancelAnimationFrame(raf);
 			watch.disconnect();
 			gt?.cmd.push(() => gt.pubads().removeEventListener("slotRenderEnded", onRender));
-			dropOversized();
+			destroySlot();
 		};
-	}, [show, mode, maxWidth, onFilled]);
+	}, [show, mode, frameOriginState, dropped, maxWidth, onFilled]);
 
 	// STomp fallback mode: keep the iframe at full slot size (never 0x0) so RevIQ/GPT
 	// IntersectionObserver triggers bids, while keeping opacity-0 until a creative renders
@@ -142,13 +264,13 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 			staggerIndexRef.current = stompSlotQueueIndex++;
 		}
 		setStompFilled(false);
-		const target = buildAdFrameUrl({ slot: name, maxWidth, tag });
+		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
 		const delay = STOMP_SLOT_FIRST_DELAY_MS + Math.min(staggerIndexRef.current, 4) * STOMP_SLOT_STEP_MS;
 		const timer = window.setTimeout(() => {
 			void stFrameRef.current?.go(target).catch(() => setStompDead(true));
 		}, delay);
 		return () => window.clearTimeout(timer);
-	}, [show, mode, controller, name, maxWidth, tag, stompDead]);
+	}, [show, mode, controller, activeName, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
 		if (!frameId || mode !== "stomp") return;
@@ -160,24 +282,49 @@ export const RevSlot = ({ name, className = "", maxWidth, onFilled }: { name: st
 				onFilled?.();
 			} else if (data.state === "empty" || data.state === "error") {
 				setStompFilled(false);
-				setStompDead(true);
+				if (fallbackSlot && activeName !== fallbackSlot) {
+					setActiveName(fallbackSlot);
+				} else {
+					setStompDead(true);
+					onEmpty?.();
+				}
 			}
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
-	}, [onFilled, frameId, tag, mode]);
+	}, [onFilled, onEmpty, frameId, tag, mode, fallbackSlot, activeName]);
 
-	if (!show) return null;
+	if (!show || (mode === "direct" && dropped)) return null;
+	if (mode === "blocked") {
+		return showFallback ? <FallbackSidebarCard maxWidth={maxWidth} className={className} /> : null;
+	}
 	if (mode === "stomp") {
-		if (stompDead) return null;
-		const dims = slotDimensions(name, maxWidth);
+		if (stompDead) return showFallback ? <FallbackSidebarCard maxWidth={maxWidth} className={className} /> : null;
+		const dims = slotDimensions(activeName, maxWidth, height);
 		return (
-			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ width: dims.width, height: dims.height }}>
-				<iframe ref={iframeRef} className={`border-0 block bg-transparent transition-opacity duration-200 ${stompFilled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ width: dims.width, height: dims.height, colorScheme: "dark", background: "transparent" }} />
+			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ inlineSize: dims.width, maxInlineSize: "100%", blockSize: dims.height }}>
+				<iframe ref={iframeRef} className="border-0 block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
-	return <div key="rev" ref={directRef} data-ad={name} className={className} />;
+	if (frameOriginState === "pending") return null;
+	if (useOopif && frameOrigin) {
+		if (oopifDead) return showFallback ? <FallbackSidebarCard maxWidth={maxWidth} className={className} /> : null;
+		const dims = slotDimensions(activeName, maxWidth, height);
+		const params = new URLSearchParams({ slot: activeName, t: tag });
+		if (maxWidth) params.set("mw", String(Math.round(maxWidth)));
+		const src = `${frameOrigin}${AD_FRAME_PATH}?${params.toString()}`;
+		return (
+			<div key={`oopif-${activeName}`} className={`relative flex justify-center overflow-hidden ${className}`} style={{ inlineSize: dims.width, maxInlineSize: "100%", blockSize: dims.height }}>
+				<iframe
+					src={src}
+					className="border-0 block bg-transparent overflow-hidden"
+					style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }}
+				/>
+			</div>
+		);
+	}
+	return <div key="rev" ref={directRef} data-ad={name} data-ad-can-shrink={canShrink ? "" : undefined} className={`relative ${className}`} />;
 };
 
 /**
@@ -239,7 +386,8 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 
 /**
  * One box ad at the bottom of the tab list, shown only while the tabs leave room for it: as tabs fill the
- * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width.
+ * list it goes away, so it never pushes a tab out of view. Scaled down to the list's width. Uses RevIQ's
+ * mobile unit (300×250); RevIQ's tag adds and removes its slot as the box comes and goes.
  */
 const MAX_TABS_AD_SCALE = 0.8;
 const TABS_AD_WIDTH = 300;
@@ -248,12 +396,15 @@ const TABS_AD_HEIGHT = 250;
 export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 	const ref = useRef<HTMLDivElement>(null);
 	const show = useShowAds();
+	// In STomp fallback mode, SideAd + RewardedAdOverlay already host proxied RevIQ frames; skip spawning
+	// a third concurrent proxied Prebid+GPT iframe inside the tab list.
+	const mode = useAdStompStore(state => state.mode);
 	const [scale, setScale] = useState<number | null>(null);
 
 	useEffect(() => {
 		const el = ref.current;
 		const list = el?.parentElement;
-		if (!el || !list || !enabled || !show) {
+		if (!el || !list || !enabled || !show || mode !== "direct") {
 			setScale(null);
 			return;
 		}
@@ -261,6 +412,7 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 		const measure = () => {
 			raf = 0;
 			const fit = Math.min(MAX_TABS_AD_SCALE, (list.clientWidth - 16) / TABS_AD_WIDTH);
+			// Where the tabs end; the list is the offset parent, so scrolling doesn't move this.
 			let tabsEnd = 0;
 			for (const child of list.children) {
 				if (child !== el) tabsEnd = Math.max(tabsEnd, (child as HTMLElement).offsetTop + (child as HTMLElement).offsetHeight);
@@ -282,7 +434,7 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 			resize.disconnect();
 			mutation.disconnect();
 		};
-	}, [enabled, show]);
+	}, [enabled, show, mode]);
 
 	return (
 		<div ref={ref} className={scale ? "flex justify-center shrink-0 mt-auto" : "hidden"}>

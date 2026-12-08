@@ -1,5 +1,5 @@
-import { BackspaceIcon, BarsArrowUpIcon, ChevronDoubleDownIcon, ChevronDoubleUpIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, HeartIcon, MusicalNoteIcon, PauseIcon, PlusIcon, RadioIcon, SpeakerWaveIcon, UserIcon } from "@heroicons/react/24/solid";
-import { CheckCircleIcon, HeartIcon as HeartOutlineIcon, MinusCircleIcon, PlusCircleIcon } from "@heroicons/react/24/outline";
+import { BackspaceIcon, BarsArrowUpIcon, ChevronDoubleDownIcon, ChevronDoubleUpIcon, ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, FilmIcon, HeartIcon, MusicalNoteIcon, PauseIcon, PlusIcon, RadioIcon, SpeakerWaveIcon, UserIcon } from "@heroicons/react/24/solid";
+import { HeartIcon as HeartOutlineIcon, MinusCircleIcon } from "@heroicons/react/24/outline";
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { DRAG_DISTANCE, EASE, edgeScrollSpeed, scrollParent, TOUCH_HOLD_MS } from "../libs/dragFeel";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -8,8 +8,8 @@ import { PlayCount } from "./PlayCount";
 import { usePlaylistMenu } from "./PlaylistMenu";
 import { RadioStatus } from "./RadioStatus";
 import { ensurePlaylistsLoaded, isDisliked, isLiked, toggleDislike, toggleLike, trackFromPlayer, usePlaylistStore } from "../libs/playlists";
+import { openMusicPlayer } from "../libs/playback";
 import { clearQueue, startRadio } from "../libs/radio";
-import { ensureSavedLoaded, useSavedStore } from "../libs/savedLibrary";
 import { openArtistByName, openTrackAlbum, openTrackArtist, trackArtists } from "../libs/trackLinks";
 import { useMusicStore, usePlaybackStore } from "../store";
 import { reducedMotion, scrollBehavior } from "../libs/motion";
@@ -26,14 +26,24 @@ function useQueueSongMenu() {
 	return (track: Track, state: RowState): MenuItem[] => {
 		const song = trackFromPlayer(track);
 		const music = useMusicStore.getState();
-		const saved = useSavedStore.getState().tracks.some(t => t.id === song.id);
 		const feedback = usePlaylistStore.getState();
 		const liked = isLiked(feedback, track.title, song.artist);
 		const disliked = isDisliked(feedback, track.title, song.artist);
 		const items: MenuItem[] = [
+			...(track.videoId
+				? [
+						{
+							title: <HolyText text="Watch in fullscreen player" />,
+							icon: <FilmIcon className="size-5" />,
+							onClick: () => {
+								if (state !== "current") music.playFromQueue(track.id);
+								openMusicPlayer("video");
+							},
+						},
+					]
+				: []),
 			{ title: <HolyText text="Play next" />, icon: <BarsArrowUpIcon className="size-5" />, onClick: () => music.queueNext([track]) },
 			{ title: <HolyText text="Add to queue" />, icon: <PlusIcon className="size-5" />, onClick: () => music.addTrack(track) },
-			{ title: <HolyText text={saved ? "Remove from library" : "Add to library"} />, icon: saved ? <CheckCircleIcon className="size-5 text-[#3d91ff]" /> : <PlusCircleIcon className="size-5" />, onClick: () => useSavedStore.getState().toggleTrack(song) },
 			{ title: <HolyText text={liked ? "Remove from Liked Songs" : "Like song"} />, icon: liked ? <HeartIcon className="size-5 text-[#ff3b5c]" /> : <HeartOutlineIcon className="size-5" />, onClick: () => toggleLike(song) },
 			playlistMenu(song),
 			{ title: <HolyText text={disliked ? "Recommend again" : "Don't recommend"} />, icon: <MinusCircleIcon className="size-5" />, onClick: () => toggleDislike(song) },
@@ -124,7 +134,6 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 
 	useEffect(() => {
 		ensurePlaylistsLoaded();
-		ensureSavedLoaded();
 		return () => {
 			hold.current?.cleanup();
 			hold.current = null;
@@ -300,7 +309,7 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 
 	if (!rows.length) {
 		return (
-			<div className="flex flex-col items-center justify-center gap-2 py-8 text-(--text-secondary)">
+			<div className="flex w-full flex-col items-center justify-center gap-2 py-8 text-(--text-secondary)">
 				<span className="text-lg font-semibold text-(--text-primary)">
 					<HolyText text="Queue is empty" />
 				</span>
@@ -368,11 +377,11 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 							)}
 							{isCurrent && <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45">{isPlaying ? <SpeakerWaveIcon className="size-5 text-white" /> : <PauseIcon className="size-5 text-white" />}</div>}
 						</div>
-						<div className="flex flex-1 min-w-0 flex-col gap-1">
-							<span className={`truncate font-semibold leading-none ${isCurrent ? "text-(--accent)" : ""}`}>
+						<div className="flex flex-1 min-w-0 flex-col items-start gap-1">
+							<span className={`flex items-center gap-1.5 max-w-full font-semibold leading-none ${isCurrent ? "text-(--accent)" : ""}`}>
 								<span
 									title={track.title}
-									className={links ? "cursor-pointer hover:underline" : ""}
+									className={`truncate ${links ? "cursor-pointer hover:underline" : ""}`}
 									onClick={
 										links
 											? e => {
@@ -384,8 +393,14 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 								>
 									{track.title}
 								</span>
+								{track.videoId && (
+									<span className={`inline-flex items-center gap-0.5 shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide ${dark ? "bg-white/12 text-white/80" : "bg-black/8 text-black/70"}`}>
+										<FilmIcon className="size-2.5 text-(--accent)" />
+										<HolyText text="Video" />
+									</span>
+								)}
 							</span>
-							<span className={`truncate ${compact ? "text-xs" : "text-sm"} leading-none text-(--text-secondary)`}>
+							<span className={`max-w-full truncate ${compact ? "text-xs" : "text-sm"} leading-none text-(--text-secondary)`}>
 								{artists.map((name, i) => (
 									<span key={`${name}-${i}`}>
 										<span
@@ -409,6 +424,20 @@ export const QueueList = ({ dark, variant }: QueueListProps) => {
 							</span>
 						</div>
 						{/* Plain titles below: each is its icon's or icon button's only accessible name. */}
+						{track.videoId && compact && (
+							<button
+								type="button"
+								title="Watch in fullscreen player"
+								className={`shrink-0 p-1.5 rounded-md text-(--text-secondary) hover:text-(--accent) cursor-pointer duration-150 ${isCurrent ? "" : "opacity-0 group-hover:opacity-100"} ${hover}`}
+								onClick={e => {
+									e.stopPropagation();
+									if (!isCurrent) useMusicStore.getState().playFromQueue(track.id);
+									openMusicPlayer("video");
+								}}
+							>
+								<FilmIcon className="size-4" />
+							</button>
+						)}
 						{liked && <HeartIcon className="size-4 shrink-0 text-[#ff3b5c]" aria-label="Liked" />}
 						<button
 							type="button"

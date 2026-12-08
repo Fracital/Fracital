@@ -11,18 +11,23 @@ export const AD_TRANSPARENT_DOMAINS: string[] = [
 	// RevIQ core, CMP, and fraud telemetry
 	"rev.iq",
 	"*.rev.iq",
+	"*.r9x.in",
 	"gvl.inth.app",
 	"user.consent.rocks",
 	"*.escalated.io",
-	// Google Ad Manager, GPT, IMA video, SafeFrame
+	// Google Ad Manager, GPT, IMA video, SafeFrame, SODAR active view
 	"*.doubleclick.net",
 	"googlesyndication.com",
 	"*.googlesyndication.com",
 	"*.googleadservices.com",
 	"*.googletagservices.com",
+	"*.adtrafficquality.google",
 	"imasdk.googleapis.com",
 	"*.2mdn.net",
 	// RevIQ Prebid bidders and ID sync hosts
+	"*.risecodes.com",
+	"*.onlinemediasolutions.com",
+	"*.pubx.ai",
 	"*.pubmatic.com",
 	"*.openx.net",
 	"*.adnxs.com",
@@ -56,4 +61,18 @@ export const AD_TRANSPARENT_DOMAINS: string[] = [
 	"*.gssprt.jp",
 	"*.iionads.com",
 	"*.apester.com",
+	// Major ad creative & SSP CDNs (prevents broken <img alt="Advertisement"> creatives in 0xE5 mode)
+	"*.amazon-adsystem.com",
+	"*.rubiconproject.com",
+	"*.casalemedia.com",
+	"*.indexww.com",
+	"*.flashtalking.com",
+	"*.adform.net",
+	"*.serving-sys.com",
+	"*.sharethrough.com",
+	"*.smartadserver.com",
+	"*.yieldmo.com",
+	"*.kargo.com",
+	"*.adroll.com",
+	"*.stackadapt.com",
 ];

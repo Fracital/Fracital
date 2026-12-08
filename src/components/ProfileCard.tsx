@@ -1,6 +1,6 @@
 import { faApple, faBandcamp, faBluesky, faDiscord, faFacebook, faGithub, faInstagram, faLastfm, faPinterest, faReddit, faSnapchat, faSoundcloud, faSpotify, faSteam, faThreads, faTiktok, faTwitch, faXTwitter, faYoutube, type IconDefinition } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ArrowTopRightOnSquareIcon, CheckBadgeIcon, ComputerDesktopIcon, GlobeAltIcon, LockClosedIcon, MusicalNoteIcon, UserCircleIcon, UserMinusIcon, UserPlusIcon } from "@heroicons/react/24/solid";
+import { ArrowTopRightOnSquareIcon, CheckBadgeIcon, ComputerDesktopIcon, GlobeAltIcon, LockClosedIcon, MusicalNoteIcon, PuzzlePieceIcon, UserIcon, UserMinusIcon, UserPlusIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -8,6 +8,7 @@ import { openLibraryPage } from "../libs/aboutPages";
 import { portalTarget } from "../libs/cloak";
 import { comments } from "../libs/comments";
 import { useHolyAttr } from "../libs/holy-attr";
+import { ensureInstalledGames, useInstalledGames } from "../libs/installedGames";
 import { closeProfileCard, type Profile, type ProfileInterest, type ProfileUser, profiles, profileUrl, useProfileCard } from "../libs/profiles";
 import { useTabsStore } from "../store";
 import { HolyText } from "./common/HolyText";
@@ -23,8 +24,15 @@ export const openProfilePage = (user: Pick<ProfileUser, "id" | "username" | "nam
 
 const openSignIn = () => useTabsStore.getState().newTab({ id: createId(), url: "about:account", displayUrl: "about:account", title: "Fracital Account", icon: null, current: true });
 
-// The person's picture: their own data (alt is empty, their name is next to it).
-export const ProfileAvatar = ({ user, className }: { user: Pick<ProfileUser, "image">; className: string }) => (user.image ? <img src={user.image} alt="" className={`${className} shrink-0 rounded-full object-cover`} /> : <UserCircleIcon className={`${className} shrink-0 text-(--text-tertiary) rounded-full`} />);
+// The person's picture: their own data (alt is empty, their name is next to it). Blank avatars use a solid circle so banners never bleed through.
+export const ProfileAvatar = ({ user, className }: { user: Pick<ProfileUser, "image">; className: string }) =>
+	user.image ? (
+		<img src={user.image} alt="" className={`${className} shrink-0 rounded-full object-cover bg-(--tertiary)`} />
+	) : (
+		<span className={`${className} inline-flex shrink-0 items-center justify-center rounded-full bg-(--tertiary) text-(--text-secondary) overflow-hidden`}>
+			<UserIcon className="size-[58%]" />
+		</span>
+	);
 
 /**
  * The banner: their image, their color, or (with neither) a wash of the accent color. A GIF banner carries the window
@@ -175,8 +183,10 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 	const [error, setError] = useState<string | null>(null);
 	const [height, setHeight] = useState(0);
 	const follow = useFollow(profile);
+	const installedGames = useInstalledGames(s => s.games);
 
 	useEffect(() => {
+		ensureInstalledGames();
 		profiles.get(user.username ?? user.id).then(setProfile, (e: Error) => setError(e.message));
 	}, [user.id, user.username]);
 
@@ -195,28 +205,52 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 
 	// Placed beside what was clicked: below it when there's room, else above; kept on screen.
 	useLayoutEffect(() => {
-		if (panel.current) setHeight(panel.current.offsetHeight);
-	});
+		const el = panel.current;
+		if (!el) return;
+		const measure = () => {
+			const next = el.offsetHeight;
+			setHeight(prev => (prev === next ? prev : next));
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [profile, error, actions.length]);
 	const width = Math.min(CARD_W, window.innerWidth - 16);
 	const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
 	const below = anchor.bottom + 8 + height <= window.innerHeight - 8 || anchor.top - 8 - height < 8;
 	const top = below ? Math.min(anchor.bottom + 8, Math.max(8, window.innerHeight - height - 8)) : anchor.top - 8 - height;
 
 	const shown = profile?.user ?? user;
+	const playingGame = profile?.playing?.game;
+	const matchedGame = playingGame
+		? installedGames.find(g => g.id.toLowerCase() === playingGame.id.toLowerCase() || g.title.toLowerCase() === playingGame.title.toLowerCase())
+		: undefined;
+	const playingThumb = playingGame?.thumbnail || matchedGame?.thumbnail;
 	const view = () => {
 		closeProfileCard();
 		openProfilePage(shown);
 	};
+	const launchGame = () => {
+		if (!matchedGame) return;
+		closeProfileCard();
+		const url = `about:games?g=${encodeURIComponent(matchedGame.id)}`;
+		useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title: matchedGame.title, icon: null, current: true });
+	};
 
 	return (
-		<div ref={panel} role="dialog" className="fixed z-50 flex flex-col overflow-hidden rounded-2xl text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl" style={{ left, top, width, visibility: height ? "visible" : "hidden" }}>
+		<div ref={panel} role="dialog" className="profile-card fixed z-50 flex flex-col overflow-hidden rounded-2xl text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl" style={{ left, top, width, visibility: height ? "visible" : "hidden" }}>
 			<ProfileBanner profile={profile} className="aspect-[5/2] w-full" />
 			<div className="flex flex-col gap-2.5 px-4 pb-4">
-				<div className="-mt-8 flex items-end justify-between gap-2">
-					<button type="button" className="cursor-pointer rounded-full ring-4 ring-(--secondary)" onClick={view}>
+				<div className="flex items-start justify-between gap-2">
+					<button type="button" className="-mt-8 cursor-pointer rounded-full bg-(--secondary) ring-4 ring-(--secondary)" onClick={view}>
 						<ProfileAvatar user={shown} className="size-16" />
 					</button>
-					{profile && !profile.own && <FollowButton follow={follow} />}
+					{profile && !profile.own && (
+						<div className="pt-2.5">
+							<FollowButton follow={follow} />
+						</div>
+					)}
 				</div>
 				<div className="flex flex-col min-w-0">
 					{/* Their name and handle: data values. */}
@@ -231,6 +265,33 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 				</div>
 				{/* Their bio: their own words (a data value). */}
 				{profile?.bio && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-(--text-secondary)">{profile.bio}</p>}
+				{playingGame && (
+					matchedGame ? (
+						<button type="button" className="flex items-center gap-2.5 rounded-xl bg-(--tertiary) p-2 text-left cursor-pointer hover:brightness-110 duration-150" onClick={launchGame}>
+							{playingThumb ? <img src={playingThumb} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <PuzzlePieceIcon className="size-10 shrink-0 rounded-lg bg-[#8882] p-2 text-(--text-tertiary)" />}
+							<span className="flex min-w-0 flex-1 flex-col">
+								<span className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
+									<span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
+									<HolyText text="Playing now" />
+								</span>
+								{/* The game's title: a data value. */}
+								<span className="truncate text-sm font-semibold">{playingGame.title}</span>
+							</span>
+						</button>
+					) : (
+						<div className="flex items-center gap-2.5 rounded-xl bg-(--tertiary) p-2">
+							{playingThumb ? <img src={playingThumb} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <PuzzlePieceIcon className="size-10 shrink-0 rounded-lg bg-[#8882] p-2 text-(--text-tertiary)" />}
+							<div className="flex min-w-0 flex-1 flex-col">
+								<span className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
+									<span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
+									<HolyText text="Playing now" />
+								</span>
+								{/* The game's title: a data value. */}
+								<span className="truncate text-sm font-semibold">{playingGame.title}</span>
+							</div>
+						</div>
+					)
+				)}
 				{profile?.private && !profile.own && (
 					<span className="flex items-center gap-1.5 text-sm text-(--text-tertiary)">
 						<LockClosedIcon className="size-4" />

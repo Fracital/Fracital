@@ -10,6 +10,7 @@ import { Input } from "../components/Input";
 import { HistoryBackupCard } from "../components/HistoryBackupCard";
 import { ProfileSettings } from "../components/ProfileSettings";
 import { StreakCard } from "../components/StreakBadge";
+import { pageShown } from "../libs/pageShown";
 import {
 	type AuthOptions,
 	addPasskey,
@@ -87,7 +88,7 @@ const Banner = ({ kind, children }: { kind: "error" | "info" | "ok"; children: R
 	<div className={`w-full p-2 rounded-md text-sm border ${kind === "error" ? "bg-red-500/20 border-red-500/50 text-red-300" : kind === "ok" ? "bg-green-500/15 border-green-500/40 text-green-300" : "bg-white/5 border-white/15 text-(--text-secondary)"}`}>{children}</div>
 );
 
-const pill = "text-sm font-semibold px-3 py-1.5 rounded-full bg-[#ffffff15] hover:bg-[#ffffff25] disabled:opacity-50 cursor-pointer duration-150 shrink-0";
+const pill = "text-sm font-semibold px-3 py-1.5 rounded-full bg-(--text-primary)/10 hover:bg-(--text-primary)/18 disabled:opacity-50 cursor-pointer duration-150 shrink-0";
 
 /** Which plan the account is on, and the way to about:subscriptions. */
 function PremiumCard({ me }: { me: Me }) {
@@ -317,7 +318,7 @@ export const SignIn = ({ initialPage, resetToken, notice, onSignedIn, branding =
 							<div className="flex gap-2 w-full">
 								{passkeysUsable(options) && (
 									<button
-										className="flex flex-1 items-center justify-center gap-2 p-2.5 rounded-lg font-semibold text-sm bg-[#ffffff15] hover:bg-[#ffffff25] disabled:opacity-60 cursor-pointer duration-150"
+										className="flex flex-1 items-center justify-center gap-2 p-2.5 rounded-lg font-semibold text-sm bg-(--text-primary)/10 hover:bg-(--text-primary)/18 disabled:opacity-60 cursor-pointer duration-150"
 										disabled={!!busy}
 										onClick={() => run("passkey", async () => (await signInWithPasskey(), await finish()))}
 									>
@@ -326,7 +327,7 @@ export const SignIn = ({ initialPage, resetToken, notice, onSignedIn, branding =
 									</button>
 								)}
 								{options.terbium && (
-									<button className="flex flex-1 items-center justify-center gap-2 p-2.5 rounded-lg font-semibold text-sm bg-[#ffffff15] hover:bg-[#ffffff25] disabled:opacity-60 cursor-pointer duration-150" disabled={!!busy} onClick={() => (setTerbium(true), setError(""))}>
+									<button className="flex flex-1 items-center justify-center gap-2 p-2.5 rounded-lg font-semibold text-sm bg-(--text-primary)/10 hover:bg-(--text-primary)/18 disabled:opacity-60 cursor-pointer duration-150" disabled={!!busy} onClick={() => (setTerbium(true), setError(""))}>
 										<CubeTransparentIcon className="size-5" />
 										<HolyText text="Terbium" />
 									</button>
@@ -706,7 +707,7 @@ const ConnectedServices = ({ me, options, busy, run, canDisconnect }: { me: Me; 
 					</span>
 					<div className="flex items-center gap-1">
 						{(["lastfm", "listenbrainz"] as const).map(id => (
-							<button key={id} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer duration-150 ${importFrom === id ? "bg-white text-black" : "bg-[#ffffff15] hover:bg-[#ffffff25]"}`} onClick={() => setImportFrom(id)}>
+							<button key={id} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer duration-150 ${importFrom === id ? "bg-(--accent) text-white" : "bg-(--text-primary)/10 hover:bg-(--text-primary)/18"}`} onClick={() => setImportFrom(id)}>
 								<HolyText text={id === "lastfm" ? "Last.fm" : "ListenBrainz"} />
 							</button>
 						))}
@@ -845,6 +846,7 @@ const elapsed = (start?: number) => {
 /** "On Discord": the user's activity and voice channel, as the bot sees it (discord-bot.ts). */
 const DiscordActivityCard = ({ me, options, busy, run }: { me: Me; options: AuthOptions | null; busy: string | null; run: Run }) => {
 	const newTab = useTabsStore(state => state.newTab);
+	const cardRef = useRef<HTMLElement | null>(null);
 	const [data, setData] = useState<DiscordActivityState | null>(null);
 	const [reload, setReload] = useState(0);
 	const linked = (me.providers ?? []).includes("discord");
@@ -852,15 +854,15 @@ const DiscordActivityCard = ({ me, options, busy, run }: { me: Me; options: Auth
 
 	useEffect(() => {
 		let alive = true;
-		const load = () => {
-			if (document.visibilityState === "visible")
+		const load = (initial = false) => {
+			if (initial ? document.visibilityState === "visible" : pageShown(cardRef.current))
 				void getDiscordActivity().then(
 					d => alive && setData(d),
 					() => undefined,
 				);
 		};
-		load();
-		const timer = window.setInterval(load, 15_000);
+		load(true);
+		const timer = window.setInterval(() => load(false), 15_000);
 		return () => {
 			alive = false;
 			window.clearInterval(timer);
@@ -956,7 +958,7 @@ const DiscordActivityCard = ({ me, options, busy, run }: { me: Me; options: Auth
 	}
 
 	return (
-		<section className="flex flex-col gap-3 p-4 rounded-2xl bg-(--tertiary)">
+		<section ref={cardRef} className="flex flex-col gap-3 p-4 rounded-2xl bg-(--tertiary)">
 			<div className="flex items-center gap-2">
 				<FontAwesomeIcon icon={faDiscord} className="size-5" style={{ color: DISCORD_BLURPLE }} />
 				<h2 className="font-bold flex-1">
@@ -976,7 +978,7 @@ const DiscordActivityCard = ({ me, options, busy, run }: { me: Me; options: Auth
 						aria-checked={!data.disabled}
 						disabled={!!busy}
 						onClick={toggle}
-						className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${!data.disabled ? "bg-(--accent)" : "bg-[#ffffff15] hover:bg-[#ffffff25]"}`}
+						className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${!data.disabled ? "bg-(--accent)" : "bg-(--text-primary)/14 hover:bg-(--text-primary)/22"}`}
 					>
 						<span className={`absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform duration-200 ${!data.disabled ? "translate-x-5" : ""}`} />
 					</button>
@@ -1027,7 +1029,7 @@ const DiscordPresenceRow = ({ me, options, busy, run }: { me: Me; options: AuthO
 						aria-checked={presence.enabled}
 						disabled={!!busy}
 						onClick={() => run("dc-toggle", () => setDiscordPresence(!presence.enabled))}
-						className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${presence.enabled ? "bg-(--accent)" : "bg-[#ffffff15] hover:bg-[#ffffff25]"}`}
+						className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${presence.enabled ? "bg-(--accent)" : "bg-(--text-primary)/14 hover:bg-(--text-primary)/22"}`}
 					>
 						<span className={`absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform duration-200 ${presence.enabled ? "translate-x-5" : ""}`} />
 					</button>
@@ -1250,7 +1252,7 @@ const CrossSiteRow = ({ busy, run }: { busy: string | null; run: Run }) => {
 					aria-checked={!!linked}
 					disabled={linked === undefined || !!busy}
 					onClick={toggle}
-					className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${linked ? "bg-(--accent)" : "bg-[#ffffff15] hover:bg-[#ffffff25]"}`}
+					className={`relative inline-block w-12 h-7 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 cursor-pointer ${linked ? "bg-(--accent)" : "bg-(--text-primary)/14 hover:bg-(--text-primary)/22"}`}
 				>
 					<span className={`absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform duration-200 ${linked ? "translate-x-5" : ""}`} />
 				</button>

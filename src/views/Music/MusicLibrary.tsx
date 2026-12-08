@@ -1,21 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { useMusicStore, useSettingsStore } from "../../store";
-import { ArrowUpOnSquareIcon, BookmarkIcon, RectangleGroupIcon, PlusIcon, MusicalNoteIcon, XMarkIcon, MagnifyingGlassIcon } from "@heroicons/react/24/solid";
-import { PlayIcon, EllipsisHorizontalIcon } from "@heroicons/react/24/solid";
+import { useMusicStore, useSettingsStore, useTabsStore } from "../../store";
+import {
+	ArrowUpOnSquareIcon,
+	BarsArrowUpIcon,
+	DocumentTextIcon,
+	MagnifyingGlassIcon,
+	MusicalNoteIcon,
+	PhotoIcon,
+	PlayIcon,
+	QueueListIcon,
+	RectangleGroupIcon,
+	SignalIcon,
+	TrashIcon,
+} from "@heroicons/react/24/solid";
 import { MusicPath, type Track } from "../../types";
-import { parseBlob } from "music-metadata";
 import { createId } from "@paralleldrive/cuid2";
 import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { SlidingPillGroup } from "../../components/common/SlidingPillGroup";
 import { LYRICS_ACCEPT, LYRICS_PROVIDER_NAMES, findOnlineLyrics, readLocalLyrics, saveLyrics, saveParsedLyrics, type Lyrics, type SongQuery } from "../../libs/lyrics";
-import { TRACK_INFO_SOURCE_LABELS, audioDuration, fetchCoverDataUrl, findTrackInfo, guessFromFileName } from "../../libs/trackInfo";
-import { lyricFormatOf } from "../../libs/lrc";
+import { TRACK_INFO_SOURCE_LABELS, fetchCoverDataUrl, findTrackInfo, guessFromFileName } from "../../libs/trackInfo";
 import { splitArtistCredit } from "../../libs/artistCredit";
-import { PlayCount } from "../../components/PlayCount";
 import { DigitalLibrary } from "../DigitalLibrary";
 import { getPageFromUrl, updatePageTab } from "../../libs/aboutPages";
-import { useTabsStore } from "../../store";
-import { SignalIcon } from "@heroicons/react/24/solid";
 import { MusicPlayer } from "./MusicPlayer";
+import { MusicUploader } from "./MusicUploader";
+
+export { readTags, type AudioTags } from "./MusicUploader";
 
 type MusicSection = "digilib" | "library" | "upload" | "player";
 const SECTIONS: MusicSection[] = ["digilib", "library", "upload", "player"];
@@ -32,55 +42,6 @@ interface MusicLibraryProps {
 	query: string | undefined;
 }
 
-export interface AudioTags {
-	title: string;
-	artist: string;
-	album: string;
-	picture?: {
-		data: Uint8Array;
-		format: string;
-	} | null;
-	genre?: string | string[];
-	year?: string | number;
-}
-
-export const readTags = async (file: File): Promise<AudioTags | false> => {
-	try {
-		const metadata = await parseBlob(file);
-		const common = metadata.common;
-		const hasAnyTag = common.title || common.artist || common.artists || common.album || (common.picture && common.picture.length > 0) || common.genre || common.year;
-		console.log(common);
-		console.log(hasAnyTag);
-
-		if (!hasAnyTag) return false;
-
-		// Handle multiple artists - check both 'artists' and 'artist' fields
-		let artistString = "Unknown";
-		if (common.artists && Array.isArray(common.artists)) {
-			artistString = common.artists.join(", ");
-		} else if (common.artist) {
-			artistString = common.artist;
-		}
-
-		return {
-			title: common.title ?? "Untitled",
-			artist: artistString,
-			album: common.album ?? "Unknown",
-			picture: common.picture?.[0]
-				? {
-						data: common.picture[0].data,
-						format: common.picture[0].format,
-					}
-				: null,
-			genre: common.genre ?? "Unknown",
-			year: common.year ?? "Unknown",
-		};
-	} catch (err) {
-		console.error("Failed to read metadata:", err);
-		return false;
-	}
-};
-
 // Placeholder values written by tag readers and older uploads count as missing.
 const isBlankTag = (value: unknown) => {
 	const text = (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim();
@@ -88,14 +49,6 @@ const isBlankTag = (value: unknown) => {
 };
 
 const lyricsSummary = (lyrics: Lyrics) => `${lyrics.synced ? "synced" : "plain"} lyrics from ${LYRICS_PROVIDER_NAMES[lyrics.source] ?? lyrics.source}`;
-
-const blobToDataUrl = (blob: Blob) =>
-	new Promise<string>((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () => resolve(reader.result as string);
-		reader.onerror = () => reject(reader.error);
-		reader.readAsDataURL(blob);
-	});
 
 export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 	const settings = useSettingsStore(state => state.settings);
@@ -111,6 +64,7 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 	const [page, setPageState] = useState<MusicSection>(initial.section);
 	/** The Digital Library's own params; kept while other sections are open so it doesn't reset. */
 	const [digiQuery, setDigiQuery] = useState(initial.section === "digilib" ? initial.sub : undefined);
+	const [homeResetKey, setHomeResetKey] = useState(0);
 	const [playerMode, setPlayerMode] = useState(initial.section === "player" ? initial.sub : undefined);
 	// Follow the tab URL (back/forward, links from the player and artist pages).
 	const [prevQuery, setPrevQuery] = useState(query);
@@ -121,36 +75,24 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 		if (next.section === "digilib") setDigiQuery(next.sub);
 		if (next.section === "player") setPlayerMode(next.sub);
 	}
+	const rootRef = useRef<HTMLDivElement>(null);
 	/** Switches section and reflects it in the tab URL. */
 	const setpage = (section: string) => {
 		const key = section as MusicSection;
+		const autoVideo = key === "player" && !!useMusicStore.getState().currentTrack?.videoId;
 		setPageState(key);
-		const tab = useTabsStore.getState().tabs.find(t => t.current && getPageFromUrl(t.url) === "music");
+		if (autoVideo) setPlayerMode("video");
+		const { tabs } = useTabsStore.getState();
+		const ownId = rootRef.current?.closest("[data-tab-frame]")?.getAttribute("data-tab-frame");
+		const tab = (ownId ? tabs.find(t => t.id === ownId) : undefined) ?? tabs.find(t => t.current && getPageFromUrl(t.url) === "music");
 		if (!tab) return;
-		const q = key === "digilib" ? ["digilib", digiQuery].filter(Boolean).join("&") : key;
+		const q = key === "digilib" ? ["digilib", digiQuery].filter(Boolean).join("&") : autoVideo ? "player&video" : key;
 		updatePageTab(tab.id, "music", { query: q, title: SECTION_TITLES[key] });
 	};
-	const [contextMenu, setContextMenu] = useState<null | { x: number; y: number; visible: boolean; items: MenuItem[] }>(null);
-
-	const [filename, setFileName] = useState<string>("");
-	const albumCoverRef = useRef<HTMLImageElement>(null);
-	const [albumCover, setAlbumCover] = useState<boolean | string>(false);
-	const [audio, setAudio] = useState<boolean | null>(null);
-	const [lyricsFile, setLyricsFile] = useState<File | null>(null);
-	const lyricsRef = useRef<HTMLInputElement>(null);
-	const [foundLyrics, setFoundLyrics] = useState<Lyrics | null>(null);
-	const [lookup, setLookup] = useState<{ searching: boolean; message: string }>({ searching: false, message: "" });
-	const lookupId = useRef(0);
-	const durationRef = useRef<number | undefined>(undefined);
-
-	const audioRef = useRef<HTMLInputElement>(null);
-	const titleRef = useRef<HTMLInputElement>(null);
-	const artistRef = useRef<HTMLInputElement>(null);
-	const albumRef = useRef<HTMLInputElement>(null);
-	const genreRef = useRef<HTMLInputElement>(null);
-	const yearRef = useRef<HTMLInputElement>(null);
+	const [contextMenu, setContextMenu] = useState<null | { x: number; y: number; visible: boolean; align?: "start" | "end"; items: MenuItem[] }>(null);
 
 	const [library, setLibrary] = useState<Track[]>([]);
+	const [uploadFormats, setUploadFormats] = useState<Record<string, string>>({});
 
 	/**
 	 * Each song folder's audio as a blob URL, with its id, kept while the audio file is unchanged (same name, size and
@@ -175,6 +117,7 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 			try {
 				const folders = await window.fr.fs.promises.readdir(MusicPath);
 				const songs: Track[] = [];
+				const formats: Record<string, string> = {};
 				const present = new Set<string>();
 
 				for (const folderName of folders) {
@@ -185,18 +128,19 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 						const audioFileName = entries.find(name => /^audio\.(mp3|flac|wav|ogg|m4a)$/i.test(name));
 						if (!audioFileName) continue;
 
+						const extension = audioFileName.split(".").pop()?.toLowerCase();
 						const audioPath = `${folderPath}/${audioFileName}`;
 						const stat = await window.fr.fs.promises.stat(audioPath).catch(() => null);
 						const stamp = stat ? `${audioFileName}:${stat.size}:${new Date(stat.mtime).getTime()}` : "";
 						let audio = cache.get(folderName);
 						if (!audio || !stamp || audio.stamp !== stamp) {
 							const audioData = await window.fr.fs.promises.readFile(audioPath);
-							const extension = audioFileName.split(".").pop()?.toLowerCase();
 							const mimeType = extension === "mp3" ? "audio/mpeg" : extension === "wav" ? "audio/wav" : extension === "ogg" ? "audio/ogg" : extension === "m4a" ? "audio/mp4" : "application/octet-stream";
 							if (audio) release(audio.src);
 							audio = { stamp, id: audio?.id ?? createId(), src: URL.createObjectURL(new Blob([audioData], { type: mimeType })) };
 							cache.set(folderName, audio);
 						}
+						if (extension) formats[audio.id] = extension.toUpperCase();
 						present.add(folderName);
 						const blobUrl = audio.src;
 
@@ -240,6 +184,7 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 					release(audio.src);
 				}
 				if (!alive) return;
+				setUploadFormats(formats);
 				setLibrary(prevLibrary => {
 					const newJson = JSON.stringify(songs);
 					const prevJson = JSON.stringify(prevLibrary);
@@ -295,58 +240,6 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 			cache.clear();
 		};
 	}, []);
-
-	const setCover = (dataUrl: string | false) => {
-		if (albumCoverRef.current) albumCoverRef.current.src = dataUrl || "";
-		setAlbumCover(dataUrl);
-	};
-
-	/** Fills empty upload fields, the cover and lyrics from online sources using the current title and artist. */
-	const findOnline = async (hasCover: boolean, hasLyrics: boolean) => {
-		const id = ++lookupId.current;
-		const title = titleRef.current?.value.trim() ?? "";
-		const artist = artistRef.current?.value.trim() ?? "";
-		if (!title) {
-			setLookup({ searching: false, message: "Enter a title to search online." });
-			return;
-		}
-		setLookup({ searching: true, message: "Searching online for song info and lyrics…" });
-
-		const songQuery: SongQuery = { title, artist: isBlankTag(artist) ? "" : artist, duration: durationRef.current };
-		const [info, lyrics] = await Promise.all([findTrackInfo(songQuery), hasLyrics ? Promise.resolve(null) : findOnlineLyrics(songQuery)]);
-		if (id !== lookupId.current) return;
-
-		const filled: string[] = [];
-		const fill = (ref: React.RefObject<HTMLInputElement | null>, value: string | undefined, label: string) => {
-			if (ref.current && value && isBlankTag(ref.current.value)) {
-				ref.current.value = value;
-				filled.push(label);
-			}
-		};
-		if (info) {
-			fill(artistRef, info.artist, "artist");
-			fill(albumRef, info.album, "album");
-			fill(genreRef, info.genre, "genre");
-			fill(yearRef, info.year, "year");
-			if (info.coverUrl && !hasCover) {
-				try {
-					const dataUrl = await fetchCoverDataUrl(info.coverUrl);
-					if (id !== lookupId.current) return;
-					setCover(dataUrl);
-					filled.push("cover");
-				} catch (err) {
-					console.warn("Failed to download cover:", err);
-				}
-			}
-		}
-		if (lyrics) setFoundLyrics(lyrics);
-
-		const parts: string[] = [];
-		if (info) parts.push(filled.length ? `Added ${filled.join(", ")} from ${TRACK_INFO_SOURCE_LABELS[info.source]}` : `Found on ${TRACK_INFO_SOURCE_LABELS[info.source]}, nothing new to add`);
-		if (lyrics) parts.push(`found ${lyricsSummary(lyrics)}`);
-		const message = parts.length ? `${parts.join("; ")}.` : "Nothing found online. Check the title and artist, then try again.";
-		setLookup({ searching: false, message: message.charAt(0).toUpperCase() + message.slice(1) });
-	};
 
 	/** Library action: fills missing tags, cover art and lyrics for a song already in the library. */
 	const findOnlineForSong = async (song: Track) => {
@@ -426,567 +319,270 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 		});
 	};
 
-	const pages = {
-		library: (
-			<div className="flex flex-col gap-2">
-				<div className="flex items-baseline gap-1.5 px-1">
-					<h2 className="text-base font-bold">Your Uploads</h2>
-					{library.length > 0 && <span className="text-xs text-(--text-tertiary)">{library.length}</span>}
-				</div>
-				<div className="flex flex-wrap gap-2">
-					{library.length === 0 ? (
-						<span className="px-1 text-sm text-(--text-tertiary)">
-							No uploads yet.{" "}
-							<button className="font-semibold text-(--text-secondary) hover:underline cursor-pointer" onClick={() => setpage("upload")}>
-								Upload music
-							</button>
-						</span>
-					) : (
-						library.map((song, index) => (
-							<div
-								key={index}
-								className={`group flex items-center gap-2 p-2.5 w-max rounded-xl ${settings.brightness === "dark" ? "bg-[#ffffff20] hover:bg-[#ffffff28]" : "bg-[#00000028] hover:bg-[#00000038]"} duration-150`}
-								onClick={(e: React.MouseEvent<HTMLElement>) => {
-									if ((e.target as HTMLElement).id === "options") return;
-									if (currentTrack === song) return;
-									playUpload(song);
-								}}
-							>
-								{song.cover ? (
-									<div className="relative flex items-center justify-center size-12 rounded-md overflow-hidden">
-										<PlayIcon className="absolute size-6 scale-80 opacity-0 group-hover:opacity-100 group-hover:scale-100 duration-150" style={{ filter: "drop-shadow: 0 0 5px #000000" }} />
-										<img src={song.cover} className="size-full object-cover" />
-									</div>
-								) : (
-									<div className="relative size-12 rounded-md bg-(--primary) flex items-center justify-center text-(--text-tertiary) font-bold">
-										<PlayIcon className="absolute size-6 text-(--text-primary) scale-80 opacity-0 group-hover:opacity-100 group-hover:scale-100 duration-150" style={{ filter: "drop-shadow: 0 0 5px #000000" }} />
-										<MusicalNoteIcon className="size-6 text-current" />
-									</div>
-								)}
-								<div className="flex flex-col gap-1 justify-center pr-2 pointer-events-none">
-									<span className="text-xl font-medium">{song.title}</span>
-									<span className="text-md">{Array.isArray(song.artists) ? song.artists.join(", ") : song.artists}</span>
-									<PlayCount title={song.title} artist={song.artists} skeleton={false} className="text-xs text-(--text-tertiary)" />
-								</div>
-								<div
-									id="options"
-									title="Track options"
-									className={`flex items-center justify-center p-2 ${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#0000 0018]"} rounded-full cursor-pointer duration-150`}
-									onClick={e => {
-										const rect = (e.target as HTMLElement).getBoundingClientRect();
-										const x = rect.left;
-										const y = rect.bottom;
-										console.log(rect);
+	const openUploadMenu = (e: React.MouseEvent, song: Track) => {
+		const isContext = e.type === "contextmenu";
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const x = isContext ? e.clientX : rect.right;
+		const y = isContext ? e.clientY : rect.bottom + 4;
 
-										const items: MenuItem[] = [
-											{
-												title: "Play",
-												onClick: () => {
-													playUpload(song);
-												},
-												icon: null,
-											},
-											{
-												title: "Play next",
-												onClick: () => {
-													useMusicStore.getState().queueNext([song]);
-													setContextMenu(null);
-												},
-												icon: null,
-											},
-											{
-												title: "Add to Queue",
-												onClick: () => {
-													addTrack(song);
-												},
-												icon: null,
-											},
-											{
-												title: "Add Album Art",
-												onClick: () => {
-													(async () => {
-														try {
-															if (!song.folderName) {
-																window.fr.dialog.alert({ title: "Error", message: "Cannot add album art: folder information missing." });
-																return;
-															}
+		const items: MenuItem[] = [
+			{
+				title: "Play",
+				onClick: () => {
+					playUpload(song);
+				},
+				icon: <PlayIcon className="size-5" />,
+			},
+			{
+				title: "Play next",
+				onClick: () => {
+					useMusicStore.getState().queueNext([song]);
+					setContextMenu(null);
+				},
+				icon: <BarsArrowUpIcon className="size-5" />,
+			},
+			{
+				title: "Add to Queue",
+				onClick: () => {
+					addTrack(song);
+				},
+				icon: <QueueListIcon className="size-5" />,
+			},
+			{
+				title: "",
+				onClick: () => {},
+				icon: null,
+				isSeparator: true,
+			},
+			{
+				title: "Add Album Art",
+				onClick: () => {
+					(async () => {
+						try {
+							if (!song.folderName) {
+								window.fr.dialog.alert({ title: "Error", message: "Cannot add album art: folder information missing." });
+								return;
+							}
 
-															const input = document.createElement("input");
-															input.type = "file";
-															input.accept = "image/*";
-															input.onchange = async e => {
-																const file = (e.target as HTMLInputElement).files?.[0];
-																if (!file) return;
+							const input = document.createElement("input");
+							input.type = "file";
+							input.accept = "image/*";
+							input.onchange = async ev => {
+								const file = (ev.target as HTMLInputElement).files?.[0];
+								if (!file) return;
 
-																const reader = new FileReader();
-																reader.onload = async ev => {
-																	const dataUrl = ev.target?.result as string;
-																	const folderPath = `${MusicPath}/${song.folderName}`;
+								const reader = new FileReader();
+								reader.onload = async loadEv => {
+									const dataUrl = loadEv.target?.result as string;
+									const folderPath = `${MusicPath}/${song.folderName}`;
 
-																	let tags: any = {};
-																	try {
-																		const existing = await window.fr.fs.promises.readFile(`${folderPath}/tags.json`, "utf8");
-																		tags = JSON.parse(existing);
-																	} catch {
-																		tags = {};
-																	}
-
-																	tags.cover = dataUrl;
-
-																	try {
-																		await window.fr.fs.promises.writeFile(`${folderPath}/tags.json`, JSON.stringify(tags, null, 2));
-																	} catch (err) {
-																		console.error("Failed to write tags.json:", err);
-																		window.fr.dialog.alert({ title: "Error", message: "Failed to save album art to disk." });
-																		return;
-																	}
-
-																	setLibrary(prev => prev.map(s => (s.id === song.id ? { ...s, cover: dataUrl } : s)));
-
-																	window.fr.dialog.alert({ title: "Album Art Added", message: `Album art added for "${song.title}".` });
-																	setContextMenu(null);
-																};
-																reader.readAsDataURL(file);
-															};
-															input.click();
-														} catch (err) {
-															console.error("Add album art failed:", err);
-															window.fr.dialog.alert({ title: "Error", message: "An error occurred while adding album art." });
-														}
-													})();
-												},
-												icon: null,
-											},
-											{
-												title: "Find Info Online",
-												onClick: () => {
-													void findOnlineForSong(song);
-												},
-												icon: null,
-											},
-											{
-												title: "Add Lyrics",
-												onClick: () => {
-													if (!song.folderName) {
-														window.fr.dialog.alert({ title: "Error", message: "Cannot add lyrics: folder information missing." });
-														return;
-													}
-													const folderName = song.folderName;
-													const input = document.createElement("input");
-													input.type = "file";
-													input.accept = LYRICS_ACCEPT;
-													input.onchange = async e => {
-														const file = (e.target as HTMLInputElement).files?.[0];
-														if (!file) return;
-														try {
-															await saveLyrics(folderName, file);
-															window.fr.dialog.alert({ title: "Lyrics Added", message: `Lyrics added for "${song.title}".` });
-														} catch (err) {
-															console.error("Add lyrics failed:", err);
-															window.fr.dialog.alert({ title: "Error", message: err instanceof Error ? err.message : "An error occurred while adding lyrics." });
-														}
-														setContextMenu(null);
-													};
-													input.click();
-												},
-												icon: null,
-											},
-											{
-												title: "Remove from Library",
-												onClick: async () => {
-													try {
-														if (!song.folderName) {
-															window.fr.dialog.alert({
-																title: "Error",
-																message: "Cannot delete track: folder information missing.",
-															});
-															return;
-														}
-
-														const folderPath = `${MusicPath}/${song.folderName}`;
-														try {
-															await window.fr.fs.promises.readdir(folderPath);
-														} catch {
-															window.fr.dialog.alert({
-																title: "Error",
-																message: "Track folder not found. It may have already been deleted.",
-															});
-															setLibrary(prev => prev.filter(s => s.id !== song.id));
-															return;
-														}
-
-														await window.fr.sh.promises.rm(folderPath, { recursive: true, force: true });
-														if (song.src) {
-															try {
-																URL.revokeObjectURL(song.src);
-															} catch {}
-														}
-
-														try {
-															removeTrack(song.id);
-														} catch {}
-
-														setLibrary(prev => prev.filter(s => s.id !== song.id));
-														window.fr.dialog.alert({
-															title: "Track Removed",
-															message: `"${song.title}" has been removed from your library.`,
-														});
-
-														if (currentTrack && currentTrack.id === song.id) {
-															playNext();
-														}
-													} catch (err) {
-														console.error("Failed to remove track:", err);
-														window.fr.dialog.alert({
-															title: "Error",
-															message: "An error occurred while removing the track.",
-														});
-													}
-												},
-												icon: null,
-											},
-										];
-
-										setContextMenu({ x, y, visible: true, items });
-									}}
-								>
-									<EllipsisHorizontalIcon id="options" className="size-5 stroke-current stroke-1 pointer-events-none" />
-								</div>
-							</div>
-						))
-					)}
-				</div>
-			</div>
-		),
-		upload: (
-			<div className="flex flex-col gap-2">
-				<h1 className="text-3xl font-bold">Upload</h1>
-				<div className="flex flex-col gap-2 items-center">
-					<div className="flex flex-col gap-2">
-						<div className="flex gap-2 items-end">
-							<div
-								className={
-									"group relative flex justify-center size-30 items-center rounded-xl overflow-hidden bg-(--primary) inset-shadow-(--inset-shadow-primary)" +
-									" " +
-									`
-                                ${albumCover === false ? "cursor-pointer" : ""}
-                            `
-								}
-								onMouseDown={() => {
-									const input = document.createElement("input");
-									input.type = "file";
-									input.accept = "image/png, image/jpeg, image/jpg, image/webp, image/gif";
-									input.onchange = e => {
-										const file = (e.target as HTMLInputElement).files?.[0];
-										if (file) {
-											const reader = new FileReader();
-											reader.onload = e => {
-												if (albumCoverRef.current && typeof e.target?.result === "string") {
-													albumCoverRef.current.src = e.target.result;
-													setAlbumCover(e.target.result);
-												}
-											};
-											reader.readAsDataURL(file);
-										}
-									};
-									input.click();
-								}}
-							>
-								<div
-									className={
-										"flex flex-col gap-1.5 justify-center items-center group-hover:opacity-80 duration-150 pointer-events-none" +
-										" " +
-										`
-                                    ${albumCover !== false ? "absolute opacity-0" : ""}
-                                `
+									let tags: any = {};
+									try {
+										const existing = await window.fr.fs.promises.readFile(`${folderPath}/tags.json`, "utf8");
+										tags = JSON.parse(existing);
+									} catch {
+										tags = {};
 									}
-								>
-									<PlusIcon className="size-5 stroke-current stroke-1" />
-									<span className="text-sm font-semibold">Album Art</span>
-								</div>
-								<img
-									ref={albumCoverRef}
-									className={`
-                                    ${albumCover !== false ? "" : "opacity-0"}
-                                `}
-								/>
-							</div>
-							<div className="flex flex-col gap-2">
-								<label className="relative flex  h-max cursor-pointer bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) p-4 hover:bg-(--primary-hover) transition-colors">
-									<div className="relative flex gap-2 justify-center items-center">
-										<span className="text-sm font-semibold">{filename ? filename : "Upload Audio file"}</span>
-										<PlusIcon
-											className={
-												"size-4.5 stroke-current stroke-0.5" +
-												" " +
-												`
-                                        ${filename ? "absolute opacity-0" : ""}
-                                    `
-											}
-										/>
-									</div>
-									<input
-										ref={audioRef}
-										type="file"
-										accept="audio/*"
-										className="hidden"
-										onChange={async e => {
-											const file = e.target.files?.[0];
-											if (file) {
-												setAudio(true);
-												setFoundLyrics(null);
-												const tags = await readTags(file);
 
-												setFileName(file.name);
-												const { title, artist, album, genre, year, picture } = tags as AudioTags;
-												if (titleRef.current && title) {
-													titleRef.current.value = title;
-												}
-												if (artistRef.current && artist) {
-													artistRef.current.value = artist;
-												}
-												if (albumRef.current && album) {
-													albumRef.current.value = album;
-												}
-												if (genreRef.current && genre) {
-													// @ts-expect-error you know it works buddy
-													genreRef.current.value = genre;
-												}
-												if (yearRef.current && year) {
-													// @ts-expect-error you know it works buddy
-													yearRef.current.value = year;
-												}
-												let hasCover = albumCover !== false;
-												if (picture && picture.data) {
-													setCover(await blobToDataUrl(new Blob([Uint8Array.from(picture.data)], { type: picture.format })));
-													hasCover = true;
-												}
+									tags.cover = dataUrl;
 
-												// Files without tags are usually named "Artist - Title".
-												const guess = guessFromFileName(file.name);
-												if (titleRef.current && isBlankTag(titleRef.current.value)) titleRef.current.value = guess.title;
-												if (artistRef.current && guess.artist && isBlankTag(artistRef.current.value)) artistRef.current.value = guess.artist;
-
-												durationRef.current = await audioDuration(file);
-												void findOnline(hasCover, !!lyricsFile);
-											}
-										}}
-									/>
-								</label>
-								<label title="LRC, SRT or TXT lyrics" className="relative flex h-max cursor-pointer bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) p-4 hover:bg-(--primary-hover) transition-colors">
-									<div className="relative flex gap-2 justify-center items-center">
-										<span className="text-sm font-semibold">{lyricsFile ? lyricsFile.name : foundLyrics ? `Lyrics found online (${foundLyrics.synced ? "synced" : "plain"})` : "Add Lyrics (LRC, SRT, TXT)"}</span>
-										{lyricsFile || foundLyrics ? (
-											<XMarkIcon
-												title="Remove lyrics"
-												className="size-4.5 opacity-70 hover:opacity-100 duration-150"
-												onClick={e => {
-													e.preventDefault();
-													if (lyricsFile) {
-														setLyricsFile(null);
-														if (lyricsRef.current) lyricsRef.current.value = "";
-													} else {
-														setFoundLyrics(null);
-													}
-												}}
-											/>
-										) : (
-											<PlusIcon className="size-4.5 stroke-current stroke-0.5" />
-										)}
-									</div>
-									<input
-										ref={lyricsRef}
-										type="file"
-										accept={LYRICS_ACCEPT}
-										className="hidden"
-										onChange={e => {
-											const file = e.target.files?.[0];
-											if (!file) return;
-											if (!lyricFormatOf(file.name)) {
-												window.fr.dialog.alert({ title: "Unsupported Lyrics", message: "Please choose an LRC, SRT or TXT file." });
-												e.target.value = "";
-												return;
-											}
-											setLyricsFile(file);
-										}}
-									/>
-								</label>
-							</div>
-						</div>
-						<div className="flex flex-col gap-1.5">
-							<span className="text-lg font-semibold">Title</span>
-							<input ref={titleRef} type="text" className="pl-3 p-2 bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) focus-within:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 duration-150" />
-						</div>
-						<div className="flex flex-col gap-1.5">
-							<span className="text-lg font-semibold">Artist(s)</span>
-							<input ref={artistRef} type="text" className="pl-3 p-2 bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) focus-within:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 duration-150" />
-							<span className="text-md mb-2">seperate each artist by ","</span>
-						</div>
-						<div className="flex flex-col gap-1.5">
-							<span className="text-lg font-semibold">Album</span>
-							<input ref={albumRef} type="text" className="pl-3 p-2 bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) focus-within:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 duration-150" />
-						</div>
-						<div className="flex flex-col gap-1.5">
-							<span className="text-lg font-semibold">Genre(s)</span>
-							<input ref={genreRef} type="text" className="pl-3 p-2 bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) focus-within:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 duration-150" />
-						</div>
-						<div className="flex flex-col gap-1.5">
-							<span className="text-lg font-semibold">Year</span>
-							<input ref={yearRef} type="text" className="pl-3 p-2 bg-(--primary) rounded-lg inset-shadow-(--inset-shadow-primary) focus-within:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 duration-150" />
-						</div>
-						{lookup.message && <span className={`text-sm text-(--text-secondary) max-w-md ${lookup.searching ? "animate-pulse" : ""}`}>{lookup.message}</span>}
-						<div className="flex justify-between gap-2 w-full">
-							<button
-								title="Fill in empty fields, cover art and lyrics using the title and artist"
-								disabled={lookup.searching}
-								className="flex items-center gap-2 leading-none p-3 px-4 rounded-lg bg-(--primary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) focus-visible:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait duration-150"
-								onClick={() => void findOnline(albumCover !== false, !!lyricsFile)}
-							>
-								<MagnifyingGlassIcon className="size-4" />
-								Find Info Online
-							</button>
-							<button
-								className="leading-none p-3 px-4 rounded-lg bg-(--primary) inset-shadow-(--inset-shadow-primary) hover:inset-shadow-(--inset-shadow-accent) focus-visible:inset-shadow-(--inset-shadow-accent) focus-visible:outline-0 cursor-pointer duration-150"
-								onClick={async () => {
-									if (!audio) {
-										window.fr.dialog.alert({
-											title: "No Audio",
-											message: "You haven't uploaded any audio files!",
-										});
+									try {
+										await window.fr.fs.promises.writeFile(`${folderPath}/tags.json`, JSON.stringify(tags, null, 2));
+									} catch (err) {
+										console.error("Failed to write tags.json:", err);
+										window.fr.dialog.alert({ title: "Error", message: "Failed to save album art to disk." });
 										return;
 									}
 
-									const file = audioRef.current?.files?.[0];
-									if (!file) {
-										window.fr.dialog.alert({
-											title: "No File",
-											message: "No audio file selected!",
-										});
-										return;
-									}
+									setLibrary(prev => prev.map(s => (s.id === song.id ? { ...s, cover: dataUrl } : s)));
 
-									const arrayBuffer = await file.arrayBuffer();
+									window.fr.dialog.alert({ title: "Album Art Added", message: `Album art added for "${song.title}".` });
+									setContextMenu(null);
+								};
+								reader.readAsDataURL(file);
+							};
+							input.click();
+						} catch (err) {
+							console.error("Add album art failed:", err);
+							window.fr.dialog.alert({ title: "Error", message: "An error occurred while adding album art." });
+						}
+					})();
+				},
+				icon: <PhotoIcon className="size-5" />,
+			},
+			{
+				title: "Find Info Online",
+				onClick: () => {
+					void findOnlineForSong(song);
+				},
+				icon: <MagnifyingGlassIcon className="size-5" />,
+			},
+			{
+				title: "Add Lyrics",
+				onClick: () => {
+					if (!song.folderName) {
+						window.fr.dialog.alert({ title: "Error", message: "Cannot add lyrics: folder information missing." });
+						return;
+					}
+					const folderName = song.folderName;
+					const input = document.createElement("input");
+					input.type = "file";
+					input.accept = LYRICS_ACCEPT;
+					input.onchange = async ev => {
+						const file = (ev.target as HTMLInputElement).files?.[0];
+						if (!file) return;
+						try {
+							await saveLyrics(folderName, file);
+							window.fr.dialog.alert({ title: "Lyrics Added", message: `Lyrics added for "${song.title}".` });
+						} catch (err) {
+							console.error("Add lyrics failed:", err);
+							window.fr.dialog.alert({ title: "Error", message: err instanceof Error ? err.message : "An error occurred while adding lyrics." });
+						}
+						setContextMenu(null);
+					};
+					input.click();
+				},
+				icon: <DocumentTextIcon className="size-5" />,
+			},
+			{
+				title: "",
+				onClick: () => {},
+				icon: null,
+				isSeparator: true,
+			},
+			{
+				title: "Remove from Library",
+				onClick: async () => {
+					try {
+						if (!song.folderName) {
+							window.fr.dialog.alert({
+								title: "Error",
+								message: "Cannot delete track: folder information missing.",
+							});
+							return;
+						}
 
-									const baseName = file.name.replace(/\.[^/.]+$/, "");
+						const folderPath = `${MusicPath}/${song.folderName}`;
+						try {
+							await window.fr.fs.promises.readdir(folderPath);
+						} catch {
+							window.fr.dialog.alert({
+								title: "Error",
+								message: "Track folder not found. It may have already been deleted.",
+							});
+							setLibrary(prev => prev.filter(s => s.id !== song.id));
+							return;
+						}
 
-									await window.fr.fs.promises.mkdir(`${MusicPath}/${baseName}`);
+						await window.fr.sh.promises.rm(folderPath, { recursive: true, force: true });
+						if (song.src) {
+							try {
+								URL.revokeObjectURL(song.src);
+							} catch {}
+						}
 
-									const audioFileName = `audio${file.name.substring(file.name.lastIndexOf("."))}`;
-									await window.fr.fs.promises.writeFile(`${MusicPath}/${baseName}/${audioFileName}`, window.fr.buffer.from(arrayBuffer));
+						try {
+							removeTrack(song.id);
+						} catch {}
 
-									const artists = artistRef.current?.value.trim() || "";
-									const artistsArray = artists.includes(",")
-										? artists
-												.split(",")
-												.map(artist => artist.trim())
-												.filter(Boolean)
-										: artists
-											? [artists]
-											: [];
+						setLibrary(prev => prev.filter(s => s.id !== song.id));
+						window.fr.dialog.alert({
+							title: "Track Removed",
+							message: `"${song.title}" has been removed from your library.`,
+						});
 
-									const providedTags = {
-										title: titleRef.current?.value || "",
-										artists: artistsArray,
-										album: albumRef.current?.value || "",
-										genre: genreRef.current?.value || "",
-										cover: albumCover,
-										year: yearRef.current?.value || "",
-									};
-									await window.fr.fs.promises.writeFile(`${MusicPath}/${baseName}/tags.json`, JSON.stringify(providedTags, null, 2));
+						if (currentTrack && currentTrack.id === song.id) {
+							playNext();
+						}
+					} catch (err) {
+						console.error("Failed to remove track:", err);
+						window.fr.dialog.alert({
+							title: "Error",
+							message: "An error occurred while removing the track.",
+						});
+					}
+				},
+				icon: <TrashIcon className="size-5 text-red-400" />,
+			},
+		];
 
-									let lyricsError: string | null = null;
-									const hasLyrics = !!(lyricsFile || foundLyrics);
-									if (hasLyrics) {
-										try {
-											if (lyricsFile) await saveLyrics(baseName, lyricsFile);
-											else if (foundLyrics) await saveParsedLyrics(baseName, foundLyrics);
-										} catch (err) {
-											console.error("Failed to save lyrics:", err);
-											lyricsError = err instanceof Error ? err.message : "Unknown error.";
-										}
-									}
-
-									window.fr.dialog.alert({
-										title: "Upload Successful",
-										message: lyricsError ? `Your song and tags have been uploaded, but the lyrics couldn't be saved: ${lyricsError}` : hasLyrics ? "Your song, tags and lyrics have been uploaded!" : "Your song and tags have been uploaded!",
-									});
-									if (titleRef.current) {
-										titleRef.current.value = "";
-									}
-									if (artistRef.current) {
-										artistRef.current.value = "";
-									}
-									if (albumRef.current) {
-										albumRef.current.value = "";
-									}
-									if (genreRef.current) {
-										genreRef.current.value = "";
-									}
-									if (yearRef.current) {
-										yearRef.current.value = "";
-									}
-									if (albumCoverRef.current) {
-										albumCoverRef.current.src = "";
-									}
-									setFileName("");
-									setLyricsFile(null);
-									if (lyricsRef.current) lyricsRef.current.value = "";
-									setFoundLyrics(null);
-									lookupId.current++;
-									setLookup({ searching: false, message: "" });
-									durationRef.current = undefined;
-									setAlbumCover(false);
-									setAudio(null);
-									setpage("library");
-								}}
-							>
-								Upload
-							</button>
-						</div>
-					</div>
-				</div>
-			</div>
-		),
+		setContextMenu({ x, y, visible: true, align: isContext ? "start" : "end", items });
 	};
 
 	const dark = settings.brightness === "dark";
 	const pill = (active: boolean) =>
-		`flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold duration-150 cursor-pointer ${active ? (dark ? "bg-white text-black" : "bg-black text-white") : dark ? "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff14]" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#00000010]"}`;
+		`relative z-10 flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold duration-150 cursor-pointer ${active ? (dark ? "text-black" : "text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`;
 
 	// One header for every section: section pills + the shared search box.
 	const nav = (
-		<nav className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Music sections">
-			<button className={pill(page === "digilib")} onClick={() => setpage("digilib")}>
+		<SlidingPillGroup
+			value={page}
+			watchKey={`${page}-${currentTrack?.id ?? ""}`}
+			className="inline-flex shrink-0 items-center gap-1 max-w-full overflow-x-auto @3xl:max-w-none @3xl:overflow-visible [scrollbar-width:none]"
+			thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}
+		>
+			<button
+				type="button"
+				data-pill-value="digilib"
+				className={pill(page === "digilib")}
+				onClick={() => {
+					if (page === "digilib") {
+						setDigiQuery(undefined);
+						setHomeResetKey(k => k + 1);
+					} else {
+						setpage("digilib");
+					}
+				}}
+			>
 				<SignalIcon className="size-4" />
 				Browse
 			</button>
-			<button className={pill(page === "library")} onClick={() => setpage("library")}>
+			<button type="button" data-pill-value="library" className={pill(page === "library")} onClick={() => setpage("library")}>
 				<RectangleGroupIcon className="size-4" />
 				My Music
 			</button>
-			<button className={pill(page === "upload")} onClick={() => setpage("upload")}>
+			<button type="button" data-pill-value="upload" className={pill(page === "upload")} onClick={() => setpage("upload")}>
 				<ArrowUpOnSquareIcon className="size-4" />
 				Upload
 			</button>
-			<button className={pill(page === "player")} onClick={() => setpage("player")} title={currentTrack ? `${currentTrack.title}` : "Nothing playing"}>
+			<button type="button" data-pill-value="player" className={pill(page === "player")} onClick={() => setpage("player")} title={currentTrack ? `${currentTrack.title}` : "Nothing playing"}>
 				{currentTrack?.cover ? <img src={currentTrack.cover} alt="" className="size-4 rounded-sm object-cover" /> : <MusicalNoteIcon className="size-4" />}
 				Now Playing
 			</button>
-		</nav>
+		</SlidingPillGroup>
 	);
 
-	// Upload and Now Playing render under the shared header. Upload stays mounted so a half-filled upload survives switching.
-	const sections = (
-		<>
-			<div className={page === "upload" ? "h-full overflow-y-auto" : "hidden"}>{pages.upload}</div>
-			{page === "player" && <MusicPlayer query={playerMode} className="relative h-full w-full rounded-2xl" onClose={() => setpage("digilib")} />}
-		</>
+	// Upload renders under the shared header (kept mounted so a half-filled upload survives switching).
+	const uploadSection = (
+		<div className={page === "upload" ? "h-full overflow-y-auto" : "hidden"}>
+			<MusicUploader onGoToLibrary={() => setpage("library")} />
+		</div>
 	);
 
 	return (
-		<div className="size-full">
-			<DigitalLibrary query={digiQuery} urlPage="music" urlPrefix="digilib" nav={nav} override={sections} showOverride={page === "upload" || page === "player"} onBrowse={() => page !== "digilib" && setpage("digilib")} myMusic={pages.library} showMyMusic={page === "library"} />
-			{contextMenu?.visible && <ContextMenu items={contextMenu.items} position={{ x: contextMenu.x, y: contextMenu.y }} onClose={() => setContextMenu(null)} />}
+		<div ref={rootRef} className="size-full">
+			<DigitalLibrary
+				query={digiQuery}
+				urlPage="music"
+				urlPrefix="digilib"
+				nav={nav}
+				override={uploadSection}
+				showOverride={page === "upload"}
+				fullBleed={page === "player" ? header => <MusicPlayer query={playerMode} header={header} className="relative size-full" onClose={() => setpage("digilib")} /> : undefined}
+				onBrowse={() => page !== "digilib" && setpage("digilib")}
+				myMusicUploads={{
+					tracks: library,
+					formats: uploadFormats,
+					currentTrackId: currentTrack?.id,
+					onPlay: playUpload,
+					onPlayAll: () => library.length > 0 && playList(library, 0),
+					onMenu: openUploadMenu,
+					onGoToUpload: () => setpage("upload"),
+				}}
+				showMyMusic={page === "library"}
+				homeResetKey={homeResetKey}
+			/>
+			{contextMenu?.visible && <ContextMenu items={contextMenu.items} position={{ x: contextMenu.x, y: contextMenu.y }} align={contextMenu.align} onClose={() => setContextMenu(null)} />}
 		</div>
 	);
 };

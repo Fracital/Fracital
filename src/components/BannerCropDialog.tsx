@@ -12,6 +12,7 @@ import { useHolyAttr } from "../libs/holy-attr";
 import { type ProfileSettings, profiles } from "../libs/profiles";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
 import { HolyText } from "./common/HolyText";
+import { Slider } from "./common/Slider";
 import { useModal } from "./Modal/ModalContext";
 
 const ZOOM_MAX = 4;
@@ -123,8 +124,19 @@ export const BannerCropDialog = ({ file, premium, onDone }: { file: File; premiu
 			<HolyText as="p" className="text-xs text-(--text-secondary)" text="Drag the frame or its corners to choose what shows. Drag outside it to move the image; scroll to zoom." />
 			<div className="flex items-center gap-2 text-xs text-(--text-secondary)">
 				<HolyText text="Zoom" />
-				<input ref={zoomRef} {...zoomAttrs} type="range" min={fit || 0} max={(fit || 1) * ZOOM_MAX} step={(fit || 1) / 100} value={zoom} disabled={!fit} className="flex-1 accent-(--accent)" onChange={e => cropper.current?.zoomTo(Number(e.target.value))} />
-				<button type="button" className={`${button} bg-[#ffffff15] hover:bg-[#ffffff25]`} onClick={() => cropper.current?.reset()}>
+				<Slider
+					inputRef={zoomRef}
+					inputProps={zoomAttrs}
+					min={fit || 0}
+					max={(fit || 1) * ZOOM_MAX}
+					step={(fit || 1) / 100}
+					value={zoom}
+					disabled={!fit}
+					size="compact"
+					className="flex-1"
+					onChange={next => cropper.current?.zoomTo(next)}
+				/>
+				<button type="button" className={`${button} bg-(--text-primary)/10 hover:bg-(--text-primary)/18`} onClick={() => cropper.current?.reset()}>
 					<HolyText text="Fit" />
 				</button>
 			</div>

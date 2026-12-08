@@ -1,6 +1,9 @@
 import { memo, useCallback, useEffect, useRef } from "react";
+import { applyPageStyles, runPageScripts } from "../extensions/runtime";
+import { useUserExtensionsStore } from "../extensions/userExtensions";
+import { clearNativeAdSlot, syncNativeAdSlot } from "../libs/nativeAdSlots";
 import { clearStompFrameSlots, setStompFrameActive } from "../libs/stompAdReplace";
-import { hostOf, type StompFrame, type StompNavigateInfo, useStompStore } from "../libs/stompEngine";
+import { bootStomp, hostOf, type StompFrame, type StompNavigateInfo, useStompStore } from "../libs/stompEngine";
 import { useTabsStore } from "../store";
 
 // A tab on the stomp engine: the counterpart of ExternalSite (Scramjet). The
@@ -34,8 +37,29 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	// The last navigation request run (nonce and url), not the page's current URL.
 	const navigatedRef = useRef<string | undefined>(undefined);
 	const lastDocUrlRef = useRef<string | undefined>(undefined);
+	const currentPageUrlRef = useRef<string | null>(null);
+	const currentRef = useRef(Boolean(current));
+	currentRef.current = Boolean(current);
 	const updateTab = useTabsStore(state => state.updateTab);
 	const controller = useStompStore(state => state.controller);
+
+	// Ensure STomp boots on demand when a web tab opens (e.g. on low-spec Chromebooks where startup boot is skipped).
+	useEffect(() => {
+		if (!controller) void bootStomp().catch(() => undefined);
+	}, [controller]);
+
+	const applyExtensionsToFrame = useCallback((pageUrl: string | null | undefined) => {
+		if (!pageUrl || !/^https?:\/\//i.test(pageUrl)) return;
+		try {
+			const doc = frameRef.current?.contentDocument;
+			if (!doc) return;
+			runPageScripts(doc, pageUrl);
+			applyPageStyles(doc, pageUrl);
+			syncNativeAdSlot(doc, pageUrl, currentRef.current);
+		} catch {
+			// cross-origin frame or document not yet accessible
+		}
+	}, []);
 
 	const getFrame = useCallback(() => {
 		const iframe = frameRef.current;
@@ -49,19 +73,35 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		return stFrameRef.current;
 	}, [controller]);
 
-	// Keep replacement ad slots mounted only on the active tab (0 in background tabs).
+	// Keep replacement & native ad slots mounted only on the active tab (0 in background tabs).
 	useEffect(() => {
 		const frame = getFrame();
-		if (!frame) return;
-		setStompFrameActive(frame, Boolean(current));
+		if (frame) setStompFrameActive(frame, Boolean(current));
+		const doc = (() => {
+			try {
+				return frameRef.current?.contentDocument ?? null;
+			} catch {
+				return null;
+			}
+		})();
+		if (!current) {
+			clearNativeAdSlot(doc);
+		} else {
+			syncNativeAdSlot(doc, frame?.url ?? currentPageUrlRef.current, true);
+		}
 	}, [current, getFrame]);
 
-	// Release tracked replacement slots if this tab unmounts or sleeps.
+	// Release tracked replacement & native slots if this tab unmounts or sleeps.
 	useEffect(() => {
 		return () => {
 			if (stFrameRef.current) {
 				setStompFrameActive(stFrameRef.current, false);
 				clearStompFrameSlots(stFrameRef.current);
+			}
+			try {
+				clearNativeAdSlot(frameRef.current?.contentDocument);
+			} catch {
+				// ignore
 			}
 		};
 	}, []);
@@ -91,19 +131,28 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 		const handleNavigate = (e: Event) => {
 			const info = (e as CustomEvent<StompNavigateInfo>).detail;
 			if (!info?.url) return;
+			const store = useTabsStore.getState();
+			const tab = store.tabs.find(t => t.id === id);
+			// Ignore late iframe events once the tab has already navigated away to an internal about: page.
+			if (!tab || tab.url.startsWith("about:")) return;
 			const baseUrl = info.url.split("#")[0];
 			if (lastDocUrlRef.current && lastDocUrlRef.current !== baseUrl) {
 				clearStompFrameSlots(frame);
 			}
 			lastDocUrlRef.current = baseUrl;
+			currentPageUrlRef.current = info.url;
+			applyExtensionsToFrame(info.url);
 			const title = info.title || hostOf(info.url);
 			const icon = iconFor(info);
 			updateTab(id, { title, displayUrl: info.url, icon });
-			const store = useTabsStore.getState();
 			// Reloads, back/forward and title changes land on the current entry; don't push a duplicate.
 			const currentEntry = store.getHistory(id)?.[store.getHistoryIndex(id)];
 			if (currentEntry?.url !== info.url) store.pushHistory(id, { url: info.url, title, icon: icon ?? undefined });
 			window.dispatchEvent(new CustomEvent("updatedTab", { detail: JSON.stringify({ id, title, icon }) }));
+		};
+
+		const handleLoad = () => {
+			applyExtensionsToFrame(frame.url ?? currentPageUrlRef.current);
 		};
 
 		const reloadTab = (e: Event) => {
@@ -111,13 +160,20 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 			if (detail?.tab === id) void frame.reload();
 		};
 
+		const iframe = frameRef.current;
 		frame.addEventListener("navigate", handleNavigate);
+		iframe?.addEventListener("load", handleLoad);
 		window.addEventListener("reload-tab", reloadTab);
+		const unsubUserExts = useUserExtensionsStore.subscribe(() => {
+			applyExtensionsToFrame(frame.url ?? currentPageUrlRef.current);
+		});
 		return () => {
 			frame.removeEventListener("navigate", handleNavigate);
+			iframe?.removeEventListener("load", handleLoad);
 			window.removeEventListener("reload-tab", reloadTab);
+			unsubUserExts();
 		};
-	}, [updateTab, id, getFrame]);
+	}, [updateTab, id, getFrame, applyExtensionsToFrame]);
 
 	// The sandbox attribute is stomp's to set (createFrame applies its default).
 	return <>{url !== undefined ? <iframe ref={frameRef} data-active={current ? "1" : "0"} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;

@@ -1,8 +1,10 @@
 import { meFetch, refreshMe } from "./libs/auth";
+import { readSettingsFile, writeValidatedSettingsJson } from "./libs/settingsFile";
 import { startStreak } from "./libs/streak";
 import { applySettingsDefaults } from "./libs/updater";
 import { startScrobbler } from "./libs/scrobbler";
 import { startDiscordPresence } from "./libs/discordPresence";
+import { startGamePresence } from "./libs/gamePresence";
 import { startSocialStatus } from "./libs/social";
 import { initRadio } from "./libs/radio";
 import { useSettingsStore } from "./store";
@@ -90,7 +92,8 @@ export const Api = async () => {
 				try {
 					const settings = await meFetch<{ value: string | null }>("/api/me/settings");
 					if (!settings.value) return false;
-					await window.fr.fs.promises.writeFile(SettingsPath, settings.value);
+					const wrote = await writeValidatedSettingsJson(settings.value);
+					if (!wrote) return false;
 					// Settings saved by an older version lack newer keys; add their defaults.
 					await applySettingsDefaults();
 					return true;
@@ -103,7 +106,9 @@ export const Api = async () => {
 			set: async () => {
 				window.fr.sync.syncing = true;
 				try {
-					const value = await window.fr.fs.promises.readFile(SettingsPath, "utf8");
+					const parsed = await readSettingsFile();
+					if (!parsed) return;
+					const value = JSON.stringify(parsed, null, 4);
 					await meFetch("/api/me/settings", { method: "PUT", body: JSON.stringify({ value }) });
 				} catch (err) {
 					console.error("Settings sync failed:", err);
@@ -121,6 +126,7 @@ export const Api = async () => {
 		startScrobbler();
 		startDiscordPresence();
 		startSocialStatus();
+		startGamePresence();
 		startStreak();
 		initRadio();
 		void (async () => {

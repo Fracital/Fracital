@@ -23,6 +23,7 @@ interface SavedState {
 	artists: SavedArtist[];
 	refresh: () => Promise<void>;
 	toggleTrack: (track: MusicTrack) => void;
+	setTrackSaved: (track: MusicTrack, saved: boolean) => void;
 	toggleAlbum: (album: MusicAlbum) => void;
 	toggleArtist: (artist: SavedArtist) => void;
 }
@@ -65,6 +66,20 @@ export const useSavedStore = create<SavedState>(() => ({
 		const { id, title, artist, artistId, album, albumId, duration, artwork, streamUrl, explicit } = track;
 		const slim: MusicTrack = { id, title, artist, artistId, album, albumId, duration, artwork, streamUrl, explicit };
 		toggle("tracks", slim, saved => library.saveItem("track", slim, saved));
+	},
+	setTrackSaved: (track, saved) => {
+		const { id, title, artist, artistId, album, albumId, duration, artwork, streamUrl, explicit } = track;
+		const slim: MusicTrack = { id, title, artist, artistId, album, albumId, duration, artwork, streamUrl, explicit };
+		const before = useSavedStore.getState().tracks;
+		const has = before.some(t => t.id === slim.id);
+		if (has === saved) return;
+		const apply = (next: boolean) =>
+			useSavedStore.setState(s => {
+				const cur = s.tracks.filter(t => t.id !== slim.id);
+				return { tracks: next ? [slim, ...cur] : cur };
+			});
+		apply(saved);
+		library.saveItem("track", slim, saved).catch(() => apply(!saved));
 	},
 	toggleAlbum: album => {
 		const { id, title, artist, artistId, artwork, releaseDate, trackCount, type, explicit } = album;

@@ -2,21 +2,25 @@ import { BareMuxConnection, type BareHeaders, type BareTransport } from "@mercur
 import type { ProxyTransport, RawHeaders } from "@mercuryworkshop/proxy-transports";
 import { type RequestGate, ResilientTransport } from "./resilientTransport";
 import { requestVerdict, verdictResponse } from "../extensions/runtime";
+import { waitForActiveWorker } from "./proxyGlobals";
 import XOR from "./XOR";
 import { wispURL } from "../types";
 
 /**
- * The UV engine. Its files ship renamed under /vendor/ (vite.config.ts UV_FILES); the service worker
- * (public/sw.js) routes everything under UV_PREFIX to it. Its requests go through bare-mux's shared
- * worker, which hands them back to this page: the same libcurl transport over the gated relay that
- * Scramjet uses, so UV opens no network path of its own.
+ * The UV engine, booted lazily once selected. Its files ship renamed under
+ * `/vendor/` (vite.config.ts UV_FILES) with its own scoped service worker under
+ * `/vendor/pv/` so nothing of UV loads while another engine is selected. Its
+ * requests go through bare-mux's shared worker, which hands them back to this
+ * page over the same gated relay transport.
  */
 
 declare const __BUILD_STAMP__: string;
 const stamped = (name: string) => name.replace(/\.(?=[^.]+$)/, `.${__BUILD_STAMP__}.`);
 
-/** Where UV's proxied URLs live (the config vite writes says the same). */
-export const UV_PREFIX = "/~/v/";
+/** UV's scoped service worker directory and URL prefix (kept in step with vite.config.ts). */
+export const UV_DIRECTORY = "/vendor/pv/";
+export const UV_PREFIX = "/vendor/pv/p/";
+const UV_SW_URL = `${UV_DIRECTORY}${stamped("sw.js")}`;
 /** bare-mux's shared worker, which every UV page and the service worker reach the transport through. */
 const MUX_WORKER = stamped("/vendor/mx.js");
 
@@ -92,11 +96,17 @@ const uvGate: RequestGate = (remote, headers) => {
 
 let boot: Promise<void> | null = null;
 
-/** Starts UV's transport once per page; tabs on UV wait for it before loading. */
+/** Registers UV's scoped service worker and starts its transport once per page; tabs on UV wait for it before loading. */
 export const bootUv = () => {
 	boot ??= (async () => {
+		if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
+		if (!wispURL) throw new Error("No relay URL");
+
 		const connection = new BareMuxConnection(MUX_WORKER);
-		await connection.setRemoteTransport(new BareAdapter(new ResilientTransport({ wisp: wispURL, gate: uvGate })), "relay");
+		await Promise.all([
+			navigator.serviceWorker.register(UV_SW_URL, { scope: UV_DIRECTORY }).then(waitForActiveWorker),
+			connection.setRemoteTransport(new BareAdapter(new ResilientTransport({ wisp: wispURL, gate: uvGate })), "relay"),
+		]);
 	})().catch(error => {
 		boot = null;
 		throw error;

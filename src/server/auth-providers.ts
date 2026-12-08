@@ -12,6 +12,7 @@ import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import * as z from "zod";
+import { isReadOnlyDb } from "./db-connect";
 
 const env = (key: string) => process.env[key]?.trim() || "";
 
@@ -106,8 +107,10 @@ export const terbiumPlugin = (onLinked: (userId: string) => void): BetterAuthPlu
 
 			const adapter = ctx.context.internalAdapter;
 			const existing = await adapter.findAccountByKey({ providerId: "terbium", accountId: tb.id });
+			const readOnly = isReadOnlyDb();
 
 			if (ctx.body.mode === "link") {
+				if (readOnly) throw new APIError("FORBIDDEN", { message: "Database is in read-only mode (DATABASE_READ_ONLY=1)" });
 				const current = await getSessionFromCtx(ctx);
 				if (!current) throw new APIError("UNAUTHORIZED", { message: "Sign in to Fracital first" });
 				if (existing && existing.userId !== current.user.id) throw new APIError("CONFLICT", { message: "That Terbium account is already connected to another Fracital account" });
@@ -118,6 +121,7 @@ export const terbiumPlugin = (onLinked: (userId: string) => void): BetterAuthPlu
 
 			let userId = existing?.userId;
 			if (!userId) {
+				if (readOnly) throw new APIError("FORBIDDEN", { message: "Database is in read-only mode (cannot create new accounts)" });
 				// Never merge into an existing account by email alone: the owner has to link it themselves.
 				if (await adapter.findUserByEmail(tb.email)) {
 					throw new APIError("CONFLICT", { message: "A Fracital Account already uses this email. Sign in to it, then connect Terbium from your account page." });

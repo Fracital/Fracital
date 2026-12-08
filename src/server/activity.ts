@@ -6,6 +6,7 @@
 import type { Hono } from "hono";
 import type { Pool } from "pg";
 import type { Env } from "./accounts.ts";
+import { isReadOnlyDb } from "./db-connect";
 
 /** The site's clock for day and hour labels: streak days end at midnight here, and the admin activity chart uses it too. */
 export const SITE_TZ = "America/New_York";
@@ -31,7 +32,7 @@ export function registerActivityRoutes(app: Hono<Env>) {
 	// Guarded by the /api/admin/* admin middleware registered with the artist routes.
 	app.get("/api/admin/activity", async c => {
 		const pool = c.get("pool");
-		await pool.query(`delete from fracital_activity_hours where hour < now() - make_interval(days => ${KEEP_DAYS})`);
+		if (!isReadOnlyDb()) await pool.query(`delete from fracital_activity_hours where hour < now() - make_interval(days => ${KEEP_DAYS})`);
 		const { rows } = await pool.query(
 			`with h as (
 				select generate_series(date_trunc('hour', now()) - make_interval(hours => ${HOURS - 1}), date_trunc('hour', now()), interval '1 hour') as ts

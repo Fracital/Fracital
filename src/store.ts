@@ -4,6 +4,7 @@ import type { TabProps } from "./components/Tab";
 import { normalizeAboutUrl } from "./libs/aboutAlias";
 import { bootSettings, readBootLayout, writeBootLayout } from "./libs/bootCache";
 import { recordVisit } from "./libs/browsingHistory";
+import { clampRatio, createEmptySplitSlot, defaultPresetForCount, isEmptySplitSlot, MAX_SPLIT_TILES, normalizePreset, sanitizeSplits, type SplitGroup, type SplitPreset } from "./libs/splitLayout";
 import { GROUPS_ON_TOP_SETTING, type Track } from "./types";
 import { normalizePath } from "./views/Files/pathUtils";
 
@@ -11,6 +12,23 @@ import { normalizePath } from "./views/Files/pathUtils";
 export const nextGroupName = (groups: { name: string }[]) => {
 	const highest = Math.max(0, ...groups.map(group => Number(/^Group (\d+)$/.exec(group.name)?.[1] ?? 0)));
 	return `Group ${highest + 1}`;
+};
+
+const HORIZONTAL_TABS_OPEN_KEY = "fracital:horizontal-tabs-open";
+const SIDE_TABS_OPEN_KEY = "fracital:side-tabs-open";
+const readHorizontalTabsOpen = (): boolean => {
+	try {
+		return typeof window === "undefined" ? true : localStorage.getItem(HORIZONTAL_TABS_OPEN_KEY) !== "0";
+	} catch {
+		return true;
+	}
+};
+const readSideTabsOpen = (): boolean => {
+	try {
+		return typeof window === "undefined" ? true : localStorage.getItem(SIDE_TABS_OPEN_KEY) !== "0";
+	} catch {
+		return true;
+	}
 };
 
 export const usePanelsStore = create<{
@@ -21,6 +39,21 @@ export const usePanelsStore = create<{
 	/** The tab view (opened from the top bar), which holds the tabs while the tab view setting is on. */
 	tabViewOpen: boolean;
 	setTabViewOpen: (open: boolean) => void;
+	/** Whether the top/bottom horizontal tab bar is shown (toggled from the shell bar or shortcut). */
+	horizontalTabsOpen: boolean;
+	setHorizontalTabsOpen: (open: boolean) => void;
+	/** Whether the left/right compact tab rail is shown on smaller screens (toggled from the shell bar). */
+	sideTabsOpen: boolean;
+	setSideTabsOpen: (open: boolean) => void;
+	/** Tab currently being dragged from the sidebar/strip so tiled viewports can show drop overlays over iframes. */
+	draggingTabId: string | null;
+	setDraggingTabId: (id: string | null) => void;
+	/** Empty split slot currently showing the interactive tab picker & live page previews. */
+	activeEmptySlotId: string | null;
+	setActiveEmptySlotId: (slotId: string | null) => void;
+	/** Pending tab dropped onto a split group in the tab list, awaiting user choice of which tile slot to place it in. */
+	pendingSplitPlacement: { splitId: string; tabId: string } | null;
+	setPendingSplitPlacement: (pending: { splitId: string; tabId: string } | null) => void;
 }>()(set => ({
 	panelsOpen: false,
 	current: "tabs",
@@ -28,6 +61,26 @@ export const usePanelsStore = create<{
 	setPanelsOpen: (open: boolean) => set({ panelsOpen: open }),
 	tabViewOpen: false,
 	setTabViewOpen: (open: boolean) => set({ tabViewOpen: open }),
+	horizontalTabsOpen: readHorizontalTabsOpen(),
+	setHorizontalTabsOpen: (open: boolean) => {
+		try {
+			localStorage.setItem(HORIZONTAL_TABS_OPEN_KEY, open ? "1" : "0");
+		} catch {}
+		set({ horizontalTabsOpen: open });
+	},
+	sideTabsOpen: readSideTabsOpen(),
+	setSideTabsOpen: (open: boolean) => {
+		try {
+			localStorage.setItem(SIDE_TABS_OPEN_KEY, open ? "1" : "0");
+		} catch {}
+		set({ sideTabsOpen: open });
+	},
+	draggingTabId: null,
+	setDraggingTabId: (id: string | null) => set(state => (state.draggingTabId === id ? state : { draggingTabId: id })),
+	activeEmptySlotId: null,
+	setActiveEmptySlotId: (slotId: string | null) => set(state => (state.activeEmptySlotId === slotId ? state : { activeEmptySlotId: slotId })),
+	pendingSplitPlacement: null,
+	setPendingSplitPlacement: pending => set({ pendingSplitPlacement: pending }),
 }));
 
 // Kept apart from the tabs store so loading state is never persisted with saved tabs.
@@ -143,14 +196,31 @@ const placeKey = (layout: string[], key: string, index: number) => {
 
 /** How many back/forward entries a tab keeps; the oldest go first. */
 const MAX_TAB_HISTORY = 50;
+/** How many recently closed tabs can be reopened with Ctrl+Shift+T / Alt+Shift+T. */
+const MAX_CLOSED_TABS = 25;
+
+export interface ClosedTabEntry {
+	title: string;
+	url: string;
+	displayUrl: string;
+	icon?: TabProps["icon"];
+	groupId?: string;
+	tabIndex: number;
+	layoutIndex: number;
+	history?: { url: string; title: string; icon?: string; displayUrl?: string }[];
+	historyIndex?: number;
+}
 
 export const useTabsStore = create<{
 	tabs: TabProps[];
+	closedTabs: ClosedTabEntry[];
 	groups: { id: string; name: string; icon?: string; accent?: string }[];
 	setCurrentTab: (id: string | null) => void;
 	tabsOpen: boolean;
 	newTab: (props: TabProps) => void;
 	closeTab: (id: string) => void;
+	/** Re-opens the most recently closed tab (with its history and position) and focuses it. */
+	reopenTab: () => boolean;
 	updateTab: (id: string, changes: Partial<TabProps>) => void;
 	navigateTab: (id: string, changes: Partial<TabProps>) => void;
 	refreshTab: (id: string) => void;
@@ -176,8 +246,42 @@ export const useTabsStore = create<{
 	setTopOrder: (keys: string[]) => void;
 	/** Takes a tab out of any group and puts it at `index` of the top level as shown (counted without it; past the end = last). */
 	placeLoose: (tabId: string, index: number) => void;
+	/** Persistent split groups (each holds 2..4 tab IDs rendered simultaneously when any member is focused). */
+	splits: SplitGroup[];
+	/** Tiles `tabIdB` with `tabIdA` (joins `tabIdA`'s split if it has room, otherwise creates a new split) and focuses `tabIdB`. */
+	splitTabs: (tabIdA: string, tabIdB: string, preset?: SplitPreset) => void;
+	/** Opens a split slot alongside the currently focused tab asking the user which tab should fill it. */
+	openSplitSlot: (preset?: SplitPreset) => void;
+	/** Places an existing open tab into an empty split slot and focuses it. */
+	fillSplitSlot: (splitId: string, slotId: string, tabId: string) => void;
+	/** Opens a fresh tab (defaults to about:newtab) directly inside an empty split slot. */
+	fillSplitSlotWithNewTab: (splitId: string, slotId: string, init?: { title?: string; url?: string; icon?: TabProps["icon"] }) => void;
+	/** Dismisses an empty split slot, dissolving the split if fewer than 2 tiles remain. */
+	dismissSplitSlot: (splitId: string, slotId: string) => void;
+	/** Changes how many tile slots (2, 3, or 4) a split group has, appending empty slots or trimming trailing ones. */
+	setSplitTileCount: (splitId: string, count: 2 | 3 | 4) => void;
+	/** Drops a dragged tab onto a specific tile slot (fills if empty, swaps if already in the split, or replaces). */
+	dropTabOnSplitSlot: (splitId: string, slotIndex: number, draggedTabId: string) => void;
+	/** Opens a fresh tab directly into a specific tile slot without exiting split view. */
+	replaceSplitSlotWithNewTab: (splitId: string, slotIndex: number, init?: { title?: string; url?: string; icon?: TabProps["icon"] }) => void;
+	/** Creates a fresh New Tab and tiles it alongside the currently focused tab (or adds to the current split if < 4 tiles). */
+	splitCurrentWithNewTab: (preset?: SplitPreset) => void;
+	/** Removes one tab from its split group (dissolving the split if fewer than 2 remain). */
+	removeTabFromSplit: (tabId: string) => void;
+	/** Dissolves an entire split group without closing its tabs. */
+	unsplitGroup: (splitId: string) => void;
+	/** Changes a split group's layout preset and resets its divider ratios. */
+	setSplitPreset: (splitId: string, preset: SplitPreset) => void;
+	/** Updates a split group's draggable divider ratios. */
+	setSplitRatios: (splitId: string, ratios: Partial<{ splitX: number; splitY: number; splitX2: number }>) => void;
+	/** Swaps two tile slots inside a split group. */
+	swapSplitTiles: (splitId: string, fromIdx: number, toIdx: number) => void;
+	/** Rotates tile slots forward by one inside a split group. */
+	rotateSplitTiles: (splitId: string) => void;
 }>()((set, get) => ({
 	groups: [],
+	closedTabs: [],
+	splits: [],
 	layout: [tabKey(baseId)],
 	groupsOrdered: false,
 	tabs: [
@@ -194,12 +298,14 @@ export const useTabsStore = create<{
 	],
 	setCurrentTab: (id: string | null) =>
 		set(state => {
-			return {
-				tabs: state.tabs.map(t => ({
-					...t,
-					current: t.id === id,
-				})),
-			};
+			let changed = false;
+			const tabs = state.tabs.map(t => {
+				const next = t.id === id;
+				if (t.current === next) return t;
+				changed = true;
+				return { ...t, current: next };
+			});
+			return changed ? { tabs } : state;
 		}),
 	tabsOpen: false,
 	newTab: (rawProps: TabProps) => {
@@ -215,7 +321,7 @@ export const useTabsStore = create<{
 		] as any;
 		const tabWithId: TabProps = { ...props, id, current: true, history: initialHistory, historyIndex: 0 } as TabProps;
 		set(state => ({
-			tabs: state.tabs.map(tab => ({ ...tab, current: false })).concat(tabWithId as TabProps & { current: boolean }),
+			tabs: state.tabs.map(tab => (tab.current ? { ...tab, current: false } : tab)).concat(tabWithId as TabProps & { current: boolean }),
 			// A new loose tab goes last; one opened into a group goes there.
 			layout: tabWithId.groupId ? state.layout : [...state.layout.filter(key => key !== tabKey(id)), tabKey(id)],
 		}));
@@ -225,26 +331,126 @@ export const useTabsStore = create<{
 		useTabAudioStore.getState().clear(id);
 		useTabSleepStore.getState().setAsleep(id, false);
 		set(state => {
+			const closingIndex = state.tabs.findIndex(tab => tab.id === id);
+			const closing = closingIndex === -1 ? null : state.tabs[closingIndex];
 			const filteredTabs = state.tabs.filter(tab => tab.id !== id);
+			const closingSplit = state.splits.find(s => s.tabIds.includes(id));
+			const nextSplits = state.splits
+				.map(s => {
+					if (!s.tabIds.includes(id)) return s;
+					const remaining = s.tabIds.filter(tid => tid !== id);
+					if (remaining.length < 2 || !remaining.some(tid => !isEmptySplitSlot(tid))) return null;
+					return { ...s, tabIds: remaining, preset: normalizePreset(remaining.length, s.preset) };
+				})
+				.filter((s): s is SplitGroup => s !== null);
+
 			const currentTab = state.tabs.find(tab => tab.current);
 			const closingCurrent = currentTab && currentTab.id === id;
 			let newTabs = filteredTabs;
 			if (closingCurrent && filteredTabs.length > 0) {
-				newTabs = filteredTabs.map((tab, idx) => (idx === filteredTabs.length - 1 ? { ...tab, current: true } : { ...tab, current: false }));
+				const siblingId = closingSplit?.tabIds.find(tid => tid !== id && filteredTabs.some(t => t.id === tid));
+				const targetId = siblingId ?? filteredTabs[filteredTabs.length - 1].id;
+				newTabs = filteredTabs.map(tab => {
+					const next = tab.id === targetId;
+					return tab.current === next ? tab : { ...tab, current: next };
+				});
+			}
+
+			let closedTabs = state.closedTabs;
+			if (closing) {
+				const history = Array.isArray((closing as any).history)
+					? ((closing as any).history as { url: string; title: string; icon?: string; displayUrl?: string }[])
+					: [];
+				const isBlankNewTab = closing.url === "about:newtab" && history.length <= 1;
+				if (!isBlankNewTab) {
+					const layoutIndex = state.layout.indexOf(tabKey(id));
+					const entry: ClosedTabEntry = {
+						title: closing.title,
+						url: closing.url,
+						displayUrl: closing.displayUrl,
+						icon: typeof closing.icon === "string" ? closing.icon : undefined,
+						groupId: closing.groupId,
+						tabIndex: closingIndex,
+						layoutIndex: layoutIndex === -1 ? state.layout.length : layoutIndex,
+						history: history.length ? history : undefined,
+						historyIndex: typeof (closing as any).historyIndex === "number" ? (closing as any).historyIndex : undefined,
+					};
+					closedTabs = [...state.closedTabs, entry].slice(-MAX_CLOSED_TABS);
+				}
 			}
 
 			return {
 				tabs: newTabs,
+				closedTabs,
+				splits: nextSplits,
 				layout: state.layout.filter(key => key !== tabKey(id)),
 			};
 		});
 	},
+	reopenTab: () => {
+		const { closedTabs } = get();
+		if (!closedTabs.length) return false;
+		const entry = closedTabs[closedTabs.length - 1];
+		const id = createId();
+		const url = normalizeAboutUrl(entry.url);
+		const displayUrl = normalizeAboutUrl(entry.displayUrl);
+		const restoredHistory =
+			entry.history && entry.history.length > 0
+				? entry.history
+				: [{ url, title: entry.title, icon: typeof entry.icon === "string" ? entry.icon : undefined, displayUrl }];
+		const restoredIndex =
+			typeof entry.historyIndex === "number" && entry.historyIndex >= 0 && entry.historyIndex < restoredHistory.length
+				? entry.historyIndex
+				: restoredHistory.length - 1;
+
+		set(state => {
+			const groupExists = Boolean(entry.groupId && state.groups.some(g => g.id === entry.groupId));
+			const groupId = groupExists ? entry.groupId : undefined;
+			const restoredTab: TabProps = {
+				id,
+				title: entry.title,
+				url,
+				displayUrl,
+				icon: entry.icon,
+				groupId,
+				current: true,
+				history: restoredHistory as any,
+				historyIndex: restoredIndex,
+			} as TabProps;
+
+			const baseTabs = state.tabs.map(tab => (tab.current ? { ...tab, current: false } : tab));
+			const insertAt = Math.max(0, Math.min(entry.tabIndex, baseTabs.length));
+			baseTabs.splice(insertAt, 0, restoredTab);
+
+			let nextLayout = state.layout;
+			if (!groupId) {
+				const cleanLayout = state.layout.filter(key => key !== tabKey(id));
+				nextLayout = placeKey(cleanLayout, tabKey(id), entry.layoutIndex);
+			}
+
+			return {
+				tabs: baseTabs,
+				closedTabs: state.closedTabs.slice(0, -1),
+				layout: nextLayout,
+			};
+		});
+		return true;
+	},
 	updateTab: (id: string, rawChanges: Partial<TabProps>) => {
 		const changes = normalizeTabChanges(rawChanges);
 		set(state => {
-			const tabs = state.tabs.map(tab => (tab.id === id ? { ...tab, ...changes } : tab));
 			const before = state.tabs.find(tab => tab.id === id);
-			if (!before || !("groupId" in changes) || before.groupId === changes.groupId) return { tabs };
+			if (!before) return state;
+			let changed = false;
+			for (const k of Object.keys(changes) as (keyof TabProps)[]) {
+				if (before[k] !== changes[k]) {
+					changed = true;
+					break;
+				}
+			}
+			if (!changed) return state;
+			const tabs = state.tabs.map(tab => (tab.id === id ? { ...tab, ...changes } : tab));
+			if (!("groupId" in changes) || before.groupId === changes.groupId) return { tabs };
 			const key = tabKey(id);
 			// Into a group: it leaves the top level. Out of one: it stands just after the group it left.
 			if (changes.groupId) return { tabs, layout: state.layout.filter(k => k !== key) };
@@ -413,6 +619,330 @@ export const useTabsStore = create<{
 			return { layout: placeKey(layout, key, layout.indexOf(before)) };
 		});
 	},
+	splitTabs: (tabIdA: string, tabIdB: string, preset?: SplitPreset) => {
+		if (!tabIdA || !tabIdB || tabIdA === tabIdB) return;
+		set(state => {
+			const hasA = state.tabs.some(t => t.id === tabIdA);
+			const hasB = state.tabs.some(t => t.id === tabIdB);
+			if (!hasA || !hasB) return state;
+
+			// Detach tabIdB from any other split first so no tab belongs to two splits.
+			const cleaned = state.splits
+				.map(s => {
+					if (s.tabIds.includes(tabIdA)) return s;
+					if (!s.tabIds.includes(tabIdB)) return s;
+					const rem = s.tabIds.filter(tid => tid !== tabIdB);
+					return rem.length >= 2 && rem.some(tid => !isEmptySplitSlot(tid)) ? { ...s, tabIds: rem, preset: normalizePreset(rem.length, s.preset) } : null;
+				})
+				.filter((s): s is SplitGroup => s !== null);
+
+			const existingIdx = cleaned.findIndex(s => s.tabIds.includes(tabIdA));
+			let nextSplits: SplitGroup[];
+			if (existingIdx !== -1) {
+				const existing = cleaned[existingIdx];
+				const emptyIdx = existing.tabIds.findIndex(isEmptySplitSlot);
+				if (existing.tabIds.includes(tabIdB)) {
+					nextSplits = cleaned;
+				} else if (emptyIdx !== -1) {
+					const nextIds = existing.tabIds.map((tid, idx) => (idx === emptyIdx ? tabIdB : tid));
+					const nextPreset = preset ? normalizePreset(nextIds.length, preset) : normalizePreset(nextIds.length, existing.preset);
+					nextSplits = cleaned.map((s, idx) => (idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset } : s));
+				} else if (existing.tabIds.length >= MAX_SPLIT_TILES) {
+					return state;
+				} else {
+					const nextIds = [...existing.tabIds, tabIdB];
+					const nextPreset = preset ? normalizePreset(nextIds.length, preset) : defaultPresetForCount(nextIds.length);
+					nextSplits = cleaned.map((s, idx) =>
+						idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
+					);
+				}
+			} else {
+				const nextIds = [tabIdA, tabIdB];
+				const nextPreset = preset ? normalizePreset(2, preset) : defaultPresetForCount(2);
+				nextSplits = [...cleaned, { id: createId(), tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 }];
+			}
+
+			// Wake all tiled tabs so they render immediately, and focus tabIdB.
+			useTabSleepStore.getState().setAsleep(tabIdA, false);
+			useTabSleepStore.getState().setAsleep(tabIdB, false);
+			const tabs = state.tabs.map(t => (t.current === (t.id === tabIdB) ? t : { ...t, current: t.id === tabIdB }));
+			return { splits: nextSplits, tabs };
+		});
+	},
+	openSplitSlot: (preset?: SplitPreset) => {
+		let openedSlotId: string | null = null;
+		set(state => {
+			const curr = state.tabs.find(t => t.current);
+			if (!curr) return state;
+			const existingIdx = state.splits.findIndex(s => s.tabIds.includes(curr.id));
+			if (existingIdx !== -1) {
+				const existing = state.splits[existingIdx];
+				const existingEmpty = existing.tabIds.find(isEmptySplitSlot);
+				if (existingEmpty) {
+					openedSlotId = existingEmpty;
+					if (!preset) return state;
+					const nextPreset = normalizePreset(existing.tabIds.length, preset);
+					return {
+						splits: state.splits.map((s, idx) => (idx === existingIdx ? { ...s, preset: nextPreset } : s)),
+					};
+				}
+				if (existing.tabIds.length >= MAX_SPLIT_TILES) return state;
+				openedSlotId = createEmptySplitSlot(createId());
+				const nextIds = [...existing.tabIds, openedSlotId];
+				const nextPreset = preset ? normalizePreset(nextIds.length, preset) : defaultPresetForCount(nextIds.length);
+				return {
+					splits: state.splits.map((s, idx) =>
+						idx === existingIdx ? { ...s, tabIds: nextIds, preset: nextPreset, splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
+					),
+				};
+			}
+			openedSlotId = createEmptySplitSlot(createId());
+			const nextPreset = normalizePreset(2, preset ?? "cols2");
+			return {
+				splits: [
+					...state.splits,
+					{
+						id: createId(),
+						tabIds: [curr.id, openedSlotId],
+						preset: nextPreset,
+						splitX: 0.5,
+						splitY: 0.5,
+						splitX2: 0.67,
+					},
+				],
+			};
+		});
+		if (openedSlotId) usePanelsStore.getState().setActiveEmptySlotId(openedSlotId);
+	},
+	fillSplitSlot: (splitId: string, slotId: string, tabId: string) => {
+		let nextEmptySlot: string | null = null;
+		let filled = false;
+		set(state => {
+			if (!state.tabs.some(t => t.id === tabId)) return state;
+			const target = state.splits.find(s => s.id === splitId);
+			if (!target || !target.tabIds.includes(slotId)) return state;
+			if (target.tabIds.includes(tabId)) return state;
+
+			// Detach tabId from any other split first.
+			const cleaned = state.splits
+				.map(s => {
+					if (s.id === splitId) {
+						const nextIds = s.tabIds.map(tid => (tid === slotId ? tabId : tid));
+						nextEmptySlot = nextIds.find(isEmptySplitSlot) ?? null;
+						return { ...s, tabIds: nextIds };
+					}
+					if (!s.tabIds.includes(tabId)) return s;
+					const rem = s.tabIds.filter(tid => tid !== tabId);
+					return rem.length >= 2 && rem.some(tid => !isEmptySplitSlot(tid)) ? { ...s, tabIds: rem, preset: normalizePreset(rem.length, s.preset) } : null;
+				})
+				.filter((s): s is SplitGroup => s !== null);
+
+			filled = true;
+			useTabSleepStore.getState().setAsleep(tabId, false);
+			const tabs = state.tabs.map(t => (t.current === (t.id === tabId) ? t : { ...t, current: t.id === tabId }));
+			return { splits: cleaned, tabs };
+		});
+		if (filled) usePanelsStore.getState().setActiveEmptySlotId(nextEmptySlot);
+	},
+	fillSplitSlotWithNewTab: (splitId: string, slotId: string, init?: { title?: string; url?: string; icon?: TabProps["icon"] }) => {
+		const state = get();
+		const target = state.splits.find(s => s.id === splitId);
+		if (!target || !target.tabIds.includes(slotId)) return;
+		const realMembers = target.tabIds.filter(id => !isEmptySplitSlot(id)).map(id => state.tabs.find(t => t.id === id)).filter(Boolean);
+		const sharedGroupId = realMembers.length > 0 && realMembers.every(t => t!.groupId && t!.groupId === realMembers[0]!.groupId) ? realMembers[0]!.groupId : undefined;
+		const url = init?.url || "about:newtab";
+		const title = init?.title || "New Tab";
+		const newId = createId();
+		state.newTab({ id: newId, title, url, displayUrl: url, icon: init?.icon, current: true });
+		if (sharedGroupId) get().updateTab(newId, { groupId: sharedGroupId });
+		get().fillSplitSlot(splitId, slotId, newId);
+	},
+	dismissSplitSlot: (splitId: string, slotId: string) => {
+		let nextEmptySlot: string | null = null;
+		set(state => ({
+			splits: state.splits
+				.map(s => {
+					if (s.id !== splitId || !s.tabIds.includes(slotId)) return s;
+					const rem = s.tabIds.filter(tid => tid !== slotId);
+					if (rem.length < 2 || !rem.some(tid => !isEmptySplitSlot(tid))) return null;
+					nextEmptySlot = rem.find(isEmptySplitSlot) ?? null;
+					return { ...s, tabIds: rem, preset: normalizePreset(rem.length, s.preset) };
+				})
+				.filter((s): s is SplitGroup => s !== null),
+		}));
+		const panels = usePanelsStore.getState();
+		if (panels.activeEmptySlotId === slotId) panels.setActiveEmptySlotId(nextEmptySlot);
+	},
+	setSplitTileCount: (splitId: string, rawCount: 2 | 3 | 4) => {
+		const targetCount = Math.max(2, Math.min(MAX_SPLIT_TILES, rawCount)) as 2 | 3 | 4;
+		let nextActiveEmpty: string | null | undefined;
+		set(state => ({
+			splits: state.splits.map(s => {
+				if (s.id !== splitId) return s;
+				if (s.tabIds.length === targetCount) return s;
+				if (targetCount > s.tabIds.length) {
+					const added: string[] = [];
+					for (let i = s.tabIds.length; i < targetCount; i++) added.push(createEmptySplitSlot(createId()));
+					const nextIds = [...s.tabIds, ...added];
+					const curActive = usePanelsStore.getState().activeEmptySlotId;
+					if (!curActive || !nextIds.includes(curActive)) nextActiveEmpty = added[0];
+					return { ...s, tabIds: nextIds, preset: defaultPresetForCount(targetCount), splitX: 0.5, splitY: 0.5, splitX2: 0.67 };
+				}
+				// Shrinking: remove trailing empty slots first, then trailing real tabs (never removing the focused tab if avoidable).
+				const currentId = state.tabs.find(t => t.current)?.id;
+				const nextIds = [...s.tabIds];
+				while (nextIds.length > targetCount) {
+					let dropIdx = -1;
+					for (let i = nextIds.length - 1; i >= 0; i--) {
+						if (isEmptySplitSlot(nextIds[i])) {
+							dropIdx = i;
+							break;
+						}
+					}
+					if (dropIdx === -1) {
+						for (let i = nextIds.length - 1; i >= 0; i--) {
+							if (nextIds[i] !== currentId) {
+								dropIdx = i;
+								break;
+							}
+						}
+					}
+					if (dropIdx === -1) dropIdx = nextIds.length - 1;
+					nextIds.splice(dropIdx, 1);
+				}
+				const curActive = usePanelsStore.getState().activeEmptySlotId;
+				if (curActive && !nextIds.includes(curActive)) {
+					nextActiveEmpty = nextIds.find(isEmptySplitSlot) ?? null;
+				}
+				return { ...s, tabIds: nextIds, preset: defaultPresetForCount(nextIds.length), splitX: 0.5, splitY: 0.5, splitX2: 0.67 };
+			}),
+		}));
+		if (nextActiveEmpty !== undefined) usePanelsStore.getState().setActiveEmptySlotId(nextActiveEmpty);
+	},
+	dropTabOnSplitSlot: (splitId: string, slotIndex: number, draggedTabId: string) => {
+		const state = get();
+		const target = state.splits.find(s => s.id === splitId);
+		if (!target || slotIndex < 0 || slotIndex >= target.tabIds.length) return;
+		if (!state.tabs.some(t => t.id === draggedTabId)) return;
+		const existingSlotId = target.tabIds[slotIndex];
+		const draggedIdx = target.tabIds.indexOf(draggedTabId);
+		if (draggedIdx !== -1) {
+			if (draggedIdx !== slotIndex) state.swapSplitTiles(splitId, draggedIdx, slotIndex);
+			state.setCurrentTab(draggedTabId);
+			return;
+		}
+		if (isEmptySplitSlot(existingSlotId)) {
+			state.fillSplitSlot(splitId, existingSlotId, draggedTabId);
+			return;
+		}
+		if (existingSlotId === draggedTabId) {
+			state.setCurrentTab(draggedTabId);
+			return;
+		}
+		set(s => {
+			const cleaned = s.splits
+				.map(g => {
+					if (g.id === splitId) {
+						return { ...g, tabIds: g.tabIds.map((tid, idx) => (idx === slotIndex ? draggedTabId : tid)) };
+					}
+					if (!g.tabIds.includes(draggedTabId)) return g;
+					const rem = g.tabIds.filter(tid => tid !== draggedTabId);
+					return rem.length >= 2 && rem.some(tid => !isEmptySplitSlot(tid)) ? { ...g, tabIds: rem, preset: normalizePreset(rem.length, g.preset) } : null;
+				})
+				.filter((g): g is SplitGroup => g !== null);
+			useTabSleepStore.getState().setAsleep(draggedTabId, false);
+			const tabs = s.tabs.map(t => (t.current === (t.id === draggedTabId) ? t : { ...t, current: t.id === draggedTabId }));
+			return { splits: cleaned, tabs };
+		});
+		usePanelsStore.getState().setActiveEmptySlotId(null);
+	},
+	replaceSplitSlotWithNewTab: (splitId: string, slotIndex: number, init?: { title?: string; url?: string; icon?: TabProps["icon"] }) => {
+		const state = get();
+		const target = state.splits.find(s => s.id === splitId);
+		if (!target || slotIndex < 0 || slotIndex >= target.tabIds.length) return;
+		const realMembers = target.tabIds.filter(id => !isEmptySplitSlot(id)).map(id => state.tabs.find(t => t.id === id)).filter(Boolean);
+		const sharedGroupId = realMembers.length > 0 && realMembers.every(t => t!.groupId && t!.groupId === realMembers[0]!.groupId) ? realMembers[0]!.groupId : undefined;
+		const url = init?.url || "about:newtab";
+		const title = init?.title || "New Tab";
+		const newId = createId();
+		state.newTab({ id: newId, title, url, displayUrl: url, icon: init?.icon, current: true });
+		if (sharedGroupId) get().updateTab(newId, { groupId: sharedGroupId });
+		get().dropTabOnSplitSlot(splitId, slotIndex, newId);
+	},
+	splitCurrentWithNewTab: (preset?: SplitPreset) => {
+		const state = get();
+		const curr = state.tabs.find(t => t.current);
+		if (!curr) return;
+		const existing = state.splits.find(s => s.tabIds.includes(curr.id));
+		if (existing && !existing.tabIds.some(isEmptySplitSlot) && existing.tabIds.length >= MAX_SPLIT_TILES) return;
+		const newId = createId();
+		state.newTab({ id: newId, title: "New Tab", url: "about:newtab", displayUrl: "about:newtab", current: true });
+		if (curr.groupId) get().updateTab(newId, { groupId: curr.groupId });
+		get().splitTabs(curr.id, newId, preset);
+	},
+	removeTabFromSplit: (tabId: string) =>
+		set(state => {
+			const target = state.splits.find(s => s.tabIds.includes(tabId));
+			if (!target) return {};
+			const removedIdx = target.tabIds.indexOf(tabId);
+			const rem = target.tabIds.filter(tid => tid !== tabId);
+			const remainingRealTabs = rem.filter(tid => !isEmptySplitSlot(tid) && state.tabs.some(t => t.id === tid));
+			const splits = state.splits
+				.map(s => {
+					if (s.id !== target.id) return s;
+					return rem.length >= 2 && remainingRealTabs.length > 0 ? { ...s, tabIds: rem, preset: normalizePreset(rem.length, s.preset) } : null;
+				})
+				.filter((s): s is SplitGroup => s !== null);
+			const wasFocused = state.tabs.some(t => t.id === tabId && t.current);
+			if (wasFocused && remainingRealTabs.length > 0) {
+				const nextFocusId = remainingRealTabs[Math.min(removedIdx, remainingRealTabs.length - 1)] ?? remainingRealTabs[0];
+				return {
+					splits,
+					tabs: state.tabs.map(t => (t.id === nextFocusId ? { ...t, current: true } : t.current ? { ...t, current: false } : t)),
+				};
+			}
+			return { splits };
+		}),
+	unsplitGroup: (splitId: string) =>
+		set(state => ({
+			splits: state.splits.filter(s => s.id !== splitId),
+		})),
+	setSplitPreset: (splitId: string, preset: SplitPreset) =>
+		set(state => ({
+			splits: state.splits.map(s =>
+				s.id === splitId ? { ...s, preset: normalizePreset(s.tabIds.length, preset), splitX: 0.5, splitY: 0.5, splitX2: 0.67 } : s,
+			),
+		})),
+	setSplitRatios: (splitId: string, ratios: Partial<{ splitX: number; splitY: number; splitX2: number }>) =>
+		set(state => ({
+			splits: state.splits.map(s => {
+				if (s.id !== splitId) return s;
+				return {
+					...s,
+					splitX: ratios.splitX !== undefined ? clampRatio(ratios.splitX) : s.splitX,
+					splitY: ratios.splitY !== undefined ? clampRatio(ratios.splitY) : s.splitY,
+					splitX2: ratios.splitX2 !== undefined ? clampRatio(ratios.splitX2, 0.44, 0.82) : s.splitX2,
+				};
+			}),
+		})),
+	swapSplitTiles: (splitId: string, fromIdx: number, toIdx: number) =>
+		set(state => ({
+			splits: state.splits.map(s => {
+				if (s.id !== splitId) return s;
+				if (fromIdx < 0 || toIdx < 0 || fromIdx >= s.tabIds.length || toIdx >= s.tabIds.length || fromIdx === toIdx) return s;
+				const next = [...s.tabIds];
+				[next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+				return { ...s, tabIds: next };
+			}),
+		})),
+	rotateSplitTiles: (splitId: string) =>
+		set(state => ({
+			splits: state.splits.map(s => {
+				if (s.id !== splitId || s.tabIds.length < 2) return s;
+				const next = [...s.tabIds.slice(1), s.tabIds[0]];
+				return { ...s, tabIds: next };
+			}),
+		})),
 }));
 
 /** The tab layout settings as they were last time (bootCache), until settings.json is read. */
@@ -467,6 +997,14 @@ export const useSetupStore = create<{
 	isSetupComplete: false,
 	setSetupComplete: complete => set({ isSetupComplete: complete }),
 }));
+
+/** Cap played history so long music sessions don't retain unbounded tracks or uploaded audio blob URLs. */
+const MAX_PLAYED_HISTORY = 100;
+const capPlayedHistory = (playedHistory: Track[], historyStart: number) => {
+	if (playedHistory.length <= MAX_PLAYED_HISTORY) return { playedHistory, historyStart };
+	const drop = playedHistory.length - MAX_PLAYED_HISTORY;
+	return { playedHistory: playedHistory.slice(drop), historyStart: Math.max(0, historyStart - drop) };
+};
 
 export const useMusicStore = create<{
 	src: string;
@@ -545,27 +1083,29 @@ export const useMusicStore = create<{
 	clearQueue: () =>
 		set(state => {
 			// Everything goes, the playing song too; it's kept in the history (not shown) like any played song.
-			const playedHistory = state.currentTrack ? [...state.playedHistory, state.currentTrack] : state.playedHistory;
+			const raw = state.currentTrack ? [...state.playedHistory, state.currentTrack] : state.playedHistory;
+			const { playedHistory } = capPlayedHistory(raw, raw.length);
 			return { queue: [], currentTrack: null, src: "", playedHistory, historyStart: playedHistory.length };
 		}),
 	setCurrentTrack: track => {
-		const { currentTrack, playedHistory } = get();
-		const nextHistory = currentTrack ? [...playedHistory, currentTrack] : playedHistory;
-		set({ currentTrack: track ? { ...track, id: typeof track.id === "string" && track.id.length > 0 ? createId() : createId() } : null, src: track?.src || "", playedHistory: nextHistory });
+		const { currentTrack, playedHistory, historyStart } = get();
+		const capped = capPlayedHistory(currentTrack ? [...playedHistory, currentTrack] : playedHistory, historyStart);
+		set({ currentTrack: track ? { ...track, id: createId() } : null, src: track?.src || "", ...capped });
 	},
 	playTrack: track => get().playList([track], 0),
 	playList: (tracks, index = 0) => {
 		const track = tracks[index];
 		if (!track) return;
 		const { currentTrack, playedHistory } = get();
-		const nextHistory = currentTrack ? [...playedHistory, currentTrack] : playedHistory;
+		const raw = currentTrack ? [...playedHistory, currentTrack] : playedHistory;
+		const { playedHistory: nextHistory } = capPlayedHistory(raw, raw.length);
 		// Fresh ids: the same song can sit in the queue more than once.
 		const queue = tracks.slice(index + 1).map(t => ({ ...t, id: createId(), radio: undefined }));
 		// A new list: what played before it isn't part of this one.
 		set({ currentTrack: track, src: track.src, queue, playedHistory: nextHistory, historyStart: nextHistory.length });
 	},
 	playNext: () => {
-		const { queue, currentTrack, playedHistory } = get();
+		const { queue, currentTrack, playedHistory, historyStart } = get();
 		if (queue.length === 0) return;
 
 		if (currentTrack) {
@@ -573,16 +1113,16 @@ export const useMusicStore = create<{
 			if (index !== -1 && index < queue.length - 1) {
 				const next = queue[index + 1];
 				const updatedQueue = queue.filter((_, i) => i !== index);
-				const nextHistory = [...playedHistory, currentTrack];
-				set({ currentTrack: next, queue: updatedQueue, playedHistory: nextHistory });
+				const capped = capPlayedHistory([...playedHistory, currentTrack], historyStart);
+				set({ currentTrack: next, queue: updatedQueue, ...capped });
 			} else if (index !== -1) {
 				const updatedQueue = queue.filter((_, i) => i !== index);
-				const nextHistory = [...playedHistory, currentTrack];
-				set({ currentTrack: null, queue: updatedQueue, playedHistory: nextHistory });
+				const capped = capPlayedHistory([...playedHistory, currentTrack], historyStart);
+				set({ currentTrack: null, queue: updatedQueue, ...capped });
 			} else if (queue.length > 0) {
 				const next = queue[0];
-				const nextHistory = [...playedHistory, currentTrack];
-				set({ currentTrack: next, queue: queue.slice(1), playedHistory: nextHistory });
+				const capped = capPlayedHistory([...playedHistory, currentTrack], historyStart);
+				set({ currentTrack: next, queue: queue.slice(1), ...capped });
 			}
 		} else if (queue.length > 0) {
 			const next = queue[0];
@@ -594,8 +1134,8 @@ export const useMusicStore = create<{
 		const ahead = queue.findIndex(t => t.id === id);
 		if (ahead !== -1) {
 			// Forward: the current song and any skipped ones count as played.
-			const played = [...playedHistory, ...(currentTrack ? [currentTrack] : []), ...queue.slice(0, ahead)];
-			return set({ currentTrack: queue[ahead], src: queue[ahead].src, queue: queue.slice(ahead + 1), playedHistory: played });
+			const capped = capPlayedHistory([...playedHistory, ...(currentTrack ? [currentTrack] : []), ...queue.slice(0, ahead)], historyStart);
+			return set({ currentTrack: queue[ahead], src: queue[ahead].src, queue: queue.slice(ahead + 1), ...capped });
 		}
 		const back = playedHistory.findIndex((t, i) => i >= historyStart && t.id === id);
 		if (back === -1) return;
@@ -663,6 +1203,8 @@ export const usePlaybackStore = create<{
 	isPlaying: boolean;
 	currentTime: number;
 	duration: number;
+	/** Id of the track whose `duration` was reported by the <audio> element, so stale lengths never leak across track changes. */
+	durationTrackId: string | null;
 	loop: boolean;
 	volume: number;
 	muted: boolean;
@@ -691,6 +1233,7 @@ export const usePlaybackStore = create<{
 	isPlaying: false,
 	currentTime: 0,
 	duration: 0,
+	durationTrackId: null,
 	loop: false,
 	volume: 1,
 	muted: false,
@@ -789,6 +1332,12 @@ const persistOn = () => {
 // React icon nodes aren't serializable; drop them (the Tab component re-derives them).
 const serialize = (value: unknown) => JSON.stringify(value, (key, v) => (key === "icon" && typeof v !== "string" ? undefined : v));
 
+let flushTabsFn: (() => void) | null = null;
+/** Immediately persists current tabs, groups, and split views when Persistent Tabs is enabled. */
+export const flushPersistedTabs = () => {
+	flushTabsFn?.();
+};
+
 if (typeof window !== "undefined") {
 	// --- Hydrate ---
 	if (persistOn()) {
@@ -799,7 +1348,12 @@ if (typeof window !== "undefined") {
 				const groups = savedTabs.groups ?? [];
 				// A snapshot from before the top-level order has none: groups first, then loose tabs, as it showed then.
 				const layout = fixLayout({ tabs, groups, layout: Array.isArray(savedTabs.layout) ? savedTabs.layout : [] });
-				useTabsStore.setState({ tabs, groups, groupsOrdered: savedTabs.groupsOrdered === true, layout });
+				const closedTabs = Array.isArray(savedTabs.closedTabs) ? savedTabs.closedTabs.slice(-MAX_CLOSED_TABS) : [];
+				const splits = sanitizeSplits(
+					savedTabs.splits,
+					tabs.map((t: TabProps) => t.id),
+				);
+				useTabsStore.setState({ tabs, closedTabs, groups, groupsOrdered: savedTabs.groupsOrdered === true, layout, splits });
 			}
 		} catch {
 			/* corrupted snapshot — start fresh */
@@ -830,11 +1384,15 @@ if (typeof window !== "undefined") {
 		if (!persistOn()) return;
 		const state = useTabsStore.getState();
 		try {
-			localStorage.setItem(PERSIST_TABS_KEY, serialize({ tabs: state.tabs, groups: state.groups, groupsOrdered: state.groupsOrdered, layout: state.layout }));
+			localStorage.setItem(
+				PERSIST_TABS_KEY,
+				serialize({ tabs: state.tabs, closedTabs: state.closedTabs, groups: state.groups, groupsOrdered: state.groupsOrdered, layout: state.layout, splits: state.splits }),
+			);
 		} catch {
 			/* storage full/unavailable */
 		}
 	};
+	flushTabsFn = saveTabs;
 	useTabsStore.subscribe(() => {
 		if (!tabsSaveTimer) tabsSaveTimer = window.setTimeout(saveTabs, 500);
 	});

@@ -167,7 +167,7 @@ export const QuickPlayer = ({ tabsOpen, className }: QuickPlayerProps) => {
 								<div className="flex gap-0.5">
 									<div
 										title={platform.includes("Mac") ? "Play ⌃ + P" : "Play: Alt + S"}
-										className="flex items-center justify-center p-2 hover:bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150"
+										className="flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150"
 										onClick={() => {
 											newTab({
 												id: createId(),
@@ -182,7 +182,7 @@ export const QuickPlayer = ({ tabsOpen, className }: QuickPlayerProps) => {
 									</div>
 								</div>
 								<div className="flex gap-0.5">
-									<div title={platform.includes("Mac") ? "Play ⌃ + P" : "Play: Alt + S"} className="flex items-center justify-center p-2 hover:bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150" onClick={() => {}}>
+									<div title={platform.includes("Mac") ? "Play ⌃ + P" : "Play: Alt + S"} className="flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150" onClick={() => {}}>
 										<HeartOutline className="size-5 text-current stroke-current stroke-3 pointer-events-none" />
 									</div>
 								</div>
@@ -190,7 +190,7 @@ export const QuickPlayer = ({ tabsOpen, className }: QuickPlayerProps) => {
 							<div className="flex gap-0.5">
 								<div
 									title={platform.includes("Mac") ? "Add To Your Library ⌃ + T" : "New Tab: Alt + T"}
-									className="flex items-center justify-center p-2 hover:bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-200"
+									className="flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-200"
 									onClick={() => {
 										newTab({
 											id: createId(),
@@ -206,7 +206,7 @@ export const QuickPlayer = ({ tabsOpen, className }: QuickPlayerProps) => {
 								</div>
 								<div
 									title={platform.includes("Mac") ? "Library ⌃ + T" : "New Tab: Alt + T"}
-									className="flex items-center justify-center p-2 hover:bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-200"
+									className="flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-200"
 									onClick={() => {
 										newTab({
 											id: createId(),
@@ -220,7 +220,7 @@ export const QuickPlayer = ({ tabsOpen, className }: QuickPlayerProps) => {
 								>
 									<MusicalNoteIcon className="size-5 duration-150" />
 								</div>
-								<div title={platform.includes("Mac") ? "Toggle Tracks ⌃ + S" : "Toggle Tabs: Alt + S"} className="flex items-center justify-center p-2 hover:bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150" onClick={() => {}}>
+								<div title={platform.includes("Mac") ? "Toggle Tracks ⌃ + S" : "Toggle Tabs: Alt + S"} className="flex items-center justify-center p-2 hover:bg-(--text-primary)/10 text-(--text-secondary) hover:text-(--text-primary) rounded-md cursor-pointer duration-150" onClick={() => {}}>
 									<QueueListIcon className="size-5 text-current pointer-events-none" />
 								</div>
 							</div>

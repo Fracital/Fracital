@@ -1,4 +1,4 @@
-import { ChatBubbleLeftRightIcon, CheckBadgeIcon, ClockIcon, Cog6ToothIcon, DocumentIcon, FolderIcon, GlobeAltIcon, MusicalNoteIcon, NewspaperIcon, NoSymbolIcon, PlayCircleIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, SignalIcon, UserCircleIcon } from "@heroicons/react/24/solid";
+import { ChatBubbleLeftRightIcon, CheckBadgeIcon, ClockIcon, CodeBracketIcon, Cog6ToothIcon, DocumentIcon, FolderIcon, GlobeAltIcon, LightBulbIcon, MusicalNoteIcon, NewspaperIcon, NoSymbolIcon, PlayCircleIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, ShoppingBagIcon, SignalIcon, UserCircleIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { lazy, type ReactNode } from "react";
 import { NowPlayingTabIcon } from "../components/NowPlayingTabIcon";
@@ -16,6 +16,7 @@ const Blog = lazy(() => import("../views/Blog"));
 const Chat = lazy(() => import("../views/Chat"));
 const DigitalLibrary = lazy(() => import("../views/DigitalLibrary").then(m => ({ default: m.DigitalLibrary })));
 const Extensions = lazy(() => import("../views/Extensions"));
+const Feedback = lazy(() => import("../views/Feedback"));
 const Files = lazy(() => import("../views/Files/Files"));
 const Games = lazy(() => import("../views/Games"));
 const History = lazy(() => import("../views/History"));
@@ -24,6 +25,7 @@ const MusicPlayer = lazy(() => import("../views/Music/MusicPlayer").then(m => ({
 const Profile = lazy(() => import("../views/Profile"));
 const Settings = lazy(() => import("../views/Settings"));
 const Social = lazy(() => import("../views/Social"));
+const Store = lazy(() => import("../views/Store"));
 const Subscriptions = lazy(() => import("../views/Subscriptions"));
 const TextEditor = lazy(() => import("../views/TextEditor").then(m => ({ default: m.TextEditor })));
 
@@ -141,6 +143,12 @@ export const aboutPages: Record<string, AboutPage> = {
 		title: "Blog",
 		hasQuery: true,
 	},
+	feedback: {
+		name: "feedback",
+		component: Feedback,
+		icon: <LightBulbIcon className="size-5" />,
+		title: "Feedback",
+	},
 	subscriptions: {
 		name: "subscriptions",
 		component: Subscriptions,
@@ -152,6 +160,13 @@ export const aboutPages: Record<string, AboutPage> = {
 		component: Extensions,
 		icon: <PuzzlePieceIcon className="size-5" />,
 		title: "Extensions",
+	},
+	store: {
+		name: "store",
+		component: Store,
+		icon: <ShoppingBagIcon className="size-5" />,
+		title: "Web Store",
+		hasQuery: true,
 	},
 	social: {
 		name: "social",
@@ -178,11 +193,31 @@ export const aboutPages: Record<string, AboutPage> = {
 		title: "Fracital Account",
 		hasQuery: true,
 	},
+	code: {
+		name: "code",
+		component: TextEditor,
+		icon: <CodeBracketIcon className="size-5" />,
+		title: "Studio",
+		titleFor: query => {
+			if (!query) return "Studio";
+			const params = new URLSearchParams(query);
+			const path = params.get("path");
+			if (path) {
+				const base = decodeURIComponent(path).split("/").filter(Boolean).pop();
+				if (base) return `${base} — Studio`;
+			}
+			const ext = params.get("ext");
+			if (ext) return `${decodeURIComponent(ext)} — Studio`;
+			if (params.get("new-ext") === "1") return "New Extension — Studio";
+			return "Studio";
+		},
+		hasQuery: true,
+	},
 	text: {
 		name: "text",
 		component: TextEditor,
 		icon: <DocumentIcon className="size-5" />,
-		title: "Text Editor",
+		title: "Studio",
 		queryFields: ["path"],
 		hasQuery: true,
 	},
@@ -257,6 +292,10 @@ export const updatePageTab = (
 	const baseUrl = `about:${pageName}`;
 	const url = options?.query ? `${baseUrl}?${options.query}` : baseUrl;
 	const title = options?.title || pageConfig.title || pageName;
+
+	// Skip redundant dispatches when the tab already matches (prevents query <-> state sync loops).
+	const current = useTabsStore.getState().tabs.find(t => t.id === tabId);
+	if (current && current.url === url && current.title === title) return;
 
 	// Dispatch navigation event
 	const event = new CustomEvent("navigate", {

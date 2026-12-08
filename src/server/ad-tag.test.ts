@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AD_SETUP, clientRealIp, injectAdTag, renderAdFrameHtml } from "./ad-tag";
+import { findSponsorCardImage, parseSponsorCards, toClientSponsorCards } from "./ad-cards";
+import { AD_SETUP, clientRealIp, injectAdTag, renderAdFrameHtml, resolveAdFrameOrigin, stripAdFrameSubdomain } from "./ad-tag";
 import { injectClientConfig } from "./relay-gate";
 
 const shell = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
@@ -57,6 +58,73 @@ test("renderAdFrameHtml supports corner and slot modes (RevIQ-only)", () => {
 	});
 	assert.ok(slotted.includes('data-ad="left-rail-1"'));
 	assert.ok(!slotted.includes("highrevenueformat.com"));
+
+	const rewarded = renderAdFrameHtml("example.org", {
+		rewardedUnit: "/123/REWARD",
+		slot: "rewarded",
+		frameTag: "rewarded",
+	});
+	assert.ok(rewarded.includes("REWARDED_ONLY=true"));
+	assert.ok(!rewarded.includes("data-ad="));
+	assert.ok(rewarded.includes('data-av-rewarded="true"'));
+	assert.ok(rewarded.includes('"/123/REWARD"'));
+	// Cross-origin OOPIF frames post lifecycle events with "*" so the parent origin receives them.
+	assert.ok(slotted.includes('target.postMessage(payload,"*")'));
+	// Display slots retry once on unfilled GAM responses and emit "empty" if still unfilled.
+	assert.ok(slotted.includes('reason:"unfilled"'));
+	assert.ok(slotted.includes("hasOnlyBrokenBanner"));
+});
+
+test("resolveAdFrameOrigin and stripAdFrameSubdomain support explicit origins and per-host subdomains", () => {
+	assert.equal(resolveAdFrameOrigin("", "fracit.al"), null);
+	assert.equal(resolveAdFrameOrigin("https://v.fracit.al", "fracital.xyz"), "https://v.fracit.al");
+	// Same-origin target is rejected so we never boot duplicate same-origin RevIQ frames.
+	assert.equal(resolveAdFrameOrigin("https://fracit.al", "fracit.al"), null);
+	// Subdomain prefix keeps cloak domains isolated per host without exposing another domain.
+	assert.equal(resolveAdFrameOrigin("v.", "www.coopsa.org:443"), "https://v.coopsa.org");
+	assert.equal(resolveAdFrameOrigin("v", "v.coopsa.org"), null);
+	assert.equal(resolveAdFrameOrigin("v.", "localhost:5173"), null);
+	assert.equal(stripAdFrameSubdomain("v.coopsa.org:443", "v."), "coopsa.org:443");
+	assert.equal(stripAdFrameSubdomain("coopsa.org", "v."), "coopsa.org");
+	assert.equal(stripAdFrameSubdomain("v.coopsa.org", "https://v.fracit.al"), "v.coopsa.org");
+});
+
+test("parseSponsorCards validates URLs, rewrites remote images first-party, and rejects unsafe schemes", () => {
+	const raw = JSON.stringify([
+		{
+			id: "partner-1",
+			title: "Fast Hosting",
+			body: "Deploy apps in seconds.",
+			cta: "Try Free",
+			url: "https://example.com/offer",
+			image: "https://cdn.example.com/thumb.webp",
+			accent: "#7c5cff",
+			placement: "inpage",
+		},
+		{
+			id: "bad-js",
+			title: "Bad",
+			body: "XSS",
+			cta: "Click",
+			url: "javascript:alert(1)",
+		},
+		{
+			id: "house-1",
+			title: "Go Premium",
+			body: "Support the project.",
+			cta: "Upgrade",
+			url: "about:subscriptions",
+		},
+	]);
+	const parsed = parseSponsorCards(raw);
+	assert.equal(parsed.length, 2);
+	assert.equal(findSponsorCardImage(parsed, "partner-1"), "https://cdn.example.com/thumb.webp");
+	assert.equal(findSponsorCardImage(parsed, "house-1"), null);
+	const client = toClientSponsorCards(parsed);
+	assert.equal(client[0].image, "/api/v/img/partner-1");
+	assert.equal(client[0].placement, "inpage");
+	assert.equal("sourceImage" in client[0], false);
+	assert.equal(client[1].url, "about:subscriptions");
 });
 
 test("injectClientConfig never prepends before <!doctype html> when </head> is omitted", () => {

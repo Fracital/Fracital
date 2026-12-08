@@ -61,7 +61,7 @@ const Blog = ({ query, className = "" }: { query?: string; className?: string })
 	const card = `rounded-2xl p-4 ${dark ? "bg-[#ffffff08]" : "bg-[#00000008]"}`;
 
 	return (
-		<div className={`size-full overflow-y-auto p-4 sm:p-6 ${className}`}>
+		<div className={`size-full overflow-y-auto p-4 @tab-sm/tab:p-6 ${className}`}>
 			<div className="mx-auto flex max-w-3xl flex-col gap-4">
 				{slug && post ? (
 					<article className="flex flex-col gap-4">

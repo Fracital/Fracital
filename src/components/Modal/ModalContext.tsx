@@ -1,4 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { getCloakShadowRoot } from "../../libs/cloak";
 
 type ModalContextType = {
 	openModal: (content: ReactNode, data?: any) => void;
@@ -26,14 +28,23 @@ export const ModalProvider = ({ children }: { children: ReactNode }) => {
 		setData(null);
 	};
 
+	const fsEl = typeof document !== "undefined" ? ((getCloakShadowRoot()?.fullscreenElement ?? document.fullscreenElement) as HTMLElement | null) : null;
+	const fsTarget = fsEl && fsEl.tagName !== "IFRAME" && fsEl.tagName !== "VIDEO" ? fsEl : null;
+
+	const modalNode = isOpen ? (
+		<div
+			onClick={e => e.stopPropagation()}
+			onDoubleClick={e => e.stopPropagation()}
+			className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur z-50"
+		>
+			<div className="relative p-3 w-md bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl rounded-xl">{content}</div>
+		</div>
+	) : null;
+
 	return (
 		<ModalContext.Provider value={{ openModal, closeModal, data, isOpen }}>
 			{children}
-			{isOpen && (
-				<div className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur z-50">
-					<div className="relative p-3 w-md bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl rounded-xl">{content}</div>
-				</div>
-			)}
+			{modalNode && (fsTarget ? createPortal(modalNode, fsTarget) : modalNode)}
 		</ModalContext.Provider>
 	);
 };

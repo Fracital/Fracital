@@ -1,17 +1,22 @@
 import { faDiscord } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PlayIcon, QueueListIcon, SignalIcon, SparklesIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PlayIcon, PuzzlePieceIcon, QueueListIcon, ShoppingBagIcon, SignalIcon, SparklesIcon, StarIcon, SwatchIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { FollowButton, FollowCounts, InterestChip, PROFILE_CHIP, ProfileAvatar, ProfileBanner, SocialLink, useFollow } from "../components/ProfileCard";
 import { NameStreak } from "../components/StreakBadge";
+import { initUserExtensions, installStoreExtension, useUserExtensionsStore } from "../extensions/userExtensions";
 import { openLibraryPage } from "../libs/aboutPages";
 import { commentAge } from "../libs/comments";
+import { ensureInstalledGames, type InstalledGame, useInstalledGames } from "../libs/installedGames";
 import { trackToFracital } from "../libs/music-service";
-import { type ProfileComment, type Profile as ProfileData, type ProfileSection, profiles } from "../libs/profiles";
-import { useMusicStore, useTabsStore } from "../store";
+import { pageShown } from "../libs/pageShown";
+import { type ProfileComment, type Profile as ProfileData, type ProfileSection, type ProfileStoreItem, profiles } from "../libs/profiles";
+import { recordStoreInstall } from "../libs/storeApi";
+import { buildThemeCss, DEFAULT_DARK_PALETTE, installStoreTheme, listThemes, loadTheme, previewThemeCss, type ThemeRecord } from "../libs/theme";
+import { useMusicStore, useSettingsStore, useTabsStore } from "../store";
 
 const DISCORD_STATUS = {
 	online: { label: "Online", color: "#23a55a" },
@@ -41,6 +46,7 @@ const Heading = ({ icon, title, profile, section, children }: { icon: React.Reac
 /** Someone's profile: about:user?<username or account id>. */
 const Profile = ({ query }: { query?: string }) => {
 	const handle = decodeURIComponent(query ?? "").trim();
+	const rootRef = useRef<HTMLDivElement | null>(null);
 	const [profile, setProfile] = useState<ProfileData | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const follow = useFollow(profile);
@@ -64,12 +70,13 @@ const Profile = ({ query }: { query?: string }) => {
 		return () => window.removeEventListener("account-upd", load);
 	}, [load]);
 
-	// Listening and Discord change while the page is open.
+	// Listening, playing and Discord change while the page is on screen (skip when tab or browser is hidden).
+	const hasLiveSections = Boolean(profile && ("listening" in profile || "playing" in profile || "discord" in profile));
 	useEffect(() => {
-		if (!profile || !("listening" in profile || "discord" in profile)) return;
+		if (!hasLiveSections) return;
 		const timer = window.setInterval(
 			() =>
-				document.visibilityState === "visible" &&
+				pageShown(rootRef.current) &&
 				profiles.get(handle).then(
 					p => shownHandle.current === handle && setProfile(p),
 					() => undefined,
@@ -77,7 +84,7 @@ const Profile = ({ query }: { query?: string }) => {
 			30_000,
 		);
 		return () => window.clearInterval(timer);
-	}, [profile, handle]);
+	}, [hasLiveSections, handle]);
 
 	if (error)
 		return (
@@ -100,7 +107,7 @@ const Profile = ({ query }: { query?: string }) => {
 	const editProfile = () => useTabsStore.getState().newTab({ id: createId(), url: "about:account", displayUrl: "about:account", title: "Fracital Account", icon: null, current: true });
 
 	return (
-		<div className="h-full w-full overflow-y-auto @container">
+		<div ref={rootRef} className="profile-page h-full w-full overflow-y-auto @container">
 			<div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
 				{/* The banner fills the whole header, which keeps the banner's 2.5:1 shape (growing only when the details need more room), and fades into the card under the details. */}
 				<header className="relative isolate flex aspect-[5/2] flex-col justify-end overflow-hidden rounded-2xl bg-(--tertiary)">
@@ -120,15 +127,15 @@ const Profile = ({ query }: { query?: string }) => {
 						<div className={`flex flex-col gap-4 @xl:flex-row @xl:items-center @2xl:gap-5 ${profile.banner ? "[text-shadow:0_1px_10px_rgb(0_0_0/0.35)]" : ""}`}>
 							{/* No fill and a filter shadow: a transparent picture keeps its shape and still stands off any banner. */}
 							<ProfileAvatar user={user} className="size-28 @2xl:size-40 drop-shadow-xl" />
-							<div className="flex min-w-0 flex-col">
+							<div className="flex min-w-0 flex-col gap-0.5">
 								{/* Their name and handle: data values. */}
-								<span className="flex min-w-0 items-center gap-2">
-									<h1 className="truncate text-3xl @2xl:text-5xl font-extrabold leading-tight">{user.name}</h1>
+								<span className="flex min-w-0 items-center gap-2.5">
+									<h1 className="truncate text-3xl @2xl:text-5xl font-extrabold leading-[1.12]">{user.name}</h1>
 									<NameStreak streak={profile.stats?.streak} />
 								</span>
-								{user.username && <span className="truncate text-xl @2xl:text-3xl font-semibold opacity-90">@{user.username}</span>}
+								{user.username && <span className="truncate text-lg @2xl:text-2xl font-semibold opacity-85">@{user.username}</span>}
 								{/* Their bio: their own words (a data value). */}
-								{profile.bio && <p className="mt-0.5 max-w-3xl whitespace-pre-wrap break-words text-base @2xl:text-xl font-semibold text-(--text-secondary)">{profile.bio}</p>}
+								{profile.bio && <p className="mt-1.5 max-w-3xl whitespace-pre-wrap break-words text-sm @2xl:text-base font-medium leading-relaxed text-(--text-secondary)">{profile.bio}</p>}
 								{!!profile.artistPages?.length && (
 									<div className="mt-2.5 flex flex-wrap gap-2 [text-shadow:none]">
 										{profile.artistPages.map(page => (
@@ -158,14 +165,27 @@ const Profile = ({ query }: { query?: string }) => {
 									<HolyText text="Joined" /> {new Date(user.joinedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}
 								</span>
 							</div>
-							{(!!profile.links?.length || !!profile.lastfm) && (
-								<div className="flex items-center gap-3">
-									{profile.links?.map(url => (
-										<SocialLink key={url} url={url} className="size-7 @2xl:size-8" />
-									))}
-									{profile.lastfm && <SocialLink url={profile.lastfm.url} className="size-7 @2xl:size-8" />}
-								</div>
-							)}
+							{(() => {
+								const customLinks = profile.links ?? [];
+								const hasLastfmLink = customLinks.some(u => {
+									try {
+										const host = new URL(u).hostname.toLowerCase();
+										return host === "last.fm" || host.endsWith(".last.fm");
+									} catch {
+										return false;
+									}
+								});
+								const showLastfm = !!profile.lastfm && !hasLastfmLink;
+								if (!customLinks.length && !showLastfm) return null;
+								return (
+									<div className="flex items-center gap-3">
+										{customLinks.map(url => (
+											<SocialLink key={url} url={url} className="size-7 @2xl:size-8" />
+										))}
+										{showLastfm && <SocialLink url={profile.lastfm!.url} className="size-7 @2xl:size-8" />}
+									</div>
+								);
+							})()}
 						</div>
 					</div>
 				</header>
@@ -178,8 +198,10 @@ const Profile = ({ query }: { query?: string }) => {
 				) : (
 					<div className="grid gap-4 @3xl:grid-cols-[minmax(0,1fr)_320px]">
 						<div className="flex min-w-0 flex-col gap-4">
+							{profile.playing !== undefined && <Playing profile={profile} />}
 							{profile.listening !== undefined && <Listening profile={profile} />}
 							{profile.discord !== undefined && <Discord profile={profile} />}
+							{profile.store && (profile.store.length > 0 || profile.own) && <StoreCreations profile={profile} />}
 							{profile.comments && <Comments profile={profile} handle={handle} />}
 						</div>
 						<div className="flex min-w-0 flex-col gap-4">
@@ -194,6 +216,140 @@ const Profile = ({ query }: { query?: string }) => {
 	);
 };
 
+/** Formats how long a live game session has been running ("14m", "1h 20m"), or null under a minute. */
+const formatElapsed = (startedAt: string, nowMs: number) => {
+	const mins = Math.floor(Math.max(0, nowMs - Date.parse(startedAt)) / 60_000);
+	if (mins < 1) return null;
+	if (mins < 60) return `${mins}m`;
+	const h = Math.floor(mins / 60);
+	const m = mins % 60;
+	return m ? `${h}h ${m}m` : `${h}h`;
+};
+
+const Playing = ({ profile }: { profile: ProfileData }) => {
+	const now = profile.playing;
+	const recent = profile.recentGames ?? [];
+	const installed = useInstalledGames(s => s.games);
+	const [tick, setTick] = useState(() => Date.now());
+
+	useEffect(() => {
+		ensureInstalledGames();
+	}, []);
+
+	useEffect(() => {
+		if (!now) return;
+		setTick(Date.now());
+		const id = window.setInterval(() => {
+			if (document.visibilityState === "visible") setTick(Date.now());
+		}, 30_000);
+		return () => window.clearInterval(id);
+	}, [now?.startedAt]);
+
+	const matchGame = (key: string, title: string): InstalledGame | undefined => {
+		const k = key.toLowerCase();
+		const t = title.toLowerCase();
+		return installed.find(g => g.id.toLowerCase() === k || g.folderName.toLowerCase() === k || g.title.toLowerCase() === t);
+	};
+
+	const openGame = (game: InstalledGame) => {
+		const url = `about:games?g=${encodeURIComponent(game.id)}`;
+		useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title: game.title, icon: null, current: true });
+	};
+
+	const liveMatch = now ? matchGame(now.game.id, now.game.title) : undefined;
+	const liveThumb = now?.game.thumbnail || liveMatch?.thumbnail;
+	const elapsed = now ? formatElapsed(now.startedAt, tick) : null;
+	const gameTypeLabel = now?.game.type === "html5" ? "HTML5" : now?.game.type === "flash" ? "Flash" : null;
+
+	const liveBody = now && (
+		<>
+			{liveThumb ? <img src={liveThumb} alt="" className="size-14 shrink-0 rounded-lg object-cover" /> : <PuzzlePieceIcon className="size-14 shrink-0 rounded-lg bg-[#8882] p-3 text-(--text-tertiary)" />}
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				{/* The game's title and author: data values. */}
+				<span className="truncate font-semibold">{now.game.title}</span>
+				{(now.game.author || gameTypeLabel) && (
+					<span className="flex items-center gap-1.5 truncate text-sm text-(--text-secondary)">
+						{now.game.author && <span className="truncate">{now.game.author}</span>}
+						{now.game.author && gameTypeLabel && <span className="text-(--text-tertiary)">·</span>}
+						{gameTypeLabel && <HolyText className="shrink-0 text-xs text-(--text-tertiary)" text={gameTypeLabel} />}
+					</span>
+				)}
+				{elapsed ? (
+					<HolyRich className="truncate text-xs text-(--text-tertiary)">
+						Playing for <HolyDynamic>{elapsed}</HolyDynamic>
+					</HolyRich>
+				) : (
+					<HolyText className="truncate text-xs text-(--text-tertiary)" text="Just started" />
+				)}
+			</span>
+			{liveMatch && (
+				<span className="flex shrink-0 items-center gap-1 rounded-full bg-(--accent)/15 px-3 py-1 text-xs font-semibold text-(--accent)">
+					<PlayIcon className="size-3.5" />
+					<HolyText text="Play" />
+				</span>
+			)}
+		</>
+	);
+
+	return (
+		<section className={card}>
+			<Heading icon={<PuzzlePieceIcon className="size-5" />} title="Playing now" profile={profile} section="playing">
+				{now && (
+					<span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+						<span className="relative flex size-2">
+							<span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+							<span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+						</span>
+						<HolyText text="In game" />
+					</span>
+				)}
+			</Heading>
+			{now ? (
+				liveMatch ? (
+					<button type="button" className="flex items-center gap-3 rounded-xl text-left cursor-pointer hover:bg-[#8881] -m-1.5 p-1.5 duration-150" onClick={() => openGame(liveMatch)}>
+						{liveBody}
+					</button>
+				) : (
+					<div className="flex items-center gap-3">{liveBody}</div>
+				)
+			) : (
+				<HolyText as="p" className="text-sm text-(--text-tertiary)" text="Not playing anything right now." />
+			)}
+			{!!recent.length && (
+				<div className="flex flex-col gap-1">
+					<HolyText as="h3" className="text-xs font-semibold text-(--text-tertiary)" text="Recently played" />
+					<ol className="flex flex-col">
+						{recent.map(g => {
+							const match = matchGame(g.key, g.title);
+							const row = (
+								<>
+									{match?.thumbnail ? <img src={match.thumbnail} alt="" className="size-7 shrink-0 rounded object-cover" /> : <PuzzlePieceIcon className="size-7 shrink-0 rounded bg-[#8882] p-1.5 text-(--text-tertiary)" />}
+									{/* The game's title, play count and last played time: data values. */}
+									<span className="min-w-0 flex-1 truncate font-semibold">{g.title}</span>
+									<span className="shrink-0 text-xs tabular-nums text-(--text-tertiary)">
+										{g.plays.toLocaleString()}× · {commentAge(g.last)}
+									</span>
+								</>
+							);
+							return (
+								<li key={g.key}>
+									{match ? (
+										<button type="button" className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-sm cursor-pointer hover:bg-[#8881] duration-150" onClick={() => openGame(match)}>
+											{row}
+										</button>
+									) : (
+										<div className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-sm">{row}</div>
+									)}
+								</li>
+							);
+						})}
+					</ol>
+				</div>
+			)}
+		</section>
+	);
+};
+
 const Listening = ({ profile }: { profile: ProfileData }) => {
 	const now = profile.listening;
 	const recent = profile.recentPlays ?? [];
@@ -205,7 +361,7 @@ const Listening = ({ profile }: { profile: ProfileData }) => {
 				<button type="button" className="flex items-center gap-3 rounded-xl text-left cursor-pointer hover:bg-[#8881] -m-1.5 p-1.5 duration-150" onClick={() => openSong(now.song.title, now.song.artist)}>
 					{now.song.artwork ? <img src={now.song.artwork} alt="" className="size-14 shrink-0 rounded-lg object-cover" /> : <MusicalNoteIcon className="size-14 shrink-0 rounded-lg bg-[#8882] p-3 text-(--text-tertiary)" />}
 					{/* The song: data values. */}
-					<span className="flex min-w-0 flex-col">
+					<span className="flex min-w-0 flex-col gap-0.5">
 						<span className="truncate font-semibold">{now.song.title}</span>
 						<span className="truncate text-sm text-(--text-secondary)">{now.song.artist}</span>
 						{now.plays > 0 && (
@@ -224,9 +380,9 @@ const Listening = ({ profile }: { profile: ProfileData }) => {
 					<ol className="flex flex-col">
 						{recent.map(t => (
 							<li key={`${t.artist}\n${t.title}`}>
-								<button type="button" className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-sm cursor-pointer hover:bg-[#8881] duration-150" onClick={() => openSong(t.title, t.artist)}>
+								<button type="button" className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-sm cursor-pointer hover:bg-[#8881] duration-150" onClick={() => openSong(t.title, t.artist)}>
 									{/* The song, its stream count and when it last played: data values. */}
-									<span className="flex min-w-0 flex-1 flex-col">
+									<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 										<span className="truncate font-semibold">{t.title}</span>
 										<span className="truncate text-xs text-(--text-secondary)">{t.artist}</span>
 									</span>
@@ -262,7 +418,7 @@ const Discord = ({ profile }: { profile: ProfileData }) => {
 						<div key={`${a.type}-${a.name}-${a.details ?? ""}`} className="flex min-w-0 items-center gap-3">
 							{a.image ? <img src={a.image} alt="" className="size-12 shrink-0 rounded-lg object-cover bg-[#8882]" /> : a.type !== 4 && <div className="size-12 shrink-0 rounded-lg bg-[#8882]" />}
 							{/* Activity text is the person's own data, shown as-is. */}
-							<div className="flex min-w-0 flex-col text-sm leading-snug">
+							<div className="flex min-w-0 flex-col gap-0.5 text-sm leading-snug">
 								{a.type === 4 ? (
 									<span className="flex min-w-0 items-center gap-1.5">
 										{a.emoji && (a.emoji.startsWith("https://") ? <img src={a.emoji} alt="" className="size-4" /> : <span>{a.emoji}</span>)}
@@ -340,7 +496,7 @@ const Comments = ({ profile, handle }: { profile: ProfileData; handle: string })
 								<span className="ml-auto shrink-0">{commentAge(c.at)}</span>
 							</button>
 							{/* The comment: their own words. */}
-							<p className="whitespace-pre-wrap break-words text-sm text-(--text-secondary)">{c.body}</p>
+							<p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-(--text-secondary)">{c.body}</p>
 							{c.likes > 0 && (
 								<span className="flex items-center gap-1 text-xs font-semibold text-(--text-tertiary)">
 									<HeartIcon className="size-3.5" />
@@ -375,13 +531,13 @@ const Stats = ({ profile }: { profile: ProfileData }) => {
 			<Heading icon={<SparklesIcon className="size-5" />} title="Stats" profile={profile} section="stats" />
 			<div className="grid grid-cols-2 gap-2">
 				{tiles.map(t => (
-					<div key={t.label} className="flex flex-col gap-0.5 rounded-xl bg-[#8881] p-3">
+					<div key={t.label} className="flex flex-col gap-1 rounded-xl bg-[#8881] p-3">
 						<span className="flex items-center gap-1.5 text-xs font-semibold text-(--text-tertiary)">
 							{t.icon}
 							<HolyText text={t.label} />
 						</span>
 						{/* The number: a data value. */}
-						<span className="text-xl font-bold">{t.value.toLocaleString()}</span>
+						<span className="text-xl font-bold tabular-nums">{t.value.toLocaleString()}</span>
 					</div>
 				))}
 			</div>
@@ -462,7 +618,7 @@ const Playlists = ({ profile, handle }: { profile: ProfileData; handle: string }
 								{list.artwork.length >= 4 ? list.artwork.slice(0, 4).map(src => <img key={src} src={src} alt="" className="size-full object-cover" />) : list.artwork[0] ? <img src={list.artwork[0]} alt="" className="col-span-2 row-span-2 size-full object-cover" /> : null}
 							</span>
 							{/* Its name and size: data values. */}
-							<span className="flex min-w-0 flex-1 flex-col">
+							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span className="truncate text-sm font-semibold">{list.name}</span>
 								<span className="text-xs text-(--text-tertiary)">
 									{list.count.toLocaleString()} <HolyText text={list.count === 1 ? "song" : "songs"} />
@@ -483,7 +639,7 @@ const Playlists = ({ profile, handle }: { profile: ProfileData; handle: string }
 									<button key={t.id} type="button" className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-left cursor-pointer hover:bg-[#8881] disabled:opacity-50 disabled:cursor-default" disabled={!t.streamUrl} onClick={() => open.tracks && play(open.tracks, i)}>
 										{t.artwork ? <img src={t.artwork} alt="" className="size-8 shrink-0 rounded object-cover" /> : <span className="size-8 shrink-0 rounded bg-[#8882]" />}
 										{/* The song: data values. */}
-										<span className="flex min-w-0 flex-col">
+										<span className="flex min-w-0 flex-col gap-0.5">
 											<span className="truncate text-sm">{t.title}</span>
 											<span className="truncate text-xs text-(--text-tertiary)">{t.artist}</span>
 										</span>
@@ -494,6 +650,336 @@ const Playlists = ({ profile, handle }: { profile: ProfileData; handle: string }
 					</li>
 				))}
 			</ul>
+		</section>
+	);
+};
+
+const StoreCreations = ({ profile }: { profile: ProfileData }) => {
+	const items = profile.store ?? [];
+	const activeTheme = useSettingsStore(s => s.settings.theme);
+	const localExtensions = useUserExtensionsStore(s => s.extensions);
+	const [installedByStoreId, setInstalledByStoreId] = useState<Record<string, ThemeRecord>>({});
+	const [previewId, setPreviewId] = useState<string | null>(null);
+	const [installingId, setInstallingId] = useState<string | null>(null);
+	const [installBumps, setInstallBumps] = useState<Record<string, number>>({});
+	const previewIdRef = useRef<string | null>(null);
+	previewIdRef.current = previewId;
+
+	const refreshInstalled = useCallback(async () => {
+		const list = await listThemes().catch(() => [] as ThemeRecord[]);
+		const map: Record<string, ThemeRecord> = {};
+		for (const t of list) {
+			if (!t.bundled && t.storeId) map[t.storeId] = t;
+		}
+		setInstalledByStoreId(map);
+	}, []);
+
+	useEffect(() => {
+		refreshInstalled();
+		void initUserExtensions();
+	}, [refreshInstalled]);
+
+	// Restore the user's real theme if they navigate away while previewing a creator's theme.
+	useEffect(() => {
+		return () => {
+			if (previewIdRef.current !== null) {
+				previewThemeCss(null, undefined, { animate: true });
+			}
+		};
+	}, [profile.user.id]);
+
+	const creatorHandle = profile.user.username || profile.user.id;
+	const openStore = (byCreator: boolean, extKind?: "theme" | "extension") => {
+		const params = new URLSearchParams();
+		if (extKind) params.set("kind", extKind);
+		if (byCreator) params.set("by", creatorHandle);
+		const qs = params.toString();
+		const url = qs ? `about:store?${qs}` : "about:store";
+		useTabsStore.getState().newTab({ id: createId(), url, displayUrl: url, title: "Web Store", icon: null, current: true });
+	};
+
+	const paletteOf = (item: ProfileStoreItem) => ({
+		...DEFAULT_DARK_PALETTE,
+		...(item.payload?.palette ?? {}),
+		brightness: item.brightness ?? item.payload?.palette?.brightness ?? "dark",
+	});
+
+	const togglePreview = (item: ProfileStoreItem) => {
+		if (previewId === item.id) {
+			setPreviewId(null);
+			previewThemeCss(null, undefined, { animate: true });
+			return;
+		}
+		const palette = paletteOf(item);
+		setPreviewId(item.id);
+		previewThemeCss(buildThemeCss(palette, item.payload?.extraCss), palette.brightness, { animate: true });
+	};
+
+	const handleInstallOrApply = async (item: ProfileStoreItem) => {
+		const existing = installedByStoreId[item.id];
+		if (existing) {
+			if (previewId !== null) {
+				setPreviewId(null);
+				previewThemeCss(null, undefined, { animate: true });
+			}
+			if (activeTheme !== existing.id) {
+				await loadTheme(existing.id);
+			}
+			return;
+		}
+		setInstallingId(item.id);
+		try {
+			if (previewId !== null) {
+				setPreviewId(null);
+				previewThemeCss(null, undefined, { animate: true });
+			}
+			const palette = paletteOf(item);
+			const saved = await installStoreTheme({
+				storeId: item.id,
+				storeSlug: item.slug,
+				name: item.name,
+				description: item.description,
+				author: profile.user.username ? `@${profile.user.username}` : profile.user.name,
+				version: item.version,
+				palette,
+				extraCss: item.payload?.extraCss,
+			});
+			setInstalledByStoreId(prev => ({ ...prev, [item.id]: saved }));
+			setInstallBumps(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+			recordStoreInstall(item.slug).catch(() => undefined);
+		} finally {
+			setInstallingId(null);
+		}
+	};
+
+	const handleInstallExtension = async (item: ProfileStoreItem) => {
+		setInstallingId(item.id);
+		try {
+			const p = item.payload ?? {};
+			await installStoreExtension({
+				storeId: item.id,
+				storeSlug: item.slug,
+				name: item.name,
+				description: item.description,
+				author: profile.user.username ? `@${profile.user.username}` : profile.user.name,
+				version: item.version,
+				matches: p.matches?.length ? p.matches : ["*"],
+				css: p.css,
+				js: p.js,
+				blockRules: p.blockRules,
+				runAt: p.runAt,
+				accentColor: p.accentColor,
+			});
+			setInstallBumps(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+			recordStoreInstall(item.slug).catch(() => undefined);
+		} finally {
+			setInstallingId(null);
+		}
+	};
+
+	return (
+		<section className={card}>
+			<Heading icon={<ShoppingBagIcon className="size-5" />} title="Themes & Extensions" profile={profile} section="store">
+				{items.length > 0 && (
+					<button
+						type="button"
+						onClick={() => openStore(true)}
+						className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
+					>
+						<HolyText text="View in Store" />
+					</button>
+				)}
+			</Heading>
+
+			{items.length === 0 ? (
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<HolyText as="p" className="text-sm text-(--text-tertiary)" text="Nothing published yet. Share a custom theme or extension to show it here." />
+					<button
+						type="button"
+						onClick={() => openStore(false)}
+						className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-(--accent) text-white cursor-pointer hover:brightness-110 duration-150"
+					>
+						<ShoppingBagIcon className="size-3.5" />
+						<HolyText text="Open Web Store" />
+					</button>
+				</div>
+			) : (
+				<div className="grid grid-cols-1 gap-3 @tab-sm/tab:grid-cols-2">
+					{items.map(item => {
+						const installed = installedByStoreId[item.id];
+						const isActive = !!installed && activeTheme === installed.id;
+						const isPreviewing = previewId === item.id;
+						const isInstalling = installingId === item.id;
+						const installs = item.installs + (installBumps[item.id] ?? 0);
+
+						if (item.kind === "theme") {
+							const palette = paletteOf(item);
+							const isLight = palette.brightness === "light";
+							const ring = isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)";
+							return (
+								<div
+									key={item.id}
+									className={`flex flex-col overflow-hidden rounded-xl bg-(--secondary) ring-1 transition-all ${
+										isPreviewing ? "ring-(--accent)" : "ring-(--text-quaternary)/25"
+									}`}
+								>
+									{/* Miniature theme preview */}
+									<div className="relative flex h-20 w-full flex-col gap-1.5 overflow-hidden p-2 select-none" style={{ backgroundColor: palette.primary }}>
+										<div className="flex h-4 items-center gap-1 rounded-md px-1.5 shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${ring}` }}>
+											<span className="size-2 rounded-full shrink-0" style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }} />
+											<span className="h-1.5 flex-1 rounded-full opacity-30" style={{ backgroundColor: palette.textPrimary }} />
+										</div>
+										<div className="flex min-h-0 flex-1 gap-1.5">
+											<div className="flex flex-1 flex-col justify-between rounded-md p-1.5" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${ring}` }}>
+												<span className="h-1.5 w-12 rounded-full opacity-80" style={{ backgroundColor: palette.textPrimary }} />
+												<div className="flex items-center gap-1">
+													{[palette.primary, palette.secondary, palette.tertiary, palette.accent].map((hex, i) => (
+														<span key={i} className="size-2.5 rounded-full" style={{ backgroundColor: hex, boxShadow: `inset 0 0 0 1px ${ring}` }} />
+													))}
+												</div>
+											</div>
+											{/* Right-side tabs strip */}
+											<div className="flex w-10 flex-col gap-1 rounded-md p-1 shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${ring}` }}>
+												<span className="h-2 w-full rounded-sm" style={{ backgroundColor: `${palette.accent}a5` }} />
+												<span className="h-2 w-full rounded-sm opacity-45" style={{ backgroundColor: palette.tertiary }} />
+											</div>
+										</div>
+										{item.featured && (
+											<span className="absolute right-2 top-2 flex items-center gap-0.5 rounded-full bg-amber-400/90 px-1.5 py-0.5 text-[10px] font-bold text-black shadow-sm">
+												<StarIcon className="size-2.5" />
+												<HolyText text="Featured" />
+											</span>
+										)}
+									</div>
+
+									{/* Card details & actions */}
+									<div className="flex flex-1 flex-col gap-2 p-3">
+										<div className="flex items-start justify-between gap-2">
+											{/* Theme name: a data value. */}
+											<span className="truncate text-sm font-bold">{item.name}</span>
+											<span className="flex shrink-0 items-center gap-1 rounded-full bg-[#8882] px-2 py-0.5 text-[10px] font-semibold text-(--text-secondary)">
+												<SwatchIcon className="size-3" />
+												<HolyText text="Theme" />
+											</span>
+										</div>
+										{item.description && (
+											/* Theme description: a data value. */
+											<p className="line-clamp-2 text-xs leading-relaxed text-(--text-secondary)">{item.description}</p>
+										)}
+										<div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
+											<div className="flex items-center gap-2.5 text-xs text-(--text-tertiary)">
+												<span className="flex items-center gap-1">
+													<ArrowDownTrayIcon className="size-3.5" />
+													{installs.toLocaleString()}
+												</span>
+												<span className="flex items-center gap-1">
+													<HeartIcon className="size-3.5" />
+													{item.likes.toLocaleString()}
+												</span>
+											</div>
+											<div className="flex items-center gap-1.5">
+												<button
+													type="button"
+													onClick={() => togglePreview(item)}
+													className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 ${
+														isPreviewing ? "bg-(--accent) text-white" : "bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)"
+													}`}
+												>
+													<EyeIcon className="size-3.5" />
+													<HolyText text={isPreviewing ? "Stop" : "Preview"} />
+												</button>
+												<button
+													type="button"
+													disabled={isInstalling || isActive}
+													onClick={() => handleInstallOrApply(item)}
+													className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${
+														isActive
+															? "bg-[#8882] text-(--text-primary) cursor-default"
+															: "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"
+													}`}
+												>
+													{!installed && <ArrowDownTrayIcon className="size-3.5" />}
+													<HolyText text={isInstalling ? "Installing..." : isActive ? "Active" : installed ? "Apply" : "Install"} />
+												</button>
+											</div>
+										</div>
+									</div>
+								</div>
+							);
+						}
+
+						// Extension item.
+						const installedExt = localExtensions.find(e => e.storeId === item.id);
+						const hasExtUpdate = Boolean(installedExt && installedExt.version !== item.version);
+						const extAccent = item.payload?.accentColor || "#fb74fe";
+						return (
+							<div key={item.id} className="flex flex-col overflow-hidden rounded-xl bg-(--secondary) ring-1 ring-(--text-quaternary)/25">
+								<div
+									className="relative flex h-20 items-center justify-between px-3"
+									style={{ background: `linear-gradient(135deg, ${extAccent}35 0%, ${extAccent}12 65%, var(--primary) 100%)` }}
+								>
+									<div className="flex items-center gap-2.5">
+										<span className="flex size-10 items-center justify-center rounded-lg text-white shadow-sm" style={{ backgroundColor: extAccent }}>
+											<PuzzlePieceIcon className="size-5" />
+										</span>
+										<span className="rounded-md bg-[#8882] px-1.5 py-0.5 text-[11px] font-mono text-(--text-secondary)">v{item.version}</span>
+									</div>
+									{item.featured && (
+										<span className="flex items-center gap-0.5 rounded-full bg-amber-400/90 px-1.5 py-0.5 text-[10px] font-bold text-black">
+											<StarIcon className="size-2.5" />
+											<HolyText text="Featured" />
+										</span>
+									)}
+								</div>
+								<div className="flex flex-1 flex-col gap-2 p-3">
+									<div className="flex items-start justify-between gap-2">
+										<span className="truncate text-sm font-bold">{item.name}</span>
+										<span className="flex shrink-0 items-center gap-1 rounded-full bg-[#8882] px-2 py-0.5 text-[10px] font-semibold text-(--text-secondary)">
+											<PuzzlePieceIcon className="size-3" />
+											<HolyText text="Extension" />
+										</span>
+									</div>
+									{item.description && <p className="line-clamp-2 text-xs leading-relaxed text-(--text-secondary)">{item.description}</p>}
+									<div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
+										<div className="flex items-center gap-2.5 text-xs text-(--text-tertiary)">
+											<span className="flex items-center gap-1">
+												<ArrowDownTrayIcon className="size-3.5" />
+												{installs.toLocaleString()}
+											</span>
+											<span className="flex items-center gap-1">
+												<HeartIcon className="size-3.5" />
+												{item.likes.toLocaleString()}
+											</span>
+										</div>
+										<div className="flex items-center gap-1.5">
+											<button
+												type="button"
+												onClick={() => openStore(true, "extension")}
+												className="rounded-lg bg-[#8882] px-2 py-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150"
+											>
+												<HolyText text="Inspect" />
+											</button>
+											<button
+												type="button"
+												disabled={isInstalling || (Boolean(installedExt) && !hasExtUpdate)}
+												onClick={() => void handleInstallExtension(item)}
+												className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${
+													installedExt && !hasExtUpdate
+														? "bg-[#8882] text-(--text-primary) cursor-default"
+														: "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"
+												}`}
+											>
+												{!installedExt && <ArrowDownTrayIcon className="size-3.5" />}
+												<HolyText text={isInstalling ? "Installing..." : hasExtUpdate ? "Update" : installedExt ? "Installed" : "Install"} />
+											</button>
+										</div>
+									</div>
+								</div>
+							</div>
+						);
+					})}
+				</div>
+			)}
 		</section>
 	);
 };

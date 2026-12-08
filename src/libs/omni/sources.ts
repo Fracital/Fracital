@@ -17,10 +17,13 @@ import { usePlaylistStore } from "../playlists";
 import { readLinks } from "../quickLinks";
 import { useSavedStore } from "../savedLibrary";
 import { currentSearchEngine, isSearchQuery, searchUrl, urlFromInput } from "../searchEngines";
-import { canonicalUrl, frecentSites, hostOf, matchScore, type PickParts, type RankOptions, recencyWeight, type Suggestion, scoreUrl, urlMatch } from "./rank";
+import { canonicalUrl, fold, frecentSites, hostOf, matchScore, type PickParts, type RankOptions, recencyWeight, type Suggestion, scoreUrl, urlMatch } from "./rank";
+import { topPersonalSearches, useSearchHistory } from "./searchHistory";
 
-/** Pages the box doesn't offer: aliases, legacy names, and ones that aren't for everyone. */
-const HIDDEN_PAGES = new Set(["library", "player", "blocked", "admin", "newtab"]);
+/** Pages hidden from general keyword searches: aliases, legacy names, duplicates, and ones that aren't for everyone. */
+const HIDDEN_PAGES = new Set(["library", "player", "blocked", "admin", "newtab", "text", "user"]);
+/** Pages always hidden even when explicitly typing `about:` (legacy aliases, internal redirect, duplicate, param-required). */
+const ALWAYS_HIDDEN_ABOUT = new Set(["library", "player", "blocked", "text", "user"]);
 
 export const rankOptions = (query: string): RankOptions => ({ urlLike: !isSearchQuery(query), defaultUrl: urlFromInput(query) });
 export const engineName = () => currentSearchEngine(useSettingsStore.getState().settings).name;
@@ -65,14 +68,32 @@ export const tabsSource = (q: string): Suggestion[] => otherTabs().map(t => tabR
 
 // --- The app's pages ---
 
-export const pagesSource = (q: string): Suggestion[] =>
-	Object.values(aboutPages)
-		.filter(p => !HIDDEN_PAGES.has(p.name) && p.title)
+export const pagesSource = (q: string, isAdmin = false): Suggestion[] => {
+	const trimmed = q.trim();
+	const aboutQuery = /^about:/i.test(trimmed);
+	const afterAbout = trimmed.replace(/^about:/i, "").trim();
+	return Object.values(aboutPages)
+		.filter(p => {
+			if (!p.title) return false;
+			if (aboutQuery) {
+				if (ALWAYS_HIDDEN_ABOUT.has(p.name)) return false;
+				if (p.name === "admin" && !isAdmin) return false;
+				return true;
+			}
+			return !HIDDEN_PAGES.has(p.name);
+		})
 		.map(p => {
 			const url = `about:${p.name}`;
-			const score = Math.max(matchScore(q, p.title as string), matchScore(q, url), matchScore(q.replace(/^about:/, ""), p.name)) * 0.9;
+			let score: number;
+			if (aboutQuery) {
+				// Typing bare "about:" lists every navigable about: page equally (sorted alphabetically in rank.ts).
+				score = afterAbout ? Math.max(matchScore(trimmed, url), matchScore(afterAbout, p.name), matchScore(afterAbout, p.title as string) * 0.85) * 0.95 : 0.9;
+			} else {
+				score = Math.max(matchScore(q, p.title as string), matchScore(q, url), matchScore(q.replace(/^about:/, ""), p.name)) * 0.9;
+			}
 			return { kind: "page", id: `page:${p.name}`, title: p.title as string, subtitle: url, icon: p.icon, url, displayUrl: url, score, fill: url } satisfies Suggestion;
 		});
+};
 
 // --- Games ---
 
@@ -150,19 +171,49 @@ export const remoteMusicSource = async (q: string, signal: AbortSignal): Promise
 	return rows;
 };
 
-// --- The search engine's completions ---
+// --- The search engine's completions & top searches ---
+
+const completionRow = (text: string, score: number, badge?: "history" | "trending", onRemove?: () => void): Suggestion => ({
+	kind: "completion",
+	id: `completion:${fold(text)}`,
+	title: text,
+	url: searchUrl(text),
+	displayUrl: text,
+	score,
+	fill: text,
+	badge,
+	onRemove,
+});
+
+/** Personal top searches & live trending queries matching what's typed (instant, 0ms latency). */
+export const searchHistorySource = (q: string): Suggestion[] => {
+	const { entries, trending, remove } = useSearchHistory.getState();
+	const rows: Suggestion[] = [];
+	for (const e of topPersonalSearches(entries)) {
+		const m = matchScore(q, e.query);
+		if (m <= 0) continue;
+		// Personal frequently searched queries score slightly above generic completions so they lead when matching.
+		rows.push(completionRow(e.query, Math.min(0.84, 0.58 + m * 0.24), "history", () => remove(e.key)));
+	}
+	for (const t of trending) {
+		const m = matchScore(q, t);
+		if (m <= 0) continue;
+		rows.push(completionRow(t, Math.min(0.72, 0.52 + m * 0.18), "trending"));
+	}
+	return rows;
+};
 
 export const completionsSource = async (q: string, signal: AbortSignal): Promise<Suggestion[]> => {
 	const engine = currentSearchEngine(useSettingsStore.getState().settings);
 	const res = await cryptoFetch(`/api/complete?q=${encodeURIComponent(q)}&e=${engine.id}`, { signal });
 	if (!res.ok) return [];
 	const { s } = (await res.json()) as { s?: string[] };
-	return (s ?? []).map((text, i) => ({ kind: "completion", id: `completion:${text.toLowerCase()}`, title: text, url: searchUrl(text), displayUrl: text, score: 0.55 - i * 0.02, fill: text }) satisfies Suggestion);
+	return (s ?? []).map((text, i) => completionRow(text, 0.68 - i * 0.02));
 };
 
 // --- Everything together ---
 
-export const localSuggestions = (q: string): Suggestion[] => [...tabsSource(q), ...historySource(q), ...quickLinksSource(q), ...pagesSource(q), ...gamesSource(q), ...localMusicSource(q)];
+export const localSuggestions = (q: string, isAdmin = false): Suggestion[] => [...tabsSource(q), ...historySource(q), ...quickLinksSource(q), ...pagesSource(q, isAdmin), ...gamesSource(q), ...localMusicSource(q), ...searchHistorySource(q)];
 
 export const remoteSuggestions = async (q: string, signal: AbortSignal): Promise<Suggestion[]> => {
 	const [music, completions] = await Promise.all([remoteMusicSource(q, signal).catch(() => []), completionsSource(q, signal).catch(() => [])]);
@@ -185,11 +236,17 @@ export const pickParts = (): PickParts => {
 		.sort((a, b) => b.lastAt - a.lastAt)
 		.filter(s => !open.has(s.canonical))
 		.map(s => siteRow(s.url, s.title, s.icon, 1));
+	const { entries, trending, remove } = useSearchHistory.getState();
+	const topSearches: Suggestion[] = [
+		...topPersonalSearches(entries).map((e, i) => completionRow(e.query, 1 - i * 0.01, "history", () => remove(e.key))),
+		...trending.map((t, i) => completionRow(t, 0.8 - i * 0.01, "trending")),
+	];
 	return {
 		recentGames,
 		lastSong: last ? playerSongRow(last, 1) : null,
 		recentSites,
 		topSites: all.filter(s => !open.has(s.canonical)).map(s => siteRow(s.url, s.title, s.icon, 1)),
 		openTabs: otherTabs().map(t => tabRow(t, 1)),
+		topSearches,
 	};
 };

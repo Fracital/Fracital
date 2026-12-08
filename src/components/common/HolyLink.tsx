@@ -1,9 +1,10 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
 import { HolyNativeLink } from "@sysce/estrogen/cloak/react";
 import { holyDecrypt } from "../../libs/holy-decrypt";
+import { navigateTo } from "../../libs/location";
 import { getObfuscatedCiphertext } from "../../libs/obfuscated-strings";
 import "../../libs/holy-compat";
+import { HolyText } from "./HolyText";
 
 export interface HolyLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
 	href: string;
@@ -14,9 +15,8 @@ export interface HolyLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElem
 	children?: React.ReactNode;
 }
 
-/** Keep Fracital's native anchor and React Router behavior on shared cloak links. */
-export const HolyLink: React.FC<HolyLinkProps> = ({ href, encryptedHref, text, encryptedText, target, onClick, onAuxClick, ...props }) => {
-	const navigate = useNavigate();
+/** Keep Fracital's native anchor and in-app path navigation on shared cloak links. */
+export const HolyLink: React.FC<HolyLinkProps> = ({ href, encryptedHref, text, encryptedText, target, onClick, onAuxClick, children, ...props }) => {
 	const cipher = encryptedHref || getObfuscatedCiphertext(href);
 	const destination = () => (cipher ? holyDecrypt(cipher) : href);
 	const handleClick: React.MouseEventHandler<HTMLElement> = event => {
@@ -31,9 +31,9 @@ export const HolyLink: React.FC<HolyLinkProps> = ({ href, encryptedHref, text, e
 		}
 		const cleanPath = url.replace(/^\/+/, "").split("?")[0].split("#")[0];
 		if (url === "/" || url === "") {
-			navigate("/");
+			navigateTo("/");
 		} else if (!target && !/^(?:https?:)?\/\//.test(url) && !/^[a-z]+:/i.test(url)) {
-			navigate("/" + cleanPath);
+			navigateTo("/" + cleanPath);
 		} else {
 			window.open(url, target || "_blank");
 		}
@@ -45,7 +45,12 @@ export const HolyLink: React.FC<HolyLinkProps> = ({ href, encryptedHref, text, e
 		const url = destination();
 		if (url) window.open(url, "_blank");
 	};
-	return <HolyNativeLink {...props} href={href} encryptedHref={cipher} text={text} encryptedText={encryptedText} target={target} onClick={handleClick} onAuxClick={handleAuxClick} />;
+	const content = typeof text === "string" ? <HolyText as="span" text={text} encrypted={encryptedText} /> : children;
+	return (
+		<HolyNativeLink {...props} href={href} encryptedHref={cipher} target={target} onClick={handleClick} onAuxClick={handleAuxClick}>
+			{content}
+		</HolyNativeLink>
+	);
 };
 
 export default HolyLink;

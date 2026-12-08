@@ -7,14 +7,15 @@ import { cors } from "hono/cors";
 import config from "dotenv";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { version } from "./package.json";
 import { holyWisp } from "holywisp";
-import { create as createYoutubeDl } from "youtube-dl-exec";
 import { cloakMiddleware, isDecoyHost } from "./src/server/cloak-routing";
-import { AD_FRAME_PATH, adHostname, clientRealIp, injectAdTag, renderAdFrameHtml } from "./src/server/ad-tag";
+import { findSponsorCardImage, parseSponsorCards, toClientSponsorCards } from "./src/server/ad-cards";
+import { AD_FRAME_PATH, clientRealIp, injectAdTag, renderAdFrameHtml, resolveAdFrameOrigin } from "./src/server/ad-tag";
 import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage } from "./src/server/blog";
 import { type LegalPage, renderLegalPage } from "./src/server/legal";
 import { acceptedRelayPath, injectClientConfig, RELAY_OPTIONS, relayPath } from "./src/server/relay-gate";
@@ -27,10 +28,11 @@ import { accountsPool, getAccountsApp, initAccounts } from "./src/server/account
 import { startDiscordBot } from "./src/server/discord-bot";
 import { artistExtras } from "./src/server/artist-extras";
 import { albumInfo, songCredits, songInfo } from "./src/server/song-info";
-import { findMusicVideo, findYoutubeMatch, isExplicitEdition, playbackHints } from "./src/server/youtube-match";
-import { upstreamRange } from "./src/server/stream-range";
+import { findArtistMusicVideos, findMusicVideo, isExplicitEdition, playbackHints } from "./src/server/youtube-match";
+import { createMusicStreamer } from "./src/server/music-stream";
 import { FILTER_LISTS, getFilterList, isFilterListId, type FilterListId } from "./src/server/filter-lists";
 import { SsrLoader } from "./src/components/SsrLoader";
+import { parseBootCookie, SSR_BOOT_STYLE_ID, type BootLayout, type ParsedBootCookie } from "./src/libs/bootCache";
 
 export function fsrv() {
 	config.config();
@@ -67,55 +69,12 @@ export function fsrv() {
 	// ============================================================
 	// Music API
 	// ============================================================
-	const ytDlpPath = process.env.YT_DLP_PATH || "yt-dlp";
-	const youtubeDl = createYoutubeDl(ytDlpPath);
-	const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
-	const trackToVideoCache = new Map<string, string>();
-	const streamUrlCache = new Map<string, { url: string; at: number }>();
-	const STREAM_URL_TTL = 15 * 60_000;
-	/** The caches keep their newest entries: their keys come from requests (any video id, any title/artist hint). */
+	const musicStreamer = createMusicStreamer();
 	const MAX_CACHED = 5000;
-	const cacheSet = <K, V>(map: Map<K, V>, key: K, value: V) => {
+	const cacheSet = <K, V>(map: Map<K, V>, key: K, value: V, max = MAX_CACHED) => {
 		map.delete(key);
 		map.set(key, value);
-		while (map.size > MAX_CACHED) map.delete(map.keys().next().value as K);
-	};
-
-	/** Each yt-dlp run is a Python process: this many at once, a short line after them, and "busy" past that. */
-	const YT_DLP_MAX = 4;
-	const YT_DLP_WAITING_MAX = 64;
-	let ytDlpRunning = 0;
-	const ytDlpWaiting: (() => void)[] = [];
-	const ytDlpSlot = async <T>(run: () => Promise<T>): Promise<T> => {
-		if (ytDlpRunning < YT_DLP_MAX) ytDlpRunning++;
-		else if (ytDlpWaiting.length >= YT_DLP_WAITING_MAX) throw Object.assign(new Error("The music server is busy, try again in a moment"), { busy: true });
-		// A finished run hands its slot straight to the next in line, so the count never goes over.
-		else await new Promise<void>(resolve => ytDlpWaiting.push(resolve));
-		try {
-			return await run();
-		} finally {
-			const next = ytDlpWaiting.shift();
-			if (next) next();
-			else ytDlpRunning--;
-		}
-	};
-
-	/** A video's audio stream URL: cached for a while, and one yt-dlp run per video however many ask at once. */
-	const resolvingStreams = new Map<string, Promise<string>>();
-	const streamUrlFor = (videoId: string, fresh = false): Promise<string> => {
-		const cached = fresh ? undefined : streamUrlCache.get(videoId);
-		if (cached && Date.now() - cached.at < STREAM_URL_TTL) return Promise.resolve(cached.url);
-		const pending = resolvingStreams.get(videoId);
-		if (pending) return pending;
-		const run = ytDlpSlot(async () => {
-			const result = (await youtubeDl(`https://www.youtube.com/watch?v=${videoId}`, { format: "bestaudio/best", getUrl: true, forceIpv4: true }, { timeout: 20_000 })) as unknown as string;
-			const url = String(result).trim().split("\n")[0];
-			if (!url.startsWith("http")) throw new Error("yt-dlp failed");
-			cacheSet(streamUrlCache, videoId, { url, at: Date.now() });
-			return url;
-		}).finally(() => resolvingStreams.delete(videoId));
-		resolvingStreams.set(videoId, run);
-		return run;
+		while (map.size > max) map.delete(map.keys().next().value as K);
 	};
 
 	const artworkHd = (url: string | undefined) => (url || "").replace(/\d+x\d+bb/, "600x600bb");
@@ -125,21 +84,73 @@ export function fsrv() {
 	// Canonical ad host: all Fracital ad placements run as fracit.al regardless of the outer domain.
 	const CANONICAL_AD_HOST = "fracit.al";
 
-	// The GPT rewarded ad unit, the client's real IP, and the canonical RevIQ host for STomp ad frames.
+	// The GPT rewarded ad unit, the client's real IP, the canonical RevIQ host for STomp ad frames,
+	// and the optional cross-origin OOPIF origin (`AD_FRAME_ORIGIN`) for process-isolated display ads.
 	// Served under both the neutral /api/v/cfg path (avoids EasyList /ads/ rules) and /api/ads/config.
+	const sponsorCards = parseSponsorCards(process.env.SPONSOR_CARDS_JSON);
+	const sponsorImageCache = new Map<string, { buf: Buffer; ct: string; at: number }>();
+	const SPONSOR_IMG_TTL = 10 * 60_000;
+	const SPONSOR_IMG_MAX_BYTES = 2 * 1024 * 1024;
+
 	const adsConfigHandler = async (c: Context) => {
 		c.header("Cache-Control", "no-store");
 		const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
 		const ip = clientRealIp(c.req.raw.headers, incoming?.socket?.remoteAddress) || null;
-		return c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip, adHost: CANONICAL_AD_HOST });
+		const rawHost = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		const proto = (c.req.header("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase() || (/^(?:localhost|127\.0\.0\.1)(?::|$)/i.test(rawHost) ? "http" : "https");
+		const frameOrigin = resolveAdFrameOrigin(process.env.AD_FRAME_ORIGIN, rawHost, proto);
+		const proxyFallback = process.env.AD_PROXY_FALLBACK !== "0";
+		return c.json({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip, adHost: CANONICAL_AD_HOST, frameOrigin, proxyFallback });
 	};
 	app.get("/api/v/cfg", adsConfigHandler);
 	app.get("/api/ads/config", adsConfigHandler);
 
-	// Minimal ad frame loaded inside the STomp ad controller (ahead of cloak routing so decoy hosts reach it too).
-	app.get(AD_FRAME_PATH, c => {
+	// First-party native sponsor cards (direct sponsors / S2S-ready fallback when external adblockers block RevIQ).
+	app.get("/api/v/cards", c => {
+		c.header("Cache-Control", "public, max-age=300");
+		return c.json({ cards: toClientSponsorCards(sponsorCards) });
+	});
+
+	// First-party image proxy for configured sponsor cards so thumbnails never hit third-party ad domains.
+	app.get("/api/v/img/:id", async c => {
+		const id = c.req.param("id");
+		const src = findSponsorCardImage(sponsorCards, id);
+		if (!src) return c.body(null, 404);
+		const cached = sponsorImageCache.get(id);
+		if (cached && Date.now() - cached.at < SPONSOR_IMG_TTL) {
+			c.header("Content-Type", cached.ct);
+			c.header("Cache-Control", "public, max-age=600");
+			return c.body(new Uint8Array(cached.buf), 200);
+		}
+		try {
+			const res = await fetch(src, { signal: AbortSignal.timeout(5000) });
+			const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+			if (!res.ok || !ct.startsWith("image/") || ct === "image/svg+xml") return c.body(null, 404);
+			const ab = await res.arrayBuffer();
+			if (ab.byteLength === 0 || ab.byteLength > SPONSOR_IMG_MAX_BYTES) return c.body(null, 404);
+			const buf = Buffer.from(ab);
+			cacheSet(sponsorImageCache, id, { buf, ct, at: Date.now() }, 32);
+			c.header("Content-Type", ct);
+			c.header("Cache-Control", "public, max-age=600");
+			return c.body(new Uint8Array(buf), 200);
+		} catch {
+			return c.body(null, 502);
+		}
+	});
+
+	// Minimal ad frame loaded inside OOPIF shell slots and STomp ad frames (ahead of cloak routing so decoy hosts reach it too).
+	app.on(["GET", "HEAD"], AD_FRAME_PATH, c => {
 		c.header("Cache-Control", "private, max-age=300");
 		c.header("X-Robots-Tag", "noindex, nofollow");
+		c.header("Origin-Agent-Cluster", "?1");
+		c.header("X-V-Frame", "1");
+		const reqOrigin = c.req.header("origin");
+		if (reqOrigin && /^https?:\/\/[^/\s]+$/i.test(reqOrigin)) {
+			c.header("Access-Control-Allow-Origin", reqOrigin);
+			c.header("Access-Control-Expose-Headers", "X-V-Frame");
+			c.header("Vary", "Origin");
+		}
+		if (c.req.method === "HEAD") return c.body(null, 200);
 		return c.html(
 			renderAdFrameHtml(CANONICAL_AD_HOST, {
 				rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
@@ -219,6 +230,16 @@ export function fsrv() {
 		return c.json({ videoId: video?.videoId ?? null, seconds: video?.seconds ?? null });
 	});
 
+	// Artist profile: official music videos for an artist.
+	app.get("/api/music/artist-videos", async c => {
+		const name = c.req.query("name")?.trim();
+		if (!name) return c.json({ error: "name is required" }, 400);
+		const limit = Math.min(Math.max(Number(c.req.query("limit")) || 16, 1), 24);
+		const videos = await findArtistMusicVideos(name, limit);
+		c.header("Cache-Control", videos.length ? "public, max-age=3600" : "no-store");
+		return c.json({ videos });
+	});
+
 	// A song's total YouTube streams across its official uploads.
 	app.get("/api/music/plays", async c => {
 		const title = c.req.query("title")?.trim();
@@ -230,7 +251,7 @@ export function fsrv() {
 		return c.json({ plays: stats?.plays ?? null, uploads: stats?.uploads ?? null, official: stats?.official ?? null, source: stats?.source ?? null });
 	});
 
-	app.get("/api/music/health", c => c.json({ status: "ok", lastfm: !!lastfmKey(), caches: { videos: trackToVideoCache.size, streams: streamUrlCache.size } }));
+	app.get("/api/music/health", c => c.json({ status: "ok", lastfm: !!lastfmKey(), caches: musicStreamer.stats() }));
 
 	// Radio: a seeded, variety-tunable mix built from Deezer's artist graph.
 	app.get("/api/music/radio", async c => {
@@ -265,8 +286,8 @@ export function fsrv() {
 			const skip = Promise.resolve(null);
 			const [songRes, albumRes, artistRes, deezerTracks] = await Promise.all([
 				fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=${limit}&country=US`, { headers: { Accept: "application/json" } }),
-				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=12&country=US`, { headers: { Accept: "application/json" } }),
-				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=6&country=US`, { headers: { Accept: "application/json" } }),
+				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=24&country=US`, { headers: { Accept: "application/json" } }),
+				brief ? skip : fetch(`https://itunes.apple.com/search?term=${term}&entity=musicArtist&limit=12&country=US`, { headers: { Accept: "application/json" } }),
 				// Deezer's catalog too: what iTunes lacks or buries under covers (ranking merges the two).
 				searchDeezerTracks(q, "/api/music", brief ? 8 : 25).catch(() => []),
 			]);
@@ -302,19 +323,40 @@ export function fsrv() {
 					releaseDate: r.releaseDate,
 					type: albumType(r.collectionName),
 				}));
-			// Profile pictures come from Deezer (cached); iTunes has none. Brief: the songs' own artists, no pictures.
+			// Profile pictures come from Deezer (cached); iTunes has none.
+			const briefRawArtists = brief
+				? rankArtists(
+						q,
+						[
+							...new Map(
+								tracks
+									.filter((t: any) => t.artistId && t.artist)
+									.map((t: any) => [String(t.artist).trim().toLowerCase(), { id: t.artistId as string, name: t.artist as string, picture: "" }]),
+							).values(),
+						],
+					).slice(0, 3)
+				: [];
 			const artists = brief
-				? [...new Map(tracks.filter((t: any) => t.artistId).map((t: any) => [t.artistId, { id: t.artistId as string, name: t.artist as string, picture: "" }])).values()].slice(0, 3)
+				? await Promise.all(
+						briefRawArtists.map(async a => {
+							const dz = await findDeezerArtist(a.name).catch(() => null);
+							const picture = dz?.picture_medium || dz?.picture_big || "";
+							const banner = dz?.picture_xl || dz?.picture_big || "";
+							return { ...a, picture, banner, fans: dz?.nb_fan };
+						}),
+					)
 				: await Promise.all(
 						(artistCatalog.results || [])
 							.filter((r: any) => r.artistId && r.artistName)
 							// iTunes lists the same artist more than once (regional and compilation entries under other ids);
 							// one per name, the first (its best-ranked) kept.
 							.filter((r: any, i: number, all: any[]) => all.findIndex((o: any) => String(o.artistName).trim().toLowerCase() === String(r.artistName).trim().toLowerCase()) === i)
-							.slice(0, 6)
+							.slice(0, 10)
 							.map(async (r: any) => {
 								const dz = await findDeezerArtist(r.artistName).catch(() => null);
-								return { id: String(r.artistId), name: r.artistName, picture: dz?.picture_big || dz?.picture_medium || "" };
+								const picture = dz?.picture_big || dz?.picture_medium || "";
+								const banner = dz?.picture_xl || dz?.picture_big || "";
+								return { id: String(r.artistId), name: r.artistName, picture, banner, fans: dz?.nb_fan };
 							}),
 					);
 			return c.json({ tracks: rankTracks(q, [...tracks, ...deezerTracks]), albums: rankAlbums(q, albums), artists: rankArtists(q, artists) });
@@ -465,83 +507,29 @@ export function fsrv() {
 	});
 
 	app.get("/api/music/playback/:id", async c => {
-		const id = c.req.param("id");
-		const titleHint = c.req.query("title") || "";
-		const artistHint = c.req.query("artist") || "";
-		const explicitHint = c.req.query("explicit") === "1";
-		const durationHint = Number(c.req.query("dur")) || undefined;
-		const warm = c.req.query("warm") === "1";
-
-		let videoId: string | null = null;
-		if (videoIdPattern.test(id)) {
-			videoId = id;
-		}
-		// Numeric catalog ids, or lfm-<hash> for Last.fm songs that resolve via the title/artist hints.
-		else if (/^(\d+|lfm-[a-f0-9]+)$/.test(id)) {
-			const cacheKey = titleHint && artistHint ? `${id}|${artistHint}|${titleHint}`.toLowerCase() : id;
-			videoId = trackToVideoCache.get(cacheKey) || null;
-			if (!videoId) {
-				let t = titleHint,
-					a = artistHint;
-				if (!t || !a) {
-					try {
-						const lr = await fetch(`https://itunes.apple.com/lookup?id=${id}&entity=song`);
-						const ld = (await lr.json()) as { results?: any[] };
-						const tr = ld.results?.find((r: any) => r.wrapperType === "track");
-						if (tr) {
-							t = t || tr.trackName;
-							a = a || tr.artistName;
-						}
-					} catch {}
-				}
-				if (t && a) {
-					videoId = await findYoutubeMatch({ title: t, artist: a, explicit: explicitHint, duration: durationHint });
-					if (videoId) cacheSet(trackToVideoCache, cacheKey, videoId);
-				}
+		const result = await musicStreamer.handlePlayback({
+			id: c.req.param("id"),
+			title: c.req.query("title") || "",
+			artist: c.req.query("artist") || "",
+			explicit: c.req.query("explicit") === "1",
+			duration: Number(c.req.query("dur")) || undefined,
+			range: c.req.header("range"),
+			warm: c.req.query("warm") === "1",
+			fresh: c.req.query("fresh") === "1",
+		});
+		if (result.kind === "warmed") return c.body(null, 204);
+		if (result.kind === "error") {
+			if (result.headers) {
+				for (const [k, v] of Object.entries(result.headers)) c.header(k, v);
 			}
+			return c.json({ error: result.message }, result.status as 404 | 416 | 502 | 503);
 		}
-
-		// Never substitute the 30-second store preview: the player reports the song as unplayable instead.
-		if (!videoId) return c.json({ error: "Could not resolve track" }, 404);
-
-		if (warm) {
-			await streamUrlFor(videoId).catch(() => undefined);
-			return c.body(null, 204);
+		if (result.kind === "file") {
+			const rs = fs.createReadStream(result.filePath, { start: result.start, end: result.end });
+			rs.on("error", () => {});
+			return new Response(Readable.toWeb(rs) as ReadableStream, { status: result.status, headers: result.headers });
 		}
-
-		try {
-			const resolveStream = (fresh: boolean) => streamUrlFor(videoId, fresh);
-
-			const base: Record<string, string> = { "User-Agent": "Mozilla/5.0", Referer: "https://www.youtube.com/" };
-			const withRange = async (url: string) => {
-				const range = await upstreamRange(c.req.header("range"), url, base);
-				return range ? { ...base, Range: range } : base;
-			};
-
-			// A cached googlevideo URL can expire or be IP-bound; retry once with a fresh resolution.
-			const cachedUrl = await resolveStream(false);
-			let upstream = await fetch(cachedUrl, { headers: await withRange(cachedUrl) }).catch(() => null);
-			if (!upstream || !upstream.ok || !upstream.body) {
-				const freshUrl = await resolveStream(true);
-				upstream = await fetch(freshUrl, { headers: await withRange(freshUrl) });
-			}
-			if (!upstream.ok || !upstream.body) throw new Error(`Upstream ${upstream.status}`);
-
-			// Pass the audio straight through with the real content-type and status —
-			// Hono's stream() helper would default everything to text/plain + 200,
-			// which browsers reject as an unsupported media source.
-			const respHeaders = new Headers();
-			for (const name of ["content-type", "content-length", "content-range", "accept-ranges"]) {
-				const v = upstream.headers.get(name);
-				if (v) respHeaders.set(name, v);
-			}
-			if (!respHeaders.has("content-type")) respHeaders.set("content-type", "audio/webm");
-			respHeaders.set("Cache-Control", "private, max-age=3600");
-
-			return new Response(upstream.body, { status: upstream.status, headers: respHeaders });
-		} catch (err: any) {
-			return c.json({ error: err.message }, err?.busy ? 503 : 502);
-		}
+		return new Response(result.body, { status: result.status, headers: result.headers });
 	});
 
 	// ============================================================
@@ -587,20 +575,55 @@ export function fsrv() {
 	// Direct hosts: serve the app shell with the client config (relay gate
 	// path) injected. Read once at startup; dist/index.html is build output.
 	const appShellPath = path.join(__dirname, "dist", "index.html");
-	let appShell = "";
+	let rawAppShell = "";
+	const ssrShellCache = new Map<string, string>();
+	const renderAppShell = (layout: BootLayout | null): string => {
+		if (!rawAppShell) return "";
+		const key = layout ? `${layout.tabView ? 1 : 0}:${layout.compact ? 1 : 0}:${layout.tabsPos ?? (layout.tabsLeft ? "left" : "right")}` : "default";
+		const cached = ssrShellCache.get(key);
+		if (cached) return cached;
+		const loaderMarkup = renderToStaticMarkup(createElement(SsrLoader, { serverLayout: layout }));
+		// Estrogen's HTML5 minifier strips quotes from `id=root`, so match both quoted and unquoted forms.
+		const built = rawAppShell.replace(/<div id=(?:"root"|'root'|root)([^>]*)><\/div>/, (_match, attrs) => `<div id="root"${attrs}>${loaderMarkup}</div>`);
+		ssrShellCache.set(key, built);
+		return built;
+	};
+	const injectSsrBootTheme = (html: string, boot: ParsedBootCookie): string => {
+		const isLight = boot.brightness === "light";
+		const bg = boot.primary ?? (isLight ? "#e3e3e3" : "#1a1a1a");
+		const vars = [
+			`--primary:${bg}`,
+			`--secondary:${boot.secondary ?? (isLight ? "#ffffff" : "#232323")}`,
+			`--text-primary:${isLight ? "#000000db" : "#ffffffdb"}`,
+			`--text-quaternary:${isLight ? "#0000004d" : "#ffffff4d"}`,
+			`--inset-shadow-primary:0 0 0 2px ${isLight ? "#00000028" : "#ffffff18"}`,
+			`--inset-shadow-secondary:0 0 0 2px ${isLight ? "#0000001c" : "#ffffff10"}`,
+		];
+		if (boot.accent) vars.push(`--accent:${boot.accent}`);
+		const bootStyle = `<style id="${SSR_BOOT_STYLE_ID}">:root{${vars.join(";")}}</style>`;
+		let out = html
+			.replace(/(<html\b[^>]*style=["'][^"']*background\s*:\s*)#[0-9a-f]{3,8}/i, `$1${bg}`)
+			.replace(/(<meta\s+name=(?:"theme-color"|theme-color)\s+content=)(?:"#[0-9a-f]{3,8}"|#[0-9a-f]{3,8})/i, `$1${bg}`);
+		if (/<\/head>/i.test(out)) return out.replace(/<\/head>/i, () => `${bootStyle}</head>`);
+		if (/<body\b/i.test(out)) return out.replace(/<body\b/i, m => `${bootStyle}${m}`);
+		return `${bootStyle}${out}`;
+	};
 	try {
-		const loaderMarkup = renderToStaticMarkup(createElement(SsrLoader));
-		const builtShell = fs.readFileSync(appShellPath, "utf8").replace(/<div id="root"([^>]*)><\/div>/, `<div id="root"$1>${loaderMarkup}</div>`);
-		appShell = injectClientConfig(builtShell);
+		rawAppShell = injectClientConfig(fs.readFileSync(appShellPath, "utf8"));
+		renderAppShell(null);
 	} catch {
 		console.warn("dist/index.html not found at startup; run npm run build");
 	}
 	app.on("GET", ["/", "/index.html"], c => {
-		if (!appShell) return c.text("Not built", 503);
+		if (!rawAppShell) return c.text("Not built", 503);
 		ensureSeedCookie(c);
 		c.header("Cache-Control", "no-store");
+		c.header("Vary", "Cookie");
+		const boot = parseBootCookie(c.req.header("cookie"));
+		let shell = renderAppShell(boot?.layout ?? null);
+		if (boot) shell = injectSsrBootTheme(shell, boot);
 		// Direct-first: key the outer RevIQ tag by hostname; clients blocked from js.rev.iq fall back to STomp /_/v.
-		return c.html(injectAdTag(appShell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
+		return c.html(injectAdTag(shell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
 	});
 
 	// Static caching policy: the bundles under /assets/, whose names change
@@ -614,14 +637,16 @@ export function fsrv() {
 	// stale edge cache (Cloudflare held a 4h-old ctl.js once).
 	app.use("*", async (c, next) => {
 		await next();
-		if (c.res.headers.has("Cache-Control")) return; // routes that set their own win
 		const p = new URL(c.req.url).pathname;
+		// Required by STomp's `sitePool` so proxied ad frames on the pool origin get their own OS renderer process.
+		if (p.startsWith("/vendor/rt/")) c.header("Origin-Agent-Cluster", "?1");
+		if (c.res.headers.has("Cache-Control")) return; // routes that set their own win
 		if (/^\/assets\/(?:lib\/)?[A-Za-z0-9_-]{6,12}\.[a-z0-9]+$/.test(p)) {
 			// A name of a build that is gone answers 404, which must not be kept.
 			c.header("Cache-Control", c.res.status === 200 ? "public, max-age=31536000, immutable" : "no-store");
 		} else if (p.startsWith("/assets/")) {
 			c.header("Cache-Control", "no-store");
-		} else if (/^\/vendor\/(?:rt\/)?[^/]+\.[0-9a-f]{8}\.[a-z0-9]+$/.test(p)) {
+		} else if (/^\/vendor\/(?:(?:rt|s3|pv)\/)?[^/]+\.[0-9a-f]{8}\.[a-z0-9]+$/.test(p)) {
 			// Only a file that is there: a name of a build that is gone answers
 			// 404, which must not be kept.
 			c.header("Cache-Control", c.res.status === 200 ? "public, max-age=31536000, immutable" : "no-store");

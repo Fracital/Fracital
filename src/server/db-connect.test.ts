@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createRetrying, DbConfigError, poolConfig } from "./db-connect";
+import { createRetrying, DbConfigError, isReadOnlyDb, isReadOnlySchemaMismatch, poolConfig } from "./db-connect";
 
 /** A sleep the test releases by hand, recording each requested delay. */
 function manualSleep() {
@@ -98,6 +98,29 @@ test("poolConfig verifies the certificate in every TLS case", () => {
 		assert.throws(() => poolConfig("postgres://u:p@terp.db/app?sslmode=no-verify", {}), DbConfigError);
 		assert.throws(() => poolConfig("postgres://u:p@terp.db/app?uselibpqcompat=true&sslmode=require", {}), DbConfigError);
 		assert.throws(() => poolConfig("postgres://u:p@terp.db/app", { DATABASE_CA: join(dir, "missing.crt") }), DbConfigError);
+
+		// Read-only mode enforces default_transaction_read_only=on at the Postgres protocol level.
+		assert.equal(isReadOnlyDb({}), false);
+		assert.equal(isReadOnlyDb({ DATABASE_READ_ONLY: "0" }), false);
+		assert.equal(isReadOnlyDb({ DATABASE_READ_ONLY: "1" }), true);
+		assert.equal(isReadOnlyDb({ DATABASE_READ_ONLY: "true" }), true);
+
+		assert.equal(poolConfig("postgres://u:p@localhost/app", {}).options, undefined);
+		assert.equal(poolConfig("postgres://u:p@localhost/app", { DATABASE_READ_ONLY: "1" }).options, "-c default_transaction_read_only=on");
+		const withOpts = poolConfig("postgres://u:p@localhost/app?options=-c%20statement_timeout%3D5000", { DATABASE_READ_ONLY: "true" });
+		assert.equal(withOpts.options, "-c statement_timeout=5000 -c default_transaction_read_only=on");
+		assert.equal(withOpts.connectionString, "postgres://u:p@localhost/app");
+
+		// DATABASE_TLS_SERVERNAME lets an SSH-tunneled localhost URL verify the remote certificate's hostname.
+		const tunneled = poolConfig("postgres://u:p@127.0.0.1:5433/app", { DATABASE_CA: ca, DATABASE_TLS_SERVERNAME: "terp.db", DATABASE_READ_ONLY: "1" });
+		assert.deepEqual(tunneled.ssl, { ca: "PEM", rejectUnauthorized: true, servername: "terp.db" });
+		assert.equal(tunneled.options, "-c default_transaction_read_only=on");
+
+		// Missing-table/column fallbacks activate only in read-only mode.
+		assert.equal(isReadOnlySchemaMismatch({ code: "42P01" }, { DATABASE_READ_ONLY: "1" }), true);
+		assert.equal(isReadOnlySchemaMismatch({ code: "42703" }, { DATABASE_READ_ONLY: "1" }), true);
+		assert.equal(isReadOnlySchemaMismatch({ code: "23505" }, { DATABASE_READ_ONLY: "1" }), false);
+		assert.equal(isReadOnlySchemaMismatch({ code: "42P01" }, {}), false);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

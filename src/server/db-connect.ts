@@ -19,6 +19,23 @@ export class DbConfigError extends Error {}
 
 const LOCAL_HOSTS = new Set(["", "localhost", "127.0.0.1", "::1"]);
 
+/** True when DATABASE_READ_ONLY=1|true: Postgres enforces read-only transactions and app writes/migrations stay off. */
+export function isReadOnlyDb(env: NodeJS.ProcessEnv = process.env): boolean {
+	const value = env.DATABASE_READ_ONLY?.trim().toLowerCase();
+	return value === "1" || value === "true";
+}
+
+/**
+ * True when a query failed on a missing table (42P01) or column (42703) while DATABASE_READ_ONLY=1.
+ * Local development against an unmigrated read-only database skips startup migrations, so read
+ * endpoints for newer features can fall back cleanly instead of returning 500.
+ */
+export function isReadOnlySchemaMismatch(err: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+	if (!isReadOnlyDb(env) || !err || typeof err !== "object") return false;
+	const code = (err as { code?: unknown }).code;
+	return code === "42P01" || code === "42703";
+}
+
 export function poolConfig(url: string, env: NodeJS.ProcessEnv = process.env): PoolConfig {
 	let parsed: URL;
 	try {
@@ -30,9 +47,18 @@ export function poolConfig(url: string, env: NodeJS.ProcessEnv = process.env): P
 	const params = parsed.searchParams;
 	const mode = params.get("sslmode");
 	if (mode === "no-verify" || params.has("uselibpqcompat")) throw new DbConfigError("DATABASE_URL turns off certificate verification; set DATABASE_CA to the server's certificate instead");
+	const readOnly = isReadOnlyDb(env);
+	const existingOptions = readOnly ? params.get("options")?.trim() : undefined;
+	if (existingOptions) params.delete("options");
 	// Without a timeout a connect to an unreachable host hangs for minutes (the OS's TCP timeout).
-	const base: PoolConfig = { max: 10, connectionTimeoutMillis: 10_000, keepAlive: true };
-	const servername = isIP(host) ? undefined : host;
+	// In read-only mode, Postgres itself rejects any write at the protocol level.
+	const base: PoolConfig = {
+		max: 10,
+		connectionTimeoutMillis: 10_000,
+		keepAlive: true,
+		...(readOnly ? { options: [existingOptions, "-c default_transaction_read_only=on"].filter(Boolean).join(" ") } : {}),
+	};
+	const servername = env.DATABASE_TLS_SERVERNAME?.trim() || (isIP(host) ? undefined : host);
 	const caPath = env.DATABASE_CA?.trim();
 	if (caPath) {
 		if (mode === "disable") throw new DbConfigError("DATABASE_CA is set but DATABASE_URL has sslmode=disable");
@@ -46,10 +72,11 @@ export function poolConfig(url: string, env: NodeJS.ProcessEnv = process.env): P
 		for (const key of ["sslmode", "sslrootcert", "ssl"]) params.delete(key);
 		return { ...base, connectionString: parsed.toString(), ssl: { ca, rejectUnauthorized: true, servername } };
 	}
+	const connectionString = existingOptions ? parsed.toString() : url;
 	// sslmode=disable, or verify-full/verify-ca with sslrootcert: node-postgres applies them as written.
-	if (mode || params.has("sslrootcert")) return { ...base, connectionString: url };
-	if (LOCAL_HOSTS.has(host)) return { ...base, connectionString: url, ssl: false };
-	return { ...base, connectionString: url, ssl: { rejectUnauthorized: true, servername } };
+	if (mode || params.has("sslrootcert")) return { ...base, connectionString };
+	if (LOCAL_HOSTS.has(host)) return { ...base, connectionString, ssl: false };
+	return { ...base, connectionString, ssl: { rejectUnauthorized: true, servername } };
 }
 
 export type RetryStatus = "idle" | "connecting" | "waiting" | "ready" | "off";

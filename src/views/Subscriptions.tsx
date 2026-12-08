@@ -176,7 +176,7 @@ const Subscriptions = ({ className = "" }: { className?: string }) => {
 
 				{error && <p className="px-4 py-2 rounded-xl text-sm bg-red-500/15 text-red-300">{error}</p>}
 
-				<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
+				<div className="grid gap-4 @tab-sm/tab:grid-cols-2 @tab-lg/tab:grid-cols-3 items-stretch">
 					{TIERS.map(base => {
 						// The launch price is struck through against the usual one; accounts that have had premium get the usual one.
 						const tier = launchOffer && base.launch ? { ...base, ...base.launch, wasPrice: base.price } : { ...base, wasPrice: undefined };

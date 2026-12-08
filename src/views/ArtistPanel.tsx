@@ -7,6 +7,7 @@ import { FONT_STACK, GOOGLE_FONTS, TEXT_STACK, loadArtistFont, loadTextFont, pan
 import { IMAGE_PRESETS } from "../libs/compressImage";
 import { artworkHighRes, formatCount, getArtist, searchTracks, type ArtistDetail, type ArtistLinkKind, type MusicArtist } from "../libs/music-service";
 import { useSettingsStore, useTabsStore } from "../store";
+import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 
 const LINK_KINDS: { kind: ArtistLinkKind; label: string }[] = [
 	{ kind: "instagram", label: "Instagram" },
@@ -229,7 +230,7 @@ const ClaimRow = ({ claim, onCancel }: { claim: Claim; onCancel: () => void }) =
 		</div>
 		<span className={`px-2.5 py-1 rounded-full text-xs font-bold capitalize ${statusStyle[claim.status]}`}>{claim.status}</span>
 		{claim.status === "pending" && (
-			<button className="p-1.5 rounded-full hover:bg-[#ffffff18] cursor-pointer" title="Cancel claim" onClick={onCancel}>
+			<button className="p-1.5 rounded-full hover:bg-(--text-primary)/12 cursor-pointer" title="Cancel claim" onClick={onCancel}>
 				<XMarkIcon className="size-4" />
 			</button>
 		)}
@@ -483,18 +484,24 @@ const PageEditor = ({ artistId, initialTab }: { artistId: string; initialTab: Ta
 			</div>
 
 			<div className="flex flex-col gap-4 p-5 max-w-5xl mx-auto">
-				<div className="flex flex-wrap gap-1.5">
+				<SlidingPillGroup
+					value={tab}
+					className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-full self-start ${dark ? "bg-[#ffffff10]" : "bg-[#0000000c]"}`}
+					thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}
+				>
 					{TABS.map(t => (
 						<button
 							key={t.id}
+							type="button"
+							data-pill-value={t.id}
 							onClick={() => switchTab(t.id)}
-							className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold cursor-pointer duration-150 ${tab === t.id ? (dark ? "bg-white text-black" : "bg-black text-white") : dark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#0000000c] hover:bg-[#00000016]"}`}
+							className={`relative z-10 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-semibold cursor-pointer duration-150 ${tab === t.id ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 						>
 							{t.icon}
 							{t.label}
 						</button>
 					))}
-				</div>
+				</SlidingPillGroup>
 				<ErrorBox error={error} />
 				{tab === "profile" && <ProfileTab artistId={artistId} name={name} draft={draft} set={set} catalog={catalog} onError={setError} />}
 				{tab === "links" && <LinksTab draft={draft} set={set} />}
@@ -552,7 +559,7 @@ const ProfileTab = ({ artistId, name, draft, set, catalog, onError }: { artistId
 	const dark = useDark();
 	const photos = [...(draft.photos ?? []), "", "", "", ""].slice(0, 4);
 	return (
-		<div className="grid lg:grid-cols-2 gap-4">
+		<div className="grid @tab-lg/tab:grid-cols-2 gap-4">
 			<Card className="flex flex-col gap-4">
 				<Field label="Bio" hint="Shown on your page. Leave empty to use the automatic Wikipedia bio.">
 					<textarea className={`${inputCls(dark)} min-h-36`} maxLength={4000} value={draft.bio ?? ""} placeholder={catalog?.artist.bio?.slice(0, 200) || "Tell listeners about yourself"} onChange={e => set({ bio: e.target.value })} />
@@ -697,7 +704,7 @@ const PickTab = ({ draft, set, catalog }: { draft: ProfileEdit; set: (p: Profile
 	const tracks = catalog?.tracks ?? [];
 	const choose = (p: ArtistPick | null) => set({ pick: p });
 	return (
-		<div className="grid lg:grid-cols-[1fr_1.2fr] gap-4">
+		<div className="grid @tab-lg/tab:grid-cols-[1fr_1.2fr] gap-4">
 			<Card className="flex flex-col gap-3">
 				<h2 className="font-bold">Artist Pick</h2>
 				<p className="text-xs text-(--text-tertiary)">Pinned at the top of your page with a note from you.</p>
@@ -709,7 +716,7 @@ const PickTab = ({ draft, set, catalog }: { draft: ProfileEdit; set: (p: Profile
 							<span className="font-bold truncate">{pick.title}</span>
 							<span className="text-xs text-(--text-tertiary) truncate">{pick.artist}</span>
 						</div>
-						<button className="p-1.5 rounded-full hover:bg-[#ffffff18] cursor-pointer" title="Remove pick" onClick={() => choose(null)}>
+						<button className="p-1.5 rounded-full hover:bg-(--text-primary)/12 cursor-pointer" title="Remove pick" onClick={() => choose(null)}>
 							<XMarkIcon className="size-4" />
 						</button>
 					</div>
@@ -777,14 +784,14 @@ const StatsTab = ({ artistId, catalog }: { artistId: string; catalog: ArtistDeta
 	if (!stats) return <span className="text-sm text-(--text-tertiary)">Loading stats…</span>;
 	return (
 		<div className="flex flex-col gap-4">
-			<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+			<div className="grid grid-cols-2 @tab-md/tab:grid-cols-4 gap-3">
 				<StatCard label="Plays · 28 days" value={stats.plays28} sub={`${formatCount(stats.plays7)} in the last 7 days`} />
 				<StatCard label="Listeners · 28 days" value={stats.listeners28} sub={`${formatCount(stats.listenersTotal)} all time`} />
 				<StatCard label="Saves" value={stats.saves} sub="Added to Your Library" />
 				<StatCard label="All-time plays" value={stats.totalPlays} sub="On Fracital" />
 			</div>
 			{(catalog?.artist.listeners || catalog?.artist.fans) && (
-				<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+				<div className="grid grid-cols-2 @tab-md/tab:grid-cols-4 gap-3">
 					{!!catalog?.artist.listeners && <StatCard label="Last.fm listeners" value={catalog.artist.listeners} sub="All platforms" />}
 					{!!catalog?.artist.fans && <StatCard label="Deezer fans" value={catalog.artist.fans} />}
 				</div>
@@ -830,7 +837,7 @@ const TeamTab = ({ artistId, role, members, invites, reload, onError }: { artist
 	};
 
 	return (
-		<div className="grid lg:grid-cols-2 gap-4">
+		<div className="grid @tab-lg/tab:grid-cols-2 gap-4">
 			<Card className="flex flex-col gap-2">
 				<h2 className="font-bold">Team</h2>
 				{members.map(m => (
@@ -845,7 +852,7 @@ const TeamTab = ({ artistId, role, members, invites, reload, onError }: { artist
 						</div>
 						<span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#3d91ff]/15 text-[#6aaaff]">{roleLabel[m.role]}</span>
 						{m.role !== "owner" && (m.userId === meId || rank[role] > rank[m.role]) && (
-							<button className="p-1.5 rounded-full hover:bg-[#ffffff18] cursor-pointer" title={m.userId === meId ? "Leave page" : "Remove"} onClick={() => run(() => panel.removeMember(artistId, m.userId))}>
+							<button className="p-1.5 rounded-full hover:bg-(--text-primary)/12 cursor-pointer" title={m.userId === meId ? "Leave page" : "Remove"} onClick={() => run(() => panel.removeMember(artistId, m.userId))}>
 								<TrashIcon className="size-4" />
 							</button>
 						)}
@@ -869,10 +876,10 @@ const TeamTab = ({ artistId, role, members, invites, reload, onError }: { artist
 						<div key={inv.code} className="flex items-center gap-2 p-2 rounded-xl bg-black/15 text-sm">
 							<span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#3d91ff]/15 text-[#6aaaff]">{roleLabel[inv.role]}</span>
 							<span className="flex-1 truncate font-mono text-xs">{inviteUrl(inv.code)}</span>
-							<button className="p-1.5 rounded-full hover:bg-[#ffffff18] cursor-pointer" title="Copy link" onClick={() => copy(inv.code)}>
+							<button className="p-1.5 rounded-full hover:bg-(--text-primary)/12 cursor-pointer" title="Copy link" onClick={() => copy(inv.code)}>
 								{copied === inv.code ? <CheckBadgeIcon className="size-4 text-green-400" /> : <ClipboardDocumentIcon className="size-4" />}
 							</button>
-							<button className="p-1.5 rounded-full hover:bg-[#ffffff18] cursor-pointer" title="Revoke" onClick={() => run(() => panel.revokeInvite(artistId, inv.code))}>
+							<button className="p-1.5 rounded-full hover:bg-(--text-primary)/12 cursor-pointer" title="Revoke" onClick={() => run(() => panel.revokeInvite(artistId, inv.code))}>
 								<XMarkIcon className="size-4" />
 							</button>
 						</div>

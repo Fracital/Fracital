@@ -22,7 +22,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { getMigrations } from "better-auth/db/migration";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { Pool } from "pg";
-import { createRetrying, poolConfig, type Retrying } from "./db-connect";
+import { createRetrying, isReadOnlyDb, poolConfig, type Retrying } from "./db-connect";
 import * as z from "zod";
 import { asArray, lastfmCall, LastfmError, lastfmImage, lastfmKey, lastfmSecret, toCount } from "./lastfm.ts";
 import { findDeezerArtist, findDeezerTrack, type RadioTrack } from "./music-radio.ts";
@@ -34,7 +34,10 @@ import { setStatStore } from "./music-stats.ts";
 import { clientNegotiated } from "./api-crypto.ts";
 import { authOrigin, handoffPlugin, hubOrigin, ownOrigin, registerHubRoutes } from "./cross-site.ts";
 import { lbFeedback, lbListenCount, lbLookupRecording, lbLoved, lbRecent, lbRevoked, lbSubmit, lbTemporary, lbTopAlbums, lbTopArtists, lbTopTracks, lbValidateToken, type ListenTrack } from "./listenbrainz.ts";
-import { migrateSocial, registerSocialRoutes } from "./social.ts";
+import { migrateSocial, purgeExpiredSocial, registerSocialRoutes } from "./social.ts";
+import { migrateStore, registerStoreRoutes } from "./store.ts";
+import { migrateFeedback, registerFeedbackRoutes } from "./feedback.ts";
+import { migrateAnnouncements, registerAnnouncementRoutes } from "./announcements.ts";
 import { migrateComments, registerCommentRoutes } from "./comments.ts";
 import { migrateProfiles, registerProfileRoutes } from "./profiles.ts";
 import { migrateActivity, registerActivityRoutes } from "./activity.ts";
@@ -42,7 +45,7 @@ import { migrateBlog, registerBlogRoutes } from "./blog.ts";
 import { migrateHistoryBackup, registerHistoryBackupRoutes } from "./history-backup.ts";
 import { registerCompleteRoutes } from "./complete.ts";
 import { migrateGameEvents, registerForYouRoutes } from "./for-you.ts";
-import { migrateStreaks, publicPromo, registerStreakRoutes } from "./streaks.ts";
+import { migrateStreaks, publicPromos, registerStreakRoutes } from "./streaks.ts";
 import { discordPresenceEnabled, hasPresenceScope, migratePresence, readPresence, sendPresence, writePresence, type NowPlaying } from "./discord-presence.ts";
 import { discordBotStatus, discordBotToken, discordPresenceFor } from "./discord-bot.ts";
 import { migratePlaylists, registerPlaylistRoutes } from "./playlists.ts";
@@ -133,8 +136,10 @@ const lastfmPlugin = (): BetterAuthPlugin => ({
 
 			const adapter = ctx.context.internalAdapter;
 			const existing = await adapter.findAccountByKey({ providerId: "lastfm", accountId: name });
+			const readOnly = isReadOnlyDb();
 
 			if (mode === "link") {
+				if (readOnly) throw ctx.redirect(donePath("error", "Database is in read-only mode (DATABASE_READ_ONLY=1)"));
 				const current = await getSessionFromCtx(ctx);
 				if (!current) throw ctx.redirect(donePath("error", "Sign in to Fracital first"));
 				if (existing && existing.userId !== current.user.id) throw ctx.redirect(donePath("error", `@${name} is already connected to another Fracital account`));
@@ -150,8 +155,10 @@ const lastfmPlugin = (): BetterAuthPlugin => ({
 
 			// Sign in (or sign up) with Last.fm.
 			let userId = existing?.userId;
-			if (existing) await adapter.updateAccount(existing.id, { accessToken: key });
-			else {
+			if (existing) {
+				if (!readOnly) await adapter.updateAccount(existing.id, { accessToken: key });
+			} else {
+				if (readOnly) throw ctx.redirect(donePath("error", "Database is in read-only mode (cannot create new accounts)"));
 				const info = await lastfmCall<LastfmUserInfo>({ method: "user.getInfo", user: name });
 				try {
 					const created = await adapter.createOAuthUser(
@@ -216,203 +223,267 @@ const CLOUDFLARE_PROXIES = [
 
 const MINUTE = 60;
 
-const authOptions = (pool: Pool) => ({
-	database: pool,
-	secret: process.env.BETTER_AUTH_SECRET,
-	baseURL: process.env.BETTER_AUTH_URL || undefined,
-	basePath: "/api/auth",
-	trustedOrigins,
-	emailAndPassword: {
-		enabled: true,
-		autoSignIn: true,
-		minPasswordLength: 8,
-		maxPasswordLength: 120,
-		revokeSessionsOnPasswordReset: true,
-		resetPasswordTokenExpiresIn: 60 * MINUTE,
-		sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
-			if (!mailEnabled() || user.email.endsWith("@lastfm.invalid")) return;
-			// Not awaited, so response timing doesn't reveal whether the address exists.
-			void sendPasswordResetEmail(user.email, url).catch(err => console.error("Password reset email failed:", err instanceof Error ? err.message : err));
-		},
-	},
-	socialProviders: socialProviders(),
-	account: {
-		// Last.fm-only accounts have a placeholder email, so linking can't require matching emails.
-		// Signing in with a provider that vouches for the email (Google, Microsoft, a verified GitHub or
-		// Discord address) signs into the account with that email even when the account never verified
-		// it, instead of asking to sign in first. The provider's proof wins: databaseHooks.account below
-		// clears whatever else could sign into that account. better-auth marks this option deprecated
-		// (its next minor makes the check unconditional); after that upgrade, only accounts with a
-		// verified email link this way again.
-		accountLinking: { enabled: true, allowDifferentEmails: true, requireLocalEmailVerified: false },
-	},
-	emailVerification: {
-		sendOnSignUp: mailEnabled(),
-		autoSignInAfterVerification: true,
-		sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
-			if (!mailEnabled() || user.email.endsWith("@lastfm.invalid")) return;
-			// Not awaited, so response timing doesn't reveal whether the address exists.
-			void sendVerificationEmail(user.email, url).catch(err => console.error("Verification email failed:", err instanceof Error ? err.message : err));
-		},
-	},
-	rateLimit: {
-		enabled: true,
-		customRules: {
-			"/sign-in/*": { window: 15 * MINUTE, max: 30 },
-			"/sign-up/*": { window: 15 * MINUTE, max: 5 },
-			"/request-password-reset": { window: 15 * MINUTE, max: 5 },
-			"/send-verification-email": { window: 15 * MINUTE, max: 5 },
-			"/passkey/*": { window: 15 * MINUTE, max: 60 },
-		},
-	},
-	advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"], trustedProxies: CLOUDFLARE_PROXIES } },
-	session: { expiresIn: 60 * 60 * 24 * 30 },
-	plugins: [lastfmPlugin(), passkeyPlugin(), terbiumPlugin(userId => invalidateUser(userId)), handoffPlugin(), ...(process.env.BETTER_AUTH_API_KEY?.trim() ? [dash()] : [])],
-	hooks: {
-		// Removing the last passkey from an account with no other sign-in method would lock it out.
-		before: createAuthMiddleware(async ctx => {
-			if (ctx.path !== "/passkey/delete-passkey") return;
-			const session = await getSessionFromCtx(ctx);
-			if (!session) return;
-			const accounts = await ctx.context.internalAdapter.findAccounts(session.user.id);
-			if (accounts.length || canRecoverByEmail(session.user.email)) return;
-			const { rows } = await pool.query<{ n: string }>('select count(*) as n from passkey where "userId" = $1', [session.user.id]);
-			if (Number(rows[0]?.n) <= 1) throw new APIError("BAD_REQUEST", { message: "This passkey is your account's only way to sign in" });
-		}),
-	},
-	databaseHooks: {
-		user: {
-			create: {
-				// Every account starts with a username, made from its display name; the user can change it.
-				after: async (user: { id: string; name: string }) => {
-					await assignBaseUsername(pool, user.id, user.name).catch(err => console.error("Couldn't give a new account a username:", err));
-				},
-			},
-		},
-		account: {
-			create: {
-				// A provider sign-in that linked itself into an account whose email was never verified (see
-				// accountLinking): someone may have registered that email first, so the provider's proof of
-				// it wins. Every other way in (password, passkeys, other providers, open sessions) is removed.
-				after: async (account: { id: string; userId: string; providerId: string }, ctx: AccountHookContext) => {
-					if (!ctx || account.providerId === "credential") return;
-					const adapter = ctx.context.internalAdapter;
-					const user = await adapter.findUserById(account.userId);
-					if (!user || user.emailVerified) return;
-					// Linking from the account page while signed into it is the owner's own doing.
-					const session = await getSessionFromCtx(ctx).catch(() => null);
-					if (session?.user.id === account.userId) return;
-					const others = (await adapter.findAccounts(account.userId)).filter((a: { id: string }) => a.id !== account.id);
-					// A brand-new account has nothing else to clear.
-					if (!others.length) return;
-					for (const other of others) await adapter.deleteAccount(other.id);
-					await pool.query('delete from passkey where "userId" = $1', [account.userId]);
-					await adapter.deleteUserSessions(account.userId);
-					console.warn(`Provider sign-in took over unverified account ${account.userId}: removed ${others.length} other sign-in method(s), its passkeys and sessions`);
-				},
-			},
-		},
-		session: {
-			create: {
-				// Banned accounts can't sign in.
-				before: async (session: { userId: string }) => ((await isBanned(pool, session.userId).catch(() => false)) ? false : undefined),
-			},
-		},
-	},
-});
+type SecondaryStorage = NonNullable<BetterAuthOptions["secondaryStorage"]>;
 
-const createAuth = (pool: Pool) => betterAuth(authOptions(pool));
+/** In-memory session storage for DATABASE_READ_ONLY=1 so sign-ins never write to Postgres. */
+function createMemorySecondaryStorage(): SecondaryStorage {
+	const store = new Map<string, { value: string; expiresAt: number | null }>();
+	const read = (key: string) => {
+		const entry = store.get(key);
+		if (!entry) return null;
+		if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
+			store.delete(key);
+			return null;
+		}
+		return entry;
+	};
+	return {
+		get: key => read(key)?.value ?? null,
+		getAndDelete: key => {
+			const entry = read(key);
+			store.delete(key);
+			return entry?.value ?? null;
+		},
+		set: (key, value, ttl) => {
+			store.set(key, { value, expiresAt: ttl && ttl > 0 ? Date.now() + ttl * 1000 : null });
+		},
+		delete: key => {
+			store.delete(key);
+		},
+		increment: (key, ttl) => {
+			const existing = read(key);
+			const next = (existing ? Number.parseInt(existing.value, 10) || 0 : 0) + 1;
+			store.set(key, { value: String(next), expiresAt: existing ? existing.expiresAt : ttl > 0 ? Date.now() + ttl * 1000 : null });
+			return next;
+		},
+	};
+}
+
+const authOptions = (pool: Pool, opts: { readOnly?: boolean; secondaryStorage?: SecondaryStorage } = {}) => {
+	const readOnly = opts.readOnly ?? isReadOnlyDb();
+	return {
+		database: pool,
+		...(readOnly && opts.secondaryStorage ? { secondaryStorage: opts.secondaryStorage } : {}),
+		secret: process.env.BETTER_AUTH_SECRET,
+		baseURL: process.env.BETTER_AUTH_URL || undefined,
+		basePath: "/api/auth",
+		trustedOrigins,
+		emailAndPassword: {
+			enabled: true,
+			autoSignIn: true,
+			minPasswordLength: 8,
+			maxPasswordLength: 120,
+			revokeSessionsOnPasswordReset: true,
+			resetPasswordTokenExpiresIn: 60 * MINUTE,
+			sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
+				if (!mailEnabled() || user.email.endsWith("@lastfm.invalid")) return;
+				// Not awaited, so response timing doesn't reveal whether the address exists.
+				void sendPasswordResetEmail(user.email, url).catch(err => console.error("Password reset email failed:", err instanceof Error ? err.message : err));
+			},
+		},
+		socialProviders: socialProviders(),
+		account: {
+			// Last.fm-only accounts have a placeholder email, so linking can't require matching emails.
+			// Signing in with a provider that vouches for the email (Google, Microsoft, a verified GitHub or
+			// Discord address) signs into the account with that email even when the account never verified
+			// it, instead of asking to sign in first. The provider's proof wins: databaseHooks.account below
+			// clears whatever else could sign into that account. better-auth marks this option deprecated
+			// (its next minor makes the check unconditional); after that upgrade, only accounts with a
+			// verified email link this way again.
+			accountLinking: { enabled: true, allowDifferentEmails: true, requireLocalEmailVerified: false },
+			// In read-only mode, OAuth state lives in cookies and sign-in never refreshes tokens in Postgres.
+			...(readOnly ? { storeStateStrategy: "cookie" as const, updateAccountOnSignIn: false } : {}),
+		},
+		emailVerification: {
+			sendOnSignUp: mailEnabled(),
+			autoSignInAfterVerification: true,
+			sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
+				if (!mailEnabled() || user.email.endsWith("@lastfm.invalid")) return;
+				// Not awaited, so response timing doesn't reveal whether the address exists.
+				void sendVerificationEmail(user.email, url).catch(err => console.error("Verification email failed:", err instanceof Error ? err.message : err));
+			},
+		},
+		rateLimit: {
+			enabled: true,
+			...(readOnly ? { storage: "memory" as const } : {}),
+			customRules: {
+				"/sign-in/*": { window: 15 * MINUTE, max: 30 },
+				"/sign-up/*": { window: 15 * MINUTE, max: 5 },
+				"/request-password-reset": { window: 15 * MINUTE, max: 5 },
+				"/send-verification-email": { window: 15 * MINUTE, max: 5 },
+				"/passkey/*": { window: 15 * MINUTE, max: 60 },
+			},
+		},
+		advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"], trustedProxies: CLOUDFLARE_PROXIES } },
+		session: { expiresIn: 60 * 60 * 24 * 30, ...(readOnly ? { storeSessionInDatabase: false } : {}) },
+		plugins: [lastfmPlugin(), passkeyPlugin(), terbiumPlugin(userId => invalidateUser(userId)), handoffPlugin(), ...(!readOnly && process.env.BETTER_AUTH_API_KEY?.trim() ? [dash()] : [])],
+		hooks: {
+			// Removing the last passkey from an account with no other sign-in method would lock it out.
+			before: createAuthMiddleware(async ctx => {
+				if (ctx.path !== "/passkey/delete-passkey") return;
+				const session = await getSessionFromCtx(ctx);
+				if (!session) return;
+				const accounts = await ctx.context.internalAdapter.findAccounts(session.user.id);
+				if (accounts.length || canRecoverByEmail(session.user.email)) return;
+				const { rows } = await pool.query<{ n: string }>('select count(*) as n from passkey where "userId" = $1', [session.user.id]);
+				if (Number(rows[0]?.n) <= 1) throw new APIError("BAD_REQUEST", { message: "This passkey is your account's only way to sign in" });
+			}),
+		},
+		databaseHooks: {
+			user: {
+				create: {
+					...(readOnly ? { before: async () => false as const } : {}),
+					// Every account starts with a username, made from its display name; the user can change it.
+					after: async (user: { id: string; name: string }) => {
+						if (readOnly) return;
+						await assignBaseUsername(pool, user.id, user.name).catch(err => console.error("Couldn't give a new account a username:", err));
+					},
+				},
+				...(readOnly ? { update: { before: async () => false as const } } : {}),
+			},
+			account: {
+				create: {
+					...(readOnly ? { before: async () => false as const } : {}),
+					// A provider sign-in that linked itself into an account whose email was never verified (see
+					// accountLinking): someone may have registered that email first, so the provider's proof of
+					// it wins. Every other way in (password, passkeys, other providers, open sessions) is removed.
+					after: async (account: { id: string; userId: string; providerId: string }, ctx: AccountHookContext) => {
+						if (readOnly || !ctx || account.providerId === "credential") return;
+						const adapter = ctx.context.internalAdapter;
+						const user = await adapter.findUserById(account.userId);
+						if (!user || user.emailVerified) return;
+						// Linking from the account page while signed into it is the owner's own doing.
+						const session = await getSessionFromCtx(ctx).catch(() => null);
+						if (session?.user.id === account.userId) return;
+						const others = (await adapter.findAccounts(account.userId)).filter((a: { id: string }) => a.id !== account.id);
+						// A brand-new account has nothing else to clear.
+						if (!others.length) return;
+						for (const other of others) await adapter.deleteAccount(other.id);
+						await pool.query('delete from passkey where "userId" = $1', [account.userId]);
+						await adapter.deleteUserSessions(account.userId);
+						console.warn(`Provider sign-in took over unverified account ${account.userId}: removed ${others.length} other sign-in method(s), its passkeys and sessions`);
+					},
+				},
+				...(readOnly ? { update: { before: async () => false as const } } : {}),
+			},
+			session: {
+				create: {
+					// Banned accounts can't sign in.
+					before: async (session: { userId: string }) => ((await isBanned(pool, session.userId).catch(() => false)) ? false : undefined),
+				},
+			},
+		},
+	};
+};
+
+const createAuth = (pool: Pool, opts?: { readOnly?: boolean; secondaryStorage?: SecondaryStorage }) => betterAuth(authOptions(pool, opts));
 
 type Auth = ReturnType<typeof createAuth>;
 
 /** `tls` describes the connection for the log. */
-type AccountsContext = { auth: Auth; pool: Pool; tls: string };
+type AccountsContext = { auth: Auth; pool: Pool; tls: string; readOnly: boolean };
 
 const errorText = (err: unknown) => (err instanceof Error ? `${err.message}${(err as { code?: string }).code ? ` (${(err as { code?: string }).code})` : ""}` : String(err));
 
 /** One connect + migrate attempt. A failed attempt closes its pool, so retries don't pile up connections. */
 async function connectAccounts(url: string): Promise<AccountsContext> {
+	const readOnly = isReadOnlyDb();
 	const config = poolConfig(url);
 	const pool = new Pool(config);
 	// The server dropping an idle connection (a restart, an upgrade) is an 'error' on the pool, which
 	// ends the process when nothing listens. The pool replaces the connection on the next query.
 	pool.on("error", err => console.error(`Fracital Accounts: database connection lost: ${errorText(err)}`));
 	try {
-		// Migrate before constructing auth, which checks the schema on startup.
-		const { runMigrations } = await getMigrations(authOptions(pool));
-		await runMigrations();
-		const auth = createAuth(pool);
-		await pool.query(`create table if not exists fracital_settings (
-			user_id text primary key references "user"(id) on delete cascade,
-			value text not null,
-			updated_at timestamptz not null default now()
-		)`);
-		await pool.query(`create table if not exists fracital_saved_artists (
-			user_id text not null references "user"(id) on delete cascade,
-			artist_id text not null,
-			name text not null,
-			picture text not null default '',
-			created_at timestamptz not null default now(),
-			primary key (user_id, artist_id)
-		)`);
-		await pool.query(`create table if not exists fracital_saved_items (
-			user_id text not null references "user"(id) on delete cascade,
-			kind text not null,
-			item_id text not null,
-			data jsonb not null,
-			created_at timestamptz not null default now(),
-			primary key (user_id, kind, item_id)
-		)`);
-		await pool.query(`create table if not exists fracital_game_saves (
-			user_id text not null references "user"(id) on delete cascade,
-			game_key text not null,
-			title text not null,
-			hash text not null,
-			data text not null,
-			size integer not null,
-			updated_at timestamptz not null default now(),
-			primary key (user_id, game_key)
-		)`);
-		await migrateArtistTables(pool);
-		await migrateGameEvents(pool);
-		await migrateBilling(pool);
-		// ListenBrainz isn't a sign-in method, so its link lives here instead of in "account".
-		// An empty token means ListenBrainz rejected it; the row stays so a reconnect keeps the account.
-		await pool.query(`create table if not exists fracital_listenbrainz (
-			user_id text primary key references "user"(id) on delete cascade,
-			username text not null unique,
-			token text not null,
-			updated_at timestamptz not null default now()
-		)`);
-		await migratePresence(pool);
-		await migratePlaylists(pool);
-		await migrateSocial(pool);
-		await migrateComments(pool);
-		await migrateProfiles(pool);
-		await migrateStreaks(pool);
-		await migrateActivity(pool);
-		await migrateHistoryBackup(pool);
-		await migrateBlog(pool);
-		await migrateExports(pool);
+		const secondaryStorage = readOnly ? createMemorySecondaryStorage() : undefined;
+		if (readOnly) {
+			const { rows: roRows } = await pool.query<{ ro: string }>("select current_setting('default_transaction_read_only') as ro");
+			if (roRows[0]?.ro !== "on") throw new Error("DATABASE_READ_ONLY is set, but Postgres did not enable default_transaction_read_only=on");
+		} else {
+			// Migrate before constructing auth, which checks the schema on startup.
+			const { runMigrations } = await getMigrations(authOptions(pool, { readOnly: false }));
+			await runMigrations();
+		}
+		const auth = createAuth(pool, { readOnly, secondaryStorage });
+		if (!readOnly) {
+			await pool.query(`create table if not exists fracital_settings (
+				user_id text primary key references "user"(id) on delete cascade,
+				value text not null,
+				updated_at timestamptz not null default now()
+			)`);
+			await pool.query(`create table if not exists fracital_saved_artists (
+				user_id text not null references "user"(id) on delete cascade,
+				artist_id text not null,
+				name text not null,
+				picture text not null default '',
+				created_at timestamptz not null default now(),
+				primary key (user_id, artist_id)
+			)`);
+			await pool.query(`create table if not exists fracital_saved_items (
+				user_id text not null references "user"(id) on delete cascade,
+				kind text not null,
+				item_id text not null,
+				data jsonb not null,
+				created_at timestamptz not null default now(),
+				primary key (user_id, kind, item_id)
+			)`);
+			await pool.query(`create table if not exists fracital_game_saves (
+				user_id text not null references "user"(id) on delete cascade,
+				game_key text not null,
+				title text not null,
+				hash text not null,
+				data text not null,
+				size integer not null,
+				updated_at timestamptz not null default now(),
+				primary key (user_id, game_key)
+			)`);
+			await migrateArtistTables(pool);
+			await migrateGameEvents(pool);
+			await migrateBilling(pool);
+			// ListenBrainz isn't a sign-in method, so its link lives here instead of in "account".
+			// An empty token means ListenBrainz rejected it; the row stays so a reconnect keeps the account.
+			await pool.query(`create table if not exists fracital_listenbrainz (
+				user_id text primary key references "user"(id) on delete cascade,
+				username text not null unique,
+				token text not null,
+				updated_at timestamptz not null default now()
+			)`);
+			await migratePresence(pool);
+			await migratePlaylists(pool);
+			await migrateSocial(pool);
+			await migrateComments(pool);
+			await migrateProfiles(pool);
+			await migrateStreaks(pool);
+			await migrateActivity(pool);
+			await migrateHistoryBackup(pool);
+			await migrateBlog(pool);
+			await migrateStore(pool);
+			await migrateFeedback(pool);
+			await migrateAnnouncements(pool);
+			await migrateExports(pool);
+		}
 		// What the log's "ready" line reports: whether this connection is encrypted (it is always verified when it is).
 		const { rows } = await pool.query<{ ssl: boolean; version: string | null }>("select ssl, version from pg_stat_ssl where pid = pg_backend_pid()");
 		const tls = rows[0]?.ssl ? `${rows[0].version}, certificate verified${typeof config.ssl === "object" && config.ssl.ca ? " against DATABASE_CA" : ""}` : "no TLS";
-		// Play/listener counts survive restarts and are shared between deploys on the same database.
-		await pool.query(`create table if not exists fracital_stat_cache (
-			key text primary key,
-			value jsonb,
-			updated_at timestamptz not null default now()
-		)`);
+		if (!readOnly) {
+			// Play/listener counts survive restarts and are shared between deploys on the same database.
+			await pool.query(`create table if not exists fracital_stat_cache (
+				key text primary key,
+				value jsonb,
+				updated_at timestamptz not null default now()
+			)`);
+		}
 		setStatStore({
 			get: async key => {
 				const { rows } = await pool.query<{ value: unknown; updated_at: Date }>("select value, updated_at from fracital_stat_cache where key = $1", [key]);
 				return rows[0] ? { value: rows[0].value, at: rows[0].updated_at.getTime() } : null;
 			},
-			set: async (key, value) => {
-				await pool.query("insert into fracital_stat_cache (key, value, updated_at) values ($1, $2, now()) on conflict (key) do update set value = excluded.value, updated_at = now()", [key, JSON.stringify(value)]);
-			},
+			set: readOnly
+				? async () => {}
+				: async (key, value) => {
+						await pool.query("insert into fracital_stat_cache (key, value, updated_at) values ($1, $2, now()) on conflict (key) do update set value = excluded.value, updated_at = now()", [key, JSON.stringify(value)]);
+					},
 		});
-		return { auth, pool, tls };
+		return { auth, pool, tls, readOnly };
 	} catch (err) {
 		await pool.end().catch(() => {});
 		throw err;
@@ -440,9 +511,13 @@ function accountsLoop() {
 		onReady: n => {
 			const ctx = loop.current();
 			if (!ctx) return;
-			console.log(`Fracital Accounts ready (${ctx.tls}${n > 1 ? `, after ${n} attempts` : ""})`);
+			console.log(`Fracital Accounts ready (${ctx.readOnly ? "READ-ONLY, " : ""}${ctx.tls}${n > 1 ? `, after ${n} attempts` : ""})`);
+			if (ctx.readOnly) return;
 			// Deleted accounts' downloadable copies are erased after 30 days.
 			setInterval(() => void purgeExpiredExports(ctx.pool), 6 * 60 * 60 * 1000).unref();
+			// Live Lounge & Feed clear daily (24h); DMs clear after 7d (free) or up to 30d (Premium).
+			void purgeExpiredSocial(ctx.pool);
+			setInterval(() => void purgeExpiredSocial(ctx.pool), 60 * 60 * 1000).unref();
 			void backfillUsernames(ctx.pool).catch(err => console.error("Username backfill failed:", err));
 		},
 	});
@@ -603,6 +678,19 @@ export function getAccountsApp() {
 	if (app) return app;
 	app = new Hono<Env>();
 
+	// In DATABASE_READ_ONLY=1 mode, reject all mutating DB API requests cleanly while still letting
+	// users sign in/out (sessions live in local memory) and run read-only POST lookups.
+	const READ_ONLY_DB_PATH = /^\/api\/(auth|me|admin|artist-profile|artist-media|play-event|game-event|export|comments|profiles|profile-media|blog|promo|store|billing|hub|complete|for-you)(\/|$)/;
+	const READ_ONLY_ALLOWED_POST = /^\/api\/(auth\/sign-in\/.+|auth\/sign-out|auth\/terbium\/sign-in|me\/stats\/tracks|me\/lastfm\/refresh)$/;
+	app.use("*", async (c, next) => {
+		if (isReadOnlyDb() && READ_ONLY_DB_PATH.test(c.req.path) && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+			if (!(c.req.method === "POST" && READ_ONLY_ALLOWED_POST.test(c.req.path))) {
+				return c.json({ error: "Database is in read-only mode (DATABASE_READ_ONLY=1)" }, 403);
+			}
+		}
+		await next();
+	});
+
 	// Popup landing page for Last.fm and OAuth sign-in: tells the opener how it went, then closes.
 	// OAuth errors arrive as ?error=<code> from better-auth.
 	const popupDone = (type: string, title: string) => (c: Context<Env>) => {
@@ -663,10 +751,11 @@ else setTimeout(() => location.replace("/"), 1500);
 		});
 	});
 
-	// The running promo (streaks.ts), for the home page's notice: public, so signed-out visitors hear about it too.
+	// Running promos (streaks.ts), for the home page's notice: public, so signed-out visitors hear about them too.
 	app.get("/api/promo", async c => {
 		const ctx = await init();
-		return c.json({ promo: ctx ? await publicPromo(ctx.pool).catch(() => null) : null });
+		const promos = ctx ? await publicPromos(ctx.pool).catch(() => []) : [];
+		return c.json({ promo: promos[0] ?? null, promos });
 	});
 
 	app.on(["GET", "POST"], "/api/auth/*", async c => {
@@ -702,6 +791,9 @@ else setTimeout(() => location.replace("/"), 1500);
 	registerActivityRoutes(app);
 	registerHistoryBackupRoutes(app);
 	registerBlogRoutes(app, { init });
+	registerStoreRoutes(app, { init, down: accountsDown });
+	registerFeedbackRoutes(app, { init, down: accountsDown });
+	registerAnnouncementRoutes(app, { init, down: accountsDown });
 	registerBillingRoutes(app, { init, down: accountsDown });
 
 	type Ctx = { get: <K extends keyof Env["Variables"]>(k: K) => Env["Variables"][K] };

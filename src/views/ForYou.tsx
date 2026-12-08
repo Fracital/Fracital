@@ -38,7 +38,7 @@ const ForYou = () => {
 	const playPicks = (index: number) => useMusicStore.getState().playList(music.picks.map(trackToFracital), index);
 	const games = [...data.games.recent, ...data.games.favorites, ...data.games.trending.map(t => t.installed).filter((g): g is NonNullable<typeof g> => !!g && !data.games.recent.includes(g) && !data.games.favorites.includes(g))];
 	const trendingPlayers = new Map(data.games.trending.map(t => [t.key, t.players]));
-	const empty = !data.jumpBackIn.length && !games.length && !music.picks.length && !music.artists.length && !data.sites.length;
+	const empty = !data.jumpBackIn.length && !data.recommendedSites.length && !games.length && !music.picks.length && !music.artists.length && !data.sites.length;
 
 	return (
 		<div className="flex w-full max-w-5xl flex-col gap-6">
@@ -69,9 +69,14 @@ const ForYou = () => {
 					<ArtistTile key={a.name} name={a.name} picture={a.picture} because={a.because} />
 				))}
 			</Shelf>
-			<Shelf title={<HolyText text="Sites for you" />} dark={dark}>
+			<Shelf title={<HolyText text="Your frequent sites" />} dark={dark}>
 				{data.sites.map(site => (
 					<SiteTile key={site.canonical} url={site.url} title={site.title} icon={site.icon} />
+				))}
+			</Shelf>
+			<Shelf title={<HolyText text="Sites you might like" />} dark={dark}>
+				{data.recommendedSites.map(site => (
+					<SiteTile key={site.host} url={site.url} title={site.title} subtitle={site.tagline} because={site.because} color={site.color} />
 				))}
 			</Shelf>
 		</div>

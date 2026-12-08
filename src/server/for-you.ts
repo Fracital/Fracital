@@ -15,7 +15,67 @@ import { artistTopTracks, findDeezerArtist, type RadioTrack, relatedArtists } fr
 const MUSIC_API = "/api/music";
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX = 5000;
+const ICON_CACHE_TTL_MS = 24 * 60 * 60_000;
+const ICON_MISS_TTL_MS = 30 * 60_000;
+const ICON_CACHE_MAX = 600;
 const LISTENER = /^[\w-]{8,64}$/;
+const PUBLIC_HOST = /^(?!localhost$)(?!.*\.(?:local|internal|lan|home)$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+interface CachedIcon {
+	at: number;
+	ok: boolean;
+	contentType: string;
+	body: Uint8Array;
+}
+
+const iconCache = new Map<string, CachedIcon>();
+
+const isSafePublicHost = (raw: string): string | null => {
+	const host = raw.trim().toLowerCase().replace(/^www\./, "");
+	if (!host || host.length > 253 || !PUBLIC_HOST.test(host)) return null;
+	// Reject raw IPv4 / numeric-only TLDs.
+	if (/^\d+(?:\.\d+)*$/.test(host)) return null;
+	return host;
+};
+
+async function fetchImageUrl(url: string, timeoutMs = 4000): Promise<{ contentType: string; body: Uint8Array } | null> {
+	const ctrl = new AbortController();
+	const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+	try {
+		const res = await fetch(url, {
+			signal: ctrl.signal,
+			redirect: "follow",
+			headers: { "User-Agent": "Mozilla/5.0 (compatible; FracitalIconBot/1.0)" },
+		});
+		if (!res.ok) return null;
+		const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+		if (!ct.startsWith("image/")) return null;
+		const buf = new Uint8Array(await res.arrayBuffer());
+		if (buf.byteLength < 64 || buf.byteLength > 512 * 1024) return null;
+		return { contentType: ct, body: buf };
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function resolveHighResIcon(host: string): Promise<{ contentType: string; body: Uint8Array } | null> {
+	// 1. Google's high-res 128px favicon service; tiny (<900B) responses are usually its generic 16px globe fallback.
+	const g128 = await fetchImageUrl(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`);
+	if (g128 && g128.body.byteLength >= 900) return g128;
+
+	// 2. Site's own high-res apple-touch-icon (typically 180x180 PNG).
+	const touch = await fetchImageUrl(`https://${host}/apple-touch-icon.png`, 3000);
+	if (touch && touch.body.byteLength >= 500) return touch;
+
+	// 3. DuckDuckGo icon service (often sharper than raw 16px .ico).
+	const ddg = await fetchImageUrl(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`, 3500);
+	if (ddg && ddg.body.byteLength >= 400) return ddg;
+
+	// 4. Fall back to whatever Google returned if non-empty.
+	return g128;
+}
 
 export async function migrateGameEvents(pool: Pool) {
 	await pool.query(`create table if not exists game_play_events (
@@ -161,6 +221,34 @@ export function registerForYouRoutes(app: Hono<Env>, { init }: Deps) {
 		const dup = await ctx.pool.query("select 1 from game_play_events where listener = $1 and game_key = $2 and at > now() - interval '10 minutes' limit 1", [listener, key]);
 		if (!dup.rows.length) await ctx.pool.query("insert into game_play_events (game_key, title, listener, user_id) values ($1, $2, $3, $4)", [key, title, listener, session?.user.id ?? null]);
 		return c.json({ ok: true });
+	});
+
+	// GET /api/for-you/icon?host=<domain>: server-fetched high-res site icon (cached 24h) so tiles stay crisp.
+	app.get("/api/for-you/icon", async c => {
+		const host = isSafePublicHost(c.req.query("host") ?? "");
+		if (!host) return c.body(null, 400);
+
+		const hit = iconCache.get(host);
+		const now = Date.now();
+		if (hit && now - hit.at < (hit.ok ? ICON_CACHE_TTL_MS : ICON_MISS_TTL_MS)) {
+			if (!hit.ok) return c.body(null, 404);
+			return new Response(hit.body.slice(), {
+				status: 200,
+				headers: { "Content-Type": hit.contentType, "Cache-Control": "public, max-age=86400" },
+			});
+		}
+
+		const icon = await resolveHighResIcon(host);
+		if (iconCache.size >= ICON_CACHE_MAX) iconCache.delete(iconCache.keys().next().value as string);
+		if (!icon) {
+			iconCache.set(host, { at: now, ok: false, contentType: "", body: new Uint8Array(0) });
+			return c.body(null, 404);
+		}
+		iconCache.set(host, { at: now, ok: true, contentType: icon.contentType, body: icon.body });
+		return new Response(icon.body.slice(), {
+			status: 200,
+			headers: { "Content-Type": icon.contentType, "Cache-Control": "public, max-age=86400" },
+		});
 	});
 
 	// GET /api/for-you?listener=<id>: the listener's (and, signed in, the account's) picks. Cached 10 minutes.

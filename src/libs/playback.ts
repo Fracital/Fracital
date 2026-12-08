@@ -1,8 +1,10 @@
 import { createId } from "@paralleldrive/cuid2";
+import { create } from "zustand";
 import { useMusicStore, usePlaybackStore, useTabsStore } from "../store";
 
 let audioEl: HTMLAudioElement | null = null;
 let audioCtx: AudioContext | null = null;
+let playbackEpoch = 0;
 
 /** Called by QuickPlayer, which owns the one <audio> element and its Web Audio graph. */
 export const registerAudio = (audio: HTMLAudioElement | null, context?: AudioContext | null) => {
@@ -11,6 +13,9 @@ export const registerAudio = (audio: HTMLAudioElement | null, context?: AudioCon
 };
 
 export const getAudio = () => audioEl;
+
+export const bumpPlaybackEpoch = () => ++playbackEpoch;
+export const getPlaybackEpoch = () => playbackEpoch;
 
 /** Something else playing the song for now: a music video with its own audio (Now Playing's Video mode). */
 export interface PlaybackOwner {
@@ -26,6 +31,10 @@ let owner: PlaybackOwner | null = null;
 /** While set, the transport controls drive `next` instead of the <audio> element. */
 export const setPlaybackOwner = (next: PlaybackOwner | null) => {
 	owner = next;
+	if (next) {
+		playbackEpoch++;
+		audioEl?.pause();
+	}
 };
 
 let playGate: (() => boolean) | null = null;
@@ -35,23 +44,77 @@ export const setPlayGate = (gate: (() => boolean) | null) => {
 	playGate = gate;
 };
 
+/**
+ * Active lock reasons preventing the music player from playing (e.g. "artist-video").
+ * Any component playing its own media can acquire a lock via `blockPlayback(reason)` so
+ * the background audio player cannot start, retry, or auto-advance over it.
+ */
+export const usePlaybackBlock = create<{ reasons: string[] }>(() => ({ reasons: [] }));
+
+/** True when any lock or gate currently prevents playback (both <audio> and any PlaybackOwner). */
+export const isPlaybackBlocked = (): boolean => usePlaybackBlock.getState().reasons.length > 0 || !!playGate?.();
+
+/** True when the <audio> element itself must not play (blocked or superseded by a PlaybackOwner). */
+export const isAudioBlocked = (): boolean => isPlaybackBlocked() || !!owner;
+
+/**
+ * Prevents the music player from playing until the returned release function (or `unblockPlayback(reason)`) is called.
+ * Immediately pauses any active playback and invalidates in-flight audio.play() promises.
+ */
+export const blockPlayback = (reason: string): (() => void) => {
+	usePlaybackBlock.setState(s => (s.reasons.includes(reason) ? s : { reasons: [...s.reasons, reason] }));
+	playbackEpoch++;
+	if (owner) owner.pause();
+	audioEl?.pause();
+	usePlaybackStore.setState({ isPlaying: false, buffering: false });
+	return () => unblockPlayback(reason);
+};
+
+/** Releases a playback lock previously acquired with `blockPlayback(reason)`. */
+export const unblockPlayback = (reason: string): void => {
+	usePlaybackBlock.setState(s => (s.reasons.includes(reason) ? { reasons: s.reasons.filter(r => r !== reason) } : s));
+};
+
 export const play = async () => {
-	if (playGate?.()) return;
+	if (isPlaybackBlocked() || !useMusicStore.getState().currentTrack) {
+		audioEl?.pause();
+		return;
+	}
 	if (owner) return owner.play();
-	if (!audioEl) return;
+	if (!audioEl || !audioEl.getAttribute("src")) return;
+	const epoch = playbackEpoch;
 	if (audioCtx?.state === "suspended") await audioCtx.resume();
+	if (isAudioBlocked() || epoch !== playbackEpoch || !useMusicStore.getState().currentTrack || !audioEl.getAttribute("src")) return;
 	await audioEl.play();
+	if (isAudioBlocked() || epoch !== playbackEpoch || !useMusicStore.getState().currentTrack) {
+		audioEl.pause();
+		usePlaybackStore.getState().setIsPlaying(false);
+		return;
+	}
 	usePlaybackStore.getState().setIsPlaying(true);
 };
 
 export const pause = () => {
-	if (owner) return owner.pause();
+	playbackEpoch++;
+	if (owner) owner.pause();
 	audioEl?.pause();
-	usePlaybackStore.getState().setIsPlaying(false);
+	usePlaybackStore.setState({ isPlaying: false, buffering: false });
+};
+
+/** Completely stops playback and aborts any in-flight buffering/network load on the <audio> element. */
+export const stopPlayback = () => {
+	playbackEpoch++;
+	if (owner) owner.pause();
+	if (audioEl) {
+		audioEl.pause();
+		audioEl.removeAttribute("src");
+		audioEl.load();
+	}
+	usePlaybackStore.setState({ isPlaying: false, buffering: false, failedTrackId: null, currentTime: 0, duration: 0, durationTrackId: null });
 };
 
 export const togglePlay = async () => {
-	if (playGate?.()) return;
+	if (isPlaybackBlocked()) return;
 	if (owner) return owner.paused() ? owner.play() : owner.pause();
 	if (!audioEl) return;
 	if (audioEl.paused) await play();
@@ -97,7 +160,7 @@ export const formatTime = (time: number): string => {
 	return hours > 0 ? `${hours}:${minutes.toString().padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
 };
 
-export type PlayerMode = "video" | "cover" | "lyrics" | "queue" | "credits" | "info" | "comments";
+export type PlayerMode = "video" | "cover" | "lyrics" | "queue" | "info" | "comments";
 
 export const PLAYER_PAGE = "player";
 
@@ -106,7 +169,7 @@ export const isPlayerUrl = (url: string | undefined) => !!url && /^about:(player
 
 export const playerUrl = (mode: PlayerMode) => (mode === "cover" ? "about:music?player" : `about:music?player&${mode}`);
 
-export const parsePlayerMode = (query: string | undefined): PlayerMode => (query === "video" || query === "lyrics" || query === "queue" || query === "credits" || query === "info" || query === "comments" ? query : "cover");
+export const parsePlayerMode = (query: string | undefined): PlayerMode => (query === "credits" ? "info" : query === "video" || query === "lyrics" || query === "queue" || query === "info" || query === "comments" ? query : "cover");
 
 /** The Now Playing tab is titled after the song. */
 export const nowPlayingTitle = () => useMusicStore.getState().currentTrack?.title || "Now Playing";

@@ -1,10 +1,9 @@
-import { unrewriteUrl } from "@mercuryworkshop/scramjet";
-import type { Frame } from "@mercuryworkshop/scramjet-controller";
 import { memo, useCallback, useEffect, useRef } from "react";
 import { applyPageStyles, runPageScripts } from "../extensions/runtime";
-import { ExtensionsPlugin } from "../extensions/scramjet";
-import { HistoryUrlPlugin } from "../libs/historyUrlPlugin";
 import { attachAdSwap } from "../libs/adSwap";
+import { clearNativeAdSlot, syncNativeAdSlot } from "../libs/nativeAdSlots";
+import { createSj2Frame } from "../libs/scramjetEngine";
+import { createSj3Frame } from "../libs/scramjet3Engine";
 import { decodeUvUrl, encodeUvUrl, UV_PREFIX } from "../libs/uvEngine";
 import { useTabAudioStore, useTabLoadingStore, useTabsStore } from "../store";
 
@@ -24,8 +23,8 @@ interface ExternalSiteProps {
 	className?: string;
 	current?: boolean;
 	id: string;
-	/** Scramjet (default) or UV: both load into a plain iframe and are read the same way. */
-	engine?: "sj" | "uv";
+	/** Scramjet v2 (default), Scramjet v3, or UV: all load into a plain iframe and are read the same way. */
+	engine?: "sj" | "sj3" | "uv";
 }
 
 /** What the view needs from an engine: where its URLs live, how to open one, and how to read one back. */
@@ -136,7 +135,7 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const currentRef = useRef(current);
 	currentRef.current = current;
-	const sjFrameRef = useRef<Frame | null>(null);
+	const sjFrameRef = useRef<{ element: HTMLIFrameElement } | null>(null);
 	const engineFrameRef = useRef<EngineFrame | null>(null);
 	const navigatedUrlRef = useRef<string | undefined>(undefined);
 	const updateTab = useTabsStore(state => state.updateTab);
@@ -158,12 +157,21 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 			engineFrameRef.current ??= { prefix: UV_PREFIX, go: target => void (iframe.src = encodeUvUrl(target)), unrewrite: href => decodeUvUrl(href) ?? href };
 			return engineFrameRef.current;
 		}
-		const controller = window.scramjetController;
-		if (!controller) return null;
+		if (engine === "sj3") {
+			if (sjFrameRef.current?.element !== iframe) {
+				const created = createSj3Frame(iframe);
+				if (!created) return null;
+				sjFrameRef.current = created.frame;
+				engineFrameRef.current = { prefix: created.frame.prefix, go: target => created.frame.go(target), unrewrite: created.unrewrite };
+				navigatedUrlRef.current = undefined;
+			}
+			return engineFrameRef.current;
+		}
 		if (sjFrameRef.current?.element !== iframe) {
-			const frame = controller.createFrame(iframe, { plugins: [new ExtensionsPlugin(), new HistoryUrlPlugin()] });
-			sjFrameRef.current = frame;
-			engineFrameRef.current = { prefix: frame.prefix, go: target => frame.go(target), unrewrite: href => unrewriteUrl(href, frame.context) };
+			const created = createSj2Frame(iframe);
+			if (!created) return null;
+			sjFrameRef.current = created.frame;
+			engineFrameRef.current = { prefix: created.frame.prefix, go: target => created.frame.go(target), unrewrite: created.unrewrite };
 			navigatedUrlRef.current = undefined;
 		}
 		return engineFrameRef.current;
@@ -207,6 +215,9 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 				if (!frame || !href || href === "about:blank" || href === "about:srcdoc") return;
 				const title = doc?.title || "New Tab";
 				if (href === shownHref && title === shownTitle) return;
+				const store = useTabsStore.getState();
+				const tab = store.tabs.find(t => t.id === id);
+				if (!tab || tab.url.startsWith("about:")) return;
 				shownHref = href;
 				shownTitle = title;
 				const realUrl = frame.unrewrite(href);
@@ -216,7 +227,6 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 					icon,
 					displayUrl: realUrl,
 				});
-				const store = useTabsStore.getState();
 				const history = store.getHistory(id) ?? [];
 				const index = store.getHistoryIndex(id);
 				if (kind === "pop") {
@@ -352,12 +362,13 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 				const frame = engineFrameRef.current;
 				const realUrl = frame ? frame.unrewrite(loadedHref) : loadedHref;
 				attachAdSwap(iframe.contentWindow, realUrl);
+				syncNativeAdSlot(iframe.contentDocument, realUrl, Boolean(currentRef.current));
 			}
 		};
 
 		// Titles change after a single-page navigation, and some URL changes (location.hash) make no history call.
 		const poll = window.setInterval(() => {
-			if (!currentRef.current) return;
+			if (!currentRef.current || document.hidden) return;
 			try {
 				const href = iframe.contentWindow?.location?.href;
 				if (href && href !== shownHref) sync("push");
@@ -400,8 +411,23 @@ const ExternalSite = ({ url, navNonce, className, current, id, engine = "sj" }: 
 			window.clearInterval(poll);
 			window.removeEventListener("reload-tab", reloadTab);
 			iframe.removeEventListener("load", handleLoad);
+			try {
+				clearNativeAdSlot(iframe.contentDocument);
+			} catch {
+				// ignore
+			}
 		};
 	}, [url, updateTab, id, getSjFrame, setLoading]);
+
+	useEffect(() => {
+		if (!current) {
+			try {
+				clearNativeAdSlot(frameRef.current?.contentDocument);
+			} catch {
+				// ignore
+			}
+		}
+	}, [current]);
 
 	return (
 		<>

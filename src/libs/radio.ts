@@ -8,8 +8,11 @@ import { create } from "zustand";
 import { useMusicStore } from "../store";
 import type { Track } from "../types";
 import { getRadio, trackToFracital } from "./music-service";
-import { pause } from "./playback";
+import { cancelAdBreak } from "./music-ads";
+import { stopPlayback } from "./playback";
 import { feedbackKey, usePlaylistStore } from "./playlists";
+
+export const QUEUE_CLEARED_EVENT = "music-queue-cleared";
 
 const PREFS_KEY = "fracital:radio";
 
@@ -91,20 +94,44 @@ function recentKeys(): Set<string> {
  */
 export async function startRadio(artist: string, title?: string, song?: Track): Promise<void> {
 	const gen = ++generation;
-	useRadioStore.setState({ loading: true, error: null });
+	const recent = recentKeys();
+	let startedTrack: Track | null = null;
+	if (song) {
+		startedTrack = { ...song, id: createId(), radio: true };
+		selfStartedId = startedTrack.id;
+		// Starting from a song we already have plays it immediately while its station loads.
+		useMusicStore.getState().playTrack(startedTrack);
+		useMusicStore.setState({ queue: [] });
+		useRadioStore.setState({ active: true, seed: { artist, title }, loading: true, error: null });
+	} else {
+		useRadioStore.setState({ loading: true, error: null });
+	}
 	try {
-		const recent = recentKeys();
-		const [opener, ...others] = await fetchStation(artist, title, new Set());
+		const fetched = await fetchStation(artist, title, new Set());
 		if (gen !== generation) return;
-		if (!opener) throw new Error("Couldn't build a station for that");
+		if (startedTrack && useMusicStore.getState().currentTrack?.id !== startedTrack.id) return;
 		const { length } = useRadioStore.getState();
+		if (startedTrack) {
+			const openerKey = songKey(startedTrack.title, primaryArtist(startedTrack));
+			const rest = fetched
+				.filter(t => {
+					const k = songKey(t.title, t.artist);
+					return k !== openerKey && !recent.has(k);
+				})
+				.slice(0, Math.max(0, length - 1))
+				.map(t => ({ ...trackToFracital(t), id: createId(), radio: true }));
+			const userQueued = useMusicStore.getState().queue.filter(t => !t.radio && t.id !== startedTrack!.id);
+			useMusicStore.setState({ queue: [...userQueued, ...rest] });
+			return;
+		}
+		const [opener, ...others] = fetched;
+		if (!opener) throw new Error("Couldn't build a station for that");
 		// The opener (your chosen song) always plays; the rest skips anything played recently.
 		const tracks = [opener, ...others.filter(t => !recent.has(songKey(t.title, t.artist)))];
 		const [matched, ...rest] = tracks.slice(0, length).map(t => ({ ...trackToFracital(t), id: createId(), radio: true }));
-		const first: Track = song ? { ...song, id: createId(), radio: true } : matched;
-		selfStartedId = first.id;
+		selfStartedId = matched.id;
 		// Starting a station is a fresh start: it replaces whatever was queued.
-		useMusicStore.getState().playTrack(first);
+		useMusicStore.getState().playTrack(matched);
 		useMusicStore.setState({ queue: rest });
 		useRadioStore.setState({ active: true, seed: { artist, title } });
 	} catch (err) {
@@ -150,7 +177,7 @@ async function topUp(): Promise<void> {
 		const avoid = recentKeys();
 		for (const t of queued) avoid.add(songKey(t.title, primaryArtist(t)));
 		const tracks = await fetchStation(seed.artist, seed.title, avoid);
-		if (gen !== generation) return;
+		if (gen !== generation || !useMusicStore.getState().currentTrack) return;
 		const more = tracks.slice(0, Math.max(TOP_UP_BELOW, length - queued.length)).map(t => ({ ...trackToFracital(t), id: createId(), radio: true }));
 		useMusicStore.setState(s => ({ queue: [...s.queue, ...more] }));
 	} catch (err) {
@@ -176,18 +203,28 @@ export function stopRadio(): void {
 
 let retuneTimer = 0;
 let started = false;
+let clearing = false;
 
 /**
- * Empties the whole queue, the playing song included (it stops). Cancels any radio refresh still loading, and the
- * restart the station schedules when the music runs out, so neither refills it a moment later. Radio stays on for
- * the next song played.
+ * Empties the whole queue, the playing song included (it stops). Cancels any radio refresh still loading,
+ * aborts in-flight audio buffering/retries, ends any ad break, and tells all music UIs to hide.
  */
 export function clearQueue(): void {
 	generation++;
-	pause();
-	useMusicStore.getState().clearQueue();
+	selfStartedId = null;
 	window.clearTimeout(retuneTimer);
-	useRadioStore.setState({ loading: false, seed: null });
+	clearing = true;
+	try {
+		useRadioStore.setState({ loading: false, seed: null, error: null });
+		cancelAdBreak();
+		// Clear the store BEFORE unloading <audio> so no media event can see a stale currentTrack.
+		useMusicStore.getState().clearQueue();
+		stopPlayback();
+	} finally {
+		clearing = false;
+		window.clearTimeout(retuneTimer);
+	}
+	window.dispatchEvent(new Event(QUEUE_CLEARED_EVENT));
 }
 
 /** Wires radio to the player. Called once at startup. */
@@ -195,7 +232,7 @@ export function initRadio(): void {
 	if (started) return;
 	started = true;
 	useMusicStore.subscribe((music, prev) => {
-		if (!useRadioStore.getState().active) return;
+		if (clearing || !useRadioStore.getState().active) return;
 		const now = music.currentTrack;
 		if (now?.id === prev.currentTrack?.id) return;
 		if (now && now.id === selfStartedId) {

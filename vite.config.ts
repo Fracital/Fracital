@@ -7,9 +7,12 @@ import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { stompPath } from "@sysce/stomp/path";
 import { maskAdblockSnapshot } from "@sysce/stomp/snapshot";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { holyWispVite } from "holywisp/vite";
 import { isWebOS } from "./src/types.ts";
 import { cloakRouting } from "./src/server/cloak-routing.ts";
+import { parseSponsorCards, toClientSponsorCards } from "./src/server/ad-cards.ts";
+import { AD_FRAME_PATH, renderAdFrameHtml, resolveAdFrameOrigin } from "./src/server/ad-tag.ts";
 import { acceptedRelayPath, RELAY_OPTIONS } from "./src/server/relay-gate.ts";
 import { musicApi } from "./src/server/music-api.ts";
 import { buildObfuscatorPlugin } from "./src/server/build-obfuscator-plugin.ts";
@@ -21,6 +24,10 @@ import { assetNames } from "./src/server/asset-names.ts";
 // boot (`assets`), so no served URL carries the package name. Keep this map in
 // step with STOMP_DIRECTORY / STOMP_ASSETS in src/libs/stompEngine.ts.
 const STOMP_DIR = "vendor/rt";
+// Scramjet v3 ships in its own neutral directory and service worker scope so it
+// runs cleanly alongside Scramjet v2 without colliding on paths or workers.
+const SJ3_DIR = "vendor/s3";
+const SJ3_SRC = "vendor/scramjet3";
 // Every file of the engine carries this build's stamp in its name (sw.js is
 // served as sw.<stamp>.js), and the app is told the stamp (__BUILD_STAMP__).
 // The files of two builds do not work together: the proxy transform gives
@@ -77,10 +84,11 @@ const stripSourceMap = (content: string | Buffer) => content.toString().replace(
 
 // UV: the bundle, its service worker, and the client and handler a proxied
 // page loads, under neutral stamped names (pages load them, so two builds'
-// files must never meet). UV_PREFIX and the shared worker's name are also in
-// src/libs/uvEngine.ts.
+// files must never meet). UV ships its own scoped service worker under
+// vendor/pv/ so it boots lazily only when selected (src/libs/uvEngine.ts).
 const UV_DIR = "node_modules/@titaniumnetwork-dev/ultraviolet/dist";
-const UV_PREFIX = "/~/v/";
+const UV_SW_DIR = "vendor/pv";
+const UV_PREFIX = "/vendor/pv/p/";
 const UV_FILES: [string, string][] = [
 	["uv.bundle.js", stamped("pk.js")],
 	["uv.sw.js", stamped("pw.js")],
@@ -136,7 +144,7 @@ export default defineConfig({
 					if (id.startsWith("\0")) return "rt";
 					if (!id.includes("node_modules")) return undefined;
 					// Pure public third-party core runtime: zero app or proxy strings.
-					if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|zustand|@noble\/ciphers|@noble\/hashes|@paralleldrive\/cuid2|clsx|tailwind-merge)\//.test(id)) {
+					if (/node_modules\/(react|react-dom|scheduler|zustand|@noble\/ciphers|@noble\/hashes|@paralleldrive\/cuid2|clsx|tailwind-merge)\//.test(id)) {
 						return "v-core";
 					}
 					// Pure public icon libraries.
@@ -231,6 +239,66 @@ export default defineConfig({
 							rename: { stripBase: true, name: stamped("ctl.frame.js") },
 							overwrite: true,
 						},
+						// Scramjet v3: vendored under its own neutral directory and SW scope
+						// (src/libs/scramjet3Engine.ts), booted lazily when the user picks it.
+						{
+							src: `${SJ3_SRC}/scramjet.js`,
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("core.js") },
+							overwrite: true,
+							transform: stripSourceMap,
+						},
+						{
+							src: `${SJ3_SRC}/scramjet.wasm`,
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("core.wasm") },
+							overwrite: true,
+						},
+						{
+							src: `${SJ3_SRC}/controller.api.js`,
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("ctl.js") },
+							overwrite: true,
+							transform: (content: string | Buffer) => {
+								let out = stripSourceMap(content);
+								const pairs: [string, string][] = [
+									["/~/sj/", "/vendor/s3/p/"],
+									["/scramjet/scramjet.js", stamped("/vendor/s3/core.js")],
+									["/scramjet/scramjet.wasm", stamped("/vendor/s3/core.wasm")],
+									["/controller/controller.inject.js", stamped("/vendor/s3/ctl.frame.js")],
+								];
+								for (const [from, to] of pairs) {
+									if (!out.includes(from)) throw new Error(`sj3 vendor config string missing: ${from} (controller package changed shape)`);
+									out = out.split(from).join(to);
+								}
+								return out;
+							},
+						},
+						{
+							src: `${SJ3_SRC}/controller.sw.js`,
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("ctl.sw.js") },
+							overwrite: true,
+							transform: stripSourceMap,
+						},
+						{
+							src: `${SJ3_SRC}/controller.inject.js`,
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("ctl.frame.js") },
+							overwrite: true,
+							transform: stripSourceMap,
+						},
+						{
+							src: "src/sj3/sw.js",
+							dest: SJ3_DIR,
+							rename: { stripBase: true, name: stamped("sw.js") },
+							overwrite: true,
+							transform: (content: string | Buffer) => {
+								const text = content.toString();
+								if (!text.includes('"__SJ3_CTL_SW__"')) throw new Error("sj3 sw placeholder missing (src/sj3/sw.js changed shape)");
+								return text.split('"__SJ3_CTL_SW__"').join(JSON.stringify(stamped("/vendor/s3/ctl.sw.js")));
+							},
+						},
 						// The stomp engine: every file it serves and the controller module,
 						// under neutral names (STOMP_FILES).
 						// Only scripts carry a source map pointer; the wasm and json files are
@@ -305,15 +373,18 @@ export default defineConfig({
 							rename: { stripBase: true, name: stamped("link.wasm") },
 							overwrite: true,
 						},
-						{
-							src: "node_modules/@mercuryworkshop/epoxy-transport/dist/epoxy-simd.wasm",
-							dest: STOMP_DIR,
-							rename: { stripBase: true, name: stamped("link-s.wasm") },
-							overwrite: true,
-						},
-						// UV's files, its config, and the loader the service worker imports
-						// (fixed name, as sw.js names it; it changes with every build, which
-						// is what updates the worker).
+						...(existsSync("node_modules/@mercuryworkshop/epoxy-transport/dist/epoxy-simd.wasm")
+							? [
+									{
+										src: "node_modules/@mercuryworkshop/epoxy-transport/dist/epoxy-simd.wasm",
+										dest: STOMP_DIR,
+										rename: { stripBase: true as const, name: stamped("link-s.wasm") },
+										overwrite: true,
+									},
+								]
+							: []),
+						// UV's files, its config, and its dedicated scoped service worker
+						// (registered lazily by src/libs/uvEngine.ts when UV is selected).
 						...UV_FILES.map(([from, to]) => ({
 							src: `${UV_DIR}/${from}`,
 							dest: "vendor",
@@ -330,10 +401,20 @@ export default defineConfig({
 						},
 						{
 							src: `${UV_DIR}/sw.js`,
-							dest: "vendor",
-							rename: { stripBase: true, name: "pl.js" },
+							dest: UV_SW_DIR,
+							rename: { stripBase: true, name: stamped("sw.js") },
 							overwrite: true,
-							transform: () => `importScripts(${[UV_FILES[0][1], UV_CONFIG, UV_FILES[1][1]].map(n => JSON.stringify(vendorPath(n))).join(", ")});\n`,
+							transform: () =>
+								[
+									`importScripts(${[UV_FILES[0][1], UV_CONFIG, UV_FILES[1][1]].map(n => JSON.stringify(vendorPath(n))).join(", ")});`,
+									"const uv = new UVServiceWorker();",
+									'self.addEventListener("install", () => self.skipWaiting());',
+									'self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));',
+									'self.addEventListener("fetch", e => {',
+									"	if (uv.route(e)) e.respondWith(uv.fetch(e));",
+									"});",
+									"",
+								].join("\n"),
 						},
 						// bare-mux's shared worker: UV pages and the service worker reach
 						// the app page's relay transport through it (uvEngine.ts).
@@ -406,6 +487,80 @@ export default defineConfig({
 			path: req => req.url?.startsWith("/wisp") || req.url === acceptedRelayPath(),
 			config: RELAY_OPTIONS,
 		}),
+		// Serve /_/v and /api/v/cfg in vite dev/preview so ad-swap iframes never fall through to SPA index.html
+		// (which would recursively boot full copies of Fracital inside proxied pages like YouTube).
+		(() => {
+			const adMiddleware = (req: { url?: string; method?: string; headers: Record<string, string | string[] | undefined> }, res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (b?: string) => void }, next: () => void) => {
+				const rawUrl = req.url || "";
+				const qIdx = rawUrl.indexOf("?");
+				const pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+				if (pathname.startsWith("/vendor/rt/")) {
+					res.setHeader("Origin-Agent-Cluster", "?1");
+					next();
+					return;
+				}
+				if (pathname === AD_FRAME_PATH) {
+					res.statusCode = 200;
+					res.setHeader("Content-Type", "text/html; charset=utf-8");
+					res.setHeader("Cache-Control", "no-store");
+					res.setHeader("Origin-Agent-Cluster", "?1");
+					res.setHeader("X-V-Frame", "1");
+					const reqOrigin = String(req.headers.origin || "");
+					if (reqOrigin && /^https?:\/\/[^/\s]+$/i.test(reqOrigin)) {
+						res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+						res.setHeader("Access-Control-Expose-Headers", "X-V-Frame");
+						res.setHeader("Vary", "Origin");
+					}
+					if (req.method === "HEAD") {
+						res.end();
+						return;
+					}
+					const params = new URLSearchParams(qIdx === -1 ? "" : rawUrl.slice(qIdx + 1));
+					const host = String(req.headers["x-forwarded-host"] || req.headers.host || "");
+					const html = renderAdFrameHtml(host, {
+						rewardedUnit: process.env.REWARDED_AD_UNIT?.trim() || null,
+						slot: params.get("slot"),
+						slots: params.get("slots")?.split(",").filter(Boolean) || null,
+						maxWidth: Number(params.get("mw")) || null,
+						frameTag: params.get("t"),
+					});
+					res.end(html);
+					return;
+				}
+				if (pathname === "/api/v/cfg" || pathname === "/api/ads/config") {
+					res.statusCode = 200;
+					res.setHeader("Content-Type", "application/json; charset=utf-8");
+					res.setHeader("Cache-Control", "no-store");
+					const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "");
+					let frameOrigin = resolveAdFrameOrigin(process.env.AD_FRAME_ORIGIN, rawHost, "http");
+					if (!frameOrigin) {
+						const m = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.exec(rawHost.trim());
+						if (m) frameOrigin = `http://${m[1].toLowerCase() === "localhost" ? "127.0.0.1" : "localhost"}${m[2] || ""}`;
+					}
+					const proxyFallback = process.env.AD_PROXY_FALLBACK !== "0";
+					res.end(JSON.stringify({ rewarded: process.env.REWARDED_AD_UNIT?.trim() || null, ip: null, adHost: "fracit.al", frameOrigin, proxyFallback }));
+					return;
+				}
+				if (pathname === "/api/v/cards") {
+					res.statusCode = 200;
+					res.setHeader("Content-Type", "application/json; charset=utf-8");
+					res.setHeader("Cache-Control", "no-store");
+					const cards = toClientSponsorCards(parseSponsorCards(process.env.SPONSOR_CARDS_JSON));
+					res.end(JSON.stringify({ cards }));
+					return;
+				}
+				next();
+			};
+			return {
+				name: "fracital-dev-ad-routes",
+				configureServer(server: { middlewares: { use: (fn: typeof adMiddleware) => void } }) {
+					server.middlewares.use(adMiddleware);
+				},
+				configurePreviewServer(server: { middlewares: { use: (fn: typeof adMiddleware) => void } }) {
+					server.middlewares.use(adMiddleware);
+				},
+			};
+		})(),
 		musicApi(),
 	],
 });

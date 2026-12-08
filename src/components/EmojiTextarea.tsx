@@ -224,18 +224,18 @@ export const EmojiTextarea = ({ value, onValueChange, inputRef, onKeyDown, onFoc
 	);
 };
 
-interface EmojiPickerProps {
+export interface EmojiPickerProps {
 	anchor: Rect;
 	/** The button that opens it (a press on it toggles, so it isn't an outside click). */
-	toggle: React.RefObject<HTMLButtonElement | null>;
+	toggle?: React.RefObject<HTMLElement | null>;
 	onPick: (emoji: string) => void;
 	onClose: () => void;
 	/** After a pick that closes it. */
-	onDone: () => void;
+	onDone?: () => void;
 }
 
 /** The emoji keyboard: search, recent ones, then every emoji by group. Shift-click picks without closing. */
-const EmojiPicker = ({ anchor, toggle, onPick, onClose, onDone }: EmojiPickerProps) => {
+export const EmojiPicker = ({ anchor, toggle, onPick, onClose, onDone }: EmojiPickerProps) => {
 	const panel = useRef<HTMLDivElement>(null);
 	const scroller = useRef<HTMLDivElement>(null);
 	const sections = useRef<Record<string, HTMLElement | null>>({});
@@ -253,7 +253,7 @@ const EmojiPicker = ({ anchor, toggle, onPick, onClose, onDone }: EmojiPickerPro
 	useEffect(() => {
 		const outside = (e: MouseEvent) => {
 			const path = e.composedPath();
-			if (panel.current && !path.includes(panel.current) && !(toggle.current && path.includes(toggle.current))) onClose();
+			if (panel.current && !path.includes(panel.current) && !(toggle?.current && path.includes(toggle.current))) onClose();
 		};
 		const onEscape = (e: KeyboardEvent) => e.key === "Escape" && onClose();
 		document.addEventListener("mousedown", outside);
@@ -278,7 +278,7 @@ const EmojiPicker = ({ anchor, toggle, onPick, onClose, onDone }: EmojiPickerPro
 		onPick(e.emoji);
 		if (keepOpen) return;
 		onClose();
-		onDone();
+		onDone?.();
 	};
 
 	const width = Math.min(PICKER_W, window.innerWidth - 16);

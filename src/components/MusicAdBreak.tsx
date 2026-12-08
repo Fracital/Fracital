@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { GiftIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
@@ -9,10 +9,9 @@ import { HolyText } from "./common/HolyText";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
 
 /** The music ad break: a card in the corner, not a modal, so the rest of the site keeps working. */
-export function MusicAdBreak() {
+export const MusicAdBreak = memo(function MusicAdBreak({ bottomBar = false }: { bottomBar?: boolean }) {
 	const breakUntil = useMusicAds(state => state.breakUntil);
 	const adFreeUntil = useAdFree(state => state.until);
-	const rewardAds = useAdFree(state => state.ads);
 	const ready = useRewardedAd(state => state.ready);
 	const showing = useRewardedAd(state => state.showing);
 	const filledRef = useRef(false);
@@ -49,7 +48,7 @@ export function MusicAdBreak() {
 		return () => window.clearTimeout(t);
 	}, [adFreeUntil]);
 
-	const card = "fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-32px))] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] p-3 flex flex-col gap-2";
+	const card = `fixed ${bottomBar ? "bottom-26" : "bottom-4"} right-4 z-50 w-[min(360px,calc(100vw-32px))] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] p-3 flex flex-col gap-2`;
 
 	if (breakUntil && !showing) {
 		const left = Math.max(0, Math.ceil((breakUntil - now) / 1000));
@@ -59,12 +58,12 @@ export function MusicAdBreak() {
 					Ad break. Your music resumes in <HolyDynamic>{left}</HolyDynamic>s.
 				</HolyRich>
 				<div className="w-full overflow-hidden rounded-lg flex justify-center">
-					<RevSlot name="video" maxWidth={336} onFilled={onSlotFilled} />
+					<RevSlot name="mobile-unit-break" maxWidth={336} onFilled={onSlotFilled} />
 				</div>
 				{ready && (
-					<button className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg text-sm font-semibold bg-[#ffffff14] hover:bg-[#ffffff24] duration-150" onClick={() => void watchForAdFree()}>
+					<button className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg text-sm font-semibold bg-(--text-primary)/10 hover:bg-(--text-primary)/18 cursor-pointer duration-150" onClick={() => void watchForAdFree()}>
 						<GiftIcon className="size-4" />
-						<HolyText text={rewardAds > 0 ? "Watch one more ad for 1 hour without ads" : "Watch an ad for 1 hour without ads"} />
+						<HolyText text="Watch an ad for 1 hour without ads" />
 					</button>
 				)}
 			</div>,
@@ -81,4 +80,4 @@ export function MusicAdBreak() {
 		);
 
 	return null;
-}
+});

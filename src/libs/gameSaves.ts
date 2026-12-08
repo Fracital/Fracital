@@ -325,8 +325,8 @@ export function trackGameSession(game: SaveGame): () => void {
 	};
 
 	const timer = setInterval(() => {
-		if (scan()) scheduleBackup(game);
-	}, 3000);
+		if (!document.hidden && scan()) scheduleBackup(game);
+	}, 8000);
 	const onHide = () => {
 		scan();
 		void syncGame(game, "auto", { keepalive: true });

@@ -1,6 +1,7 @@
-import { dirExists, fileExists, GamesPath, MusicPath, SettingsPath } from "../types";
+import { dirExists, fileExists, GamesPath, MusicPath } from "../types";
 import { configureMusicApi } from "./music-service";
-import { DEFAULT_QUICK_LINKS, runUpdater } from "./updater";
+import { readSettingsFile } from "./settingsFile";
+import { DEFAULT_QUICK_LINKS, registerBundledGamesUpdater, runUpdater } from "./updater";
 
 export const quickLinks = DEFAULT_QUICK_LINKS;
 
@@ -11,13 +12,20 @@ let bundledGamesPromise: Promise<void> | null = null;
  * Copies the bundled Flash games on demand (called when the Games view opens) so cold boot on
  * Chromebooks does not download ~17.7 MB of SWF files into IndexedDB for users who never open Games.
  */
-export const ensureBundledGames = (): Promise<void> => {
+export const ensureBundledGames = async (): Promise<void> => {
 	if (bundledGamesPromise) return bundledGamesPromise;
-	if (!bundledGamesConfig) return Promise.resolve();
+	if (!bundledGamesConfig && window.appReady) {
+		await window.appReady.catch(() => undefined);
+	}
+	if (!bundledGamesConfig) return;
 	const { flashGames, refreshGames, commitGames } = bundledGamesConfig;
-	bundledGamesPromise = copyBundledGames(flashGames, refreshGames, commitGames);
-	window.gamesReady = bundledGamesPromise;
-	return bundledGamesPromise;
+	const run = copyBundledGames(flashGames, refreshGames, commitGames).then(ok => {
+		// Allow a later visit to Games to retry if any bundled asset failed to fetch.
+		if (!ok && bundledGamesPromise === run) bundledGamesPromise = null;
+	});
+	bundledGamesPromise = run;
+	window.gamesReady = run;
+	return run;
 };
 
 export const init = async () => {
@@ -49,14 +57,23 @@ export const init = async () => {
 	// Mirror the persistent-tabs setting into localStorage so the stores can
 	// read it synchronously at module load (settings.json loads async).
 	try {
-		const saved = JSON.parse(await window.fr.fs.promises.readFile(SettingsPath, "utf8"));
-		window.localStorage.setItem("fracital:persist-tabs", String(saved["persistent-tabs"] === true));
+		const saved = await readSettingsFile();
+		if (saved) window.localStorage.setItem("fracital:persist-tabs", String(saved["persistent-tabs"] === true));
 	} catch {
 		/* defaults apply */
 	}
 
 	// Defer copying the ~17.7 MB bundled Flash assets until Games is opened (ensureBundledGames).
 	bundledGamesConfig = { flashGames, refreshGames, commitGames };
+	registerBundledGamesUpdater(async () => {
+		const ok = await copyBundledGames(flashGames, true, commitGames);
+		if (ok) {
+			bundledGamesConfig = { flashGames, refreshGames: false, commitGames };
+			const { refreshInstalledGames } = await import("./installedGames");
+			void refreshInstalledGames();
+		}
+		return ok;
+	});
 	window.gamesReady = Promise.resolve();
 	console.log("%cFracital%c: %cinit%c()", "color: #fb74fe", "color: #ff7b72", "color: #c7a1f2", "color: #79c0ff");
 };
@@ -108,6 +125,14 @@ const copyBundledGames = async (flashGames: Record<string, string>, refreshGames
 		}
 
 		if (isText) {
+			if (exists) {
+				try {
+					const existingText = await window.fr.fs.promises.readFile(destinationPath, "utf8");
+					if (existingText === text) continue;
+				} catch {
+					// fall through and rewrite
+				}
+			}
 			await window.fr.fs.promises.writeFile(destinationPath, text, "utf8");
 			continue;
 		}
@@ -126,4 +151,5 @@ const copyBundledGames = async (flashGames: Record<string, string>, refreshGames
 	}
 	// A failed copy leaves the old signature, so the next boot tries the refresh again.
 	if (!copyFailed) await commitGames();
+	return !copyFailed;
 };

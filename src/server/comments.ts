@@ -9,6 +9,7 @@ import type { Pool } from "pg";
 import * as z from "zod";
 import type { Env } from "./accounts.ts";
 import { userMeta } from "./artists.ts";
+import { isReadOnlyDb } from "./db-connect";
 
 const COMMENT_MAX = 500;
 const PAGE = 30;
@@ -153,7 +154,9 @@ export function registerCommentRoutes(app: Hono<Env>, { init, down }: Deps) {
 		const viewer = await viewerOf(c, ctx.pool, ctx.auth);
 		const { sort, filter, by, offset } = options.data;
 		// Comments from before names were kept get this song's (or album's) name as written, for profiles to show.
-		void ctx.pool.query("update fracital_comments set title = $3, artist = $4 where kind = $1 and target = $2 and title is null", [target.data.kind, targetKey(target.data.name, target.data.artist), target.data.name, firstArtist(target.data.artist)]).catch(() => undefined);
+		if (!isReadOnlyDb()) {
+			void ctx.pool.query("update fracital_comments set title = $3, artist = $4 where kind = $1 and target = $2 and title is null", [target.data.kind, targetKey(target.data.name, target.data.artist), target.data.name, firstArtist(target.data.artist)]).catch(() => undefined);
+		}
 		const params: unknown[] = [viewer.id, target.data.kind, targetKey(target.data.name, target.data.artist)];
 		/** Adds a value to the query's parameters; returns its placeholder ("$4"). */
 		const param = (value: unknown) => `$${params.push(value)}`;

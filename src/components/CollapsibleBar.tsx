@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { useHolyAttr } from "../libs/holy-attr";
 import { portalTarget } from "../libs/cloak";
 import { HolyText } from "./common/HolyText";
+import { Slider } from "./common/Slider";
+import { SlidingPillGroup } from "./common/SlidingPillGroup";
 
 /**
  * Bars the user can collapse (the site's top bar, the game player's bar). In "hover" mode a bar is either kept
@@ -175,7 +177,9 @@ export const useHoverReveal = ({ enabled, threshold, target, frames, edge, bar, 
 	// swallows its events), so while the bar is out it keeps looking until it has gone.
 	useEffect(() => {
 		if (!enabled || !revealed) return;
-		const timer = window.setInterval(() => check.current?.(), HOVER_CHECK_MS);
+		const timer = window.setInterval(() => {
+			if (!document.hidden) check.current?.();
+		}, HOVER_CHECK_MS);
 		return () => window.clearInterval(timer);
 	}, [enabled, revealed]);
 
@@ -346,37 +350,57 @@ export const BarSettingsMenu = ({ bar, dark, title, trigger }: { bar: Collapsibl
 	return (
 		<div ref={ref} className="relative flex">
 			{trigger(() => setOpen(v => !v), open)}
-			{open && <BarSettingsPanel bar={bar} dark={dark} title={title} className="absolute right-0 top-full z-50 mt-2" />}
+			{open && <BarSettingsPanel bar={bar} dark={dark} title={title} className="absolute right-0 top-full z-50 mt-4" />}
 		</div>
 	);
 };
 
 /** The settings card itself, with a live preview of the hover zone along the top of the window. */
 export const BarSettingsPanel = ({ bar, dark, title, className = "" }: { bar: CollapsibleBar; dark: boolean; title: string; className?: string }) => {
-	const surface = dark ? "bg-[#1e1e1ef0] border border-[#ffffff1a]" : "bg-[#fafafaf0] border border-[#00000014]";
-	const option = (on: boolean) => `flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`;
+	const option = (on: boolean) =>
+		`relative z-10 flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer duration-150 ${
+			on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
+		}`;
 
 	return (
-		<div role="dialog" className={`flex w-64 flex-col gap-3 rounded-xl p-3 text-(--text-primary) shadow-[0_10px_40px_#00000060] ${surface} ${className}`}>
-			<span className="text-sm font-semibold">
-				<HolyText text={title} />
-			</span>
-			<div className="flex gap-1.5">
-				<button className={option(bar.mode === "hover")} onClick={() => bar.setMode("hover")}>
-					<HolyText text="Show on hover" />
-				</button>
-				<button className={option(bar.mode === "button")} onClick={() => bar.setMode("button")}>
-					<HolyText text="Open/close button" />
-				</button>
+		<div
+			role="dialog"
+			className={`qp-box-down flex w-72 flex-col gap-3.5 rounded-2xl p-4 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) ${
+				dark ? "shadow-[0_12px_32px_-8px_#000000b0]" : "shadow-[0_12px_32px_-8px_#00000035]"
+			} ${className}`}
+		>
+			<div className="flex flex-col gap-2">
+				<span className="text-sm font-bold tracking-tight">
+					<HolyText text={title} />
+				</span>
+				<SlidingPillGroup
+					value={bar.mode}
+					className="flex gap-1 p-1 rounded-xl bg-(--primary) inset-shadow-(--inset-shadow-secondary)"
+					thumbClassName="rounded-lg bg-(--accent) shadow-sm"
+				>
+					<button type="button" data-pill-value="hover" className={option(bar.mode === "hover")} onClick={() => bar.setMode("hover")}>
+						<HolyText text="Show on hover" />
+					</button>
+					<button type="button" data-pill-value="button" className={option(bar.mode === "button")} onClick={() => bar.setMode("button")}>
+						<HolyText text="Open/close button" />
+					</button>
+				</SlidingPillGroup>
 			</div>
+			<div className="border-t border-(--tertiary)" />
 			{bar.mode === "hover" ? (
-				<>
-					<label className="flex flex-col gap-1.5">
-						<span className="flex justify-between text-xs text-(--text-secondary)">
-							<HolyText text="Hover zone" />
-							<span className="font-mono tabular-nums">{bar.threshold}px</span>
+				<div className="flex flex-col gap-2.5">
+					<label className="flex flex-col gap-2">
+						<span className="flex items-center justify-between gap-2 text-xs">
+							<HolyText text="Hover zone" className="font-semibold text-(--text-primary)" />
+							<span className="px-2 py-0.5 rounded-full bg-(--tertiary) text-[11px] font-semibold font-mono tabular-nums text-(--text-secondary)">{bar.threshold}px</span>
 						</span>
-						<input type="range" min={THRESHOLD_MIN} max={THRESHOLD_MAX} step={2} value={bar.threshold} onChange={e => bar.setThreshold(Number(e.target.value))} className="w-full accent-(--accent)" />
+						<Slider
+							min={THRESHOLD_MIN}
+							max={THRESHOLD_MAX}
+							step={2}
+							value={bar.threshold}
+							onChange={next => bar.setThreshold(next)}
+						/>
 					</label>
 					<p className="text-xs leading-snug text-(--text-tertiary)">
 						<HolyText text="When the bar isn't kept open, it hides and comes back when the pointer is this close to the top." />
@@ -388,7 +412,7 @@ export const BarSettingsPanel = ({ bar, dark, title, className = "" }: { bar: Co
 						</div>,
 						portalTarget(),
 					)}
-				</>
+				</div>
 			) : (
 				<p className="text-xs leading-snug text-(--text-tertiary)">
 					<HolyText text="The bar only opens and closes with its button." />

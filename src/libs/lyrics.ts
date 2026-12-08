@@ -1,4 +1,6 @@
 import { parseBlob } from "music-metadata";
+import { useEffect, useState } from "react";
+import { usePlaybackStore } from "../store";
 import { MusicPath, type Track } from "../types";
 import { LYRIC_FORMATS, lyricFormatOf, parseLrc, parseLyrics, toLrc, type LyricFormat, type ParsedLyrics } from "./lrc";
 import { artistSimilarity, artistsMatch, titleSimilarity, titlesMatch } from "./lyricMatch";
@@ -37,11 +39,54 @@ const UNKNOWN_ARTIST = /^unknown( artist)?$/i;
 // ID3 SYLT timestamps in milliseconds.
 const TIMESTAMP_MS = 2;
 
-const cache = new Map<string, Promise<Lyrics | null>>();
+interface CachedLyrics {
+	lyrics: Lyrics | null;
+	expiresAt: number;
+}
+
+const MISS_TTL_MS = 10 * 60_000;
+const ERROR_TTL_MS = 30_000;
+
+const pendingCache = new Map<string, Promise<Lyrics | null>>();
+const resolvedCache = new Map<string, CachedLyrics>();
+
+const setResolved = (key: string, entry: CachedLyrics) => {
+	if (resolvedCache.size >= 150 && !resolvedCache.has(key)) {
+		const oldest = resolvedCache.keys().next().value;
+		if (oldest !== undefined) resolvedCache.delete(oldest);
+	}
+	resolvedCache.set(key, entry);
+};
 
 const artistOf = (track: Track) => {
 	const artists = Array.isArray(track.artists) ? track.artists.join(", ") : track.artists;
 	return artists && !UNKNOWN_ARTIST.test(artists.trim()) ? artists.trim() : "";
+};
+
+export const lyricsTrackKey = (track: Track) => track.folderName || track.src || `${track.title}|${artistOf(track)}`;
+
+/** Streamed tracks carry their official catalog length in `?dur=<seconds>`, available before audio loads. */
+export const hintDurationOf = (track: Track): number | undefined => {
+	if (typeof track.videoSeconds === "number" && Number.isFinite(track.videoSeconds) && track.videoSeconds > 0) {
+		return track.videoSeconds;
+	}
+	if (!track.src) return undefined;
+	const q = track.src.indexOf("?");
+	if (q < 0) return undefined;
+	const dur = Number(new URLSearchParams(track.src.slice(q + 1)).get("dur"));
+	return Number.isFinite(dur) && dur > 0 ? dur : undefined;
+};
+
+/** Synchronously checks whether lyrics (or a confirmed miss) are already cached for `track`. */
+export const getCachedLyrics = (track: Track): { hit: true; lyrics: Lyrics | null } | { hit: false } => {
+	const key = lyricsTrackKey(track);
+	const entry = resolvedCache.get(key);
+	if (!entry) return { hit: false };
+	if (Date.now() > entry.expiresAt) {
+		resolvedCache.delete(key);
+		return { hit: false };
+	}
+	return { hit: true, lyrics: entry.lyrics };
 };
 
 const hasLines = (lyrics: ParsedLyrics | null): lyrics is ParsedLyrics => !!lyrics && lyrics.lines.some(line => line.text);
@@ -164,14 +209,14 @@ const lrclibSearch = async ({ title, artist, album, duration }: SongQuery): Prom
 	return lrclibResultToLyrics(best, syncedFits(best));
 };
 
-const fromLrclib = async (query: SongQuery): Promise<Lyrics | null> => {
+const fromLrclib = async (query: SongQuery): Promise<{ lyrics: Lyrics | null; failed?: boolean }> => {
 	try {
 		// LRCLIB sends CORS headers, so fetch it directly — the proxy transport is far slower.
 		// The exact-signature lookup comes first; fuzzy search is the fallback.
-		return (await lrclibGet(query)) ?? (await lrclibSearch(query));
+		return { lyrics: (await lrclibGet(query)) ?? (await lrclibSearch(query)) };
 	} catch (error) {
 		console.warn("Failed to fetch lyrics from LRCLIB:", error);
-		return null;
+		return { lyrics: null, failed: true };
 	}
 };
 
@@ -179,7 +224,7 @@ const fromLrclib = async (query: SongQuery): Promise<Lyrics | null> => {
 export const findOnlineLyrics = async (query: SongQuery): Promise<Lyrics | null> => {
 	const title = query.title.trim();
 	if (!title) return null;
-	return fromLrclib({ ...query, title, artist: UNKNOWN_ARTIST.test(query.artist.trim()) ? "" : query.artist.trim() });
+	return (await fromLrclib({ ...query, title, artist: UNKNOWN_ARTIST.test(query.artist.trim()) ? "" : query.artist.trim() })).lyrics;
 };
 
 /**
@@ -187,23 +232,113 @@ export const findOnlineLyrics = async (query: SongQuery): Promise<Lyrics | null>
  * lyrics embedded in the audio file's tags, then online (LRCLIB).
  */
 export const loadLyrics = (track: Track, duration?: number): Promise<Lyrics | null> => {
-	const key = track.folderName || track.src || `${track.title}|${artistOf(track)}`;
-	const cached = cache.get(key);
-	if (cached) return cached;
+	const key = lyricsTrackKey(track);
+	const cached = getCachedLyrics(track);
+	if (cached.hit) return Promise.resolve(cached.lyrics);
+	const inFlight = pendingCache.get(key);
+	if (inFlight) return inFlight;
 
-	const pending = (async () => {
+	const resolve = async (): Promise<CachedLyrics> => {
 		const file = await fromFolder(track);
-		if (file) return file;
+		if (file) return { lyrics: file, expiresAt: Infinity };
 		const embedded = await fromEmbeddedTags(track);
-		// The file's own duration is more reliable than the player's, which may still belong to the previous track.
-		return embedded.lyrics ?? (await findOnlineLyrics({ title: track.title ?? "", artist: artistOf(track), album: track.album || undefined, duration: embedded.duration ?? duration }));
-	})();
-	cache.set(key, pending);
-	// Don't cache misses forever so newly added lyric files get picked up.
-	pending.then(result => {
-		if (!result) cache.delete(key);
-	});
+		if (embedded.lyrics) return { lyrics: embedded.lyrics, expiresAt: Infinity };
+		const title = (track.title ?? "").trim();
+		const online = title
+			? await fromLrclib({
+					title,
+					artist: artistOf(track),
+					album: track.album || undefined,
+					// The file's own duration is most reliable, then the player/catalog hint.
+					duration: embedded.duration ?? duration ?? hintDurationOf(track),
+				})
+			: { lyrics: null };
+		return {
+			lyrics: online.lyrics,
+			expiresAt: online.lyrics ? Infinity : Date.now() + (online.failed ? ERROR_TTL_MS : MISS_TTL_MS),
+		};
+	};
+
+	const pending: Promise<Lyrics | null> = resolve()
+		.then(entry => {
+			if (pendingCache.get(key) === pending) setResolved(key, entry);
+			return entry.lyrics;
+		})
+		.finally(() => {
+			if (pendingCache.get(key) === pending) pendingCache.delete(key);
+		});
+
+	pendingCache.set(key, pending);
 	return pending;
+};
+
+/** Pre-fetches lyrics for an upcoming track when its duration or local folder is already known. */
+export const prefetchLyrics = (track: Track | null | undefined): void => {
+	if (!track) return;
+	if (getCachedLyrics(track).hit) return;
+	const hint = hintDurationOf(track);
+	if (!track.folderName && hint === undefined) return;
+	// For local queued tracks, check only for a companion lyrics file so we don't parse full audio blobs in the background.
+	if (track.folderName) {
+		const key = lyricsTrackKey(track);
+		void fromFolder(track).then(file => {
+			if (file) setResolved(key, { lyrics: file, expiresAt: Infinity });
+		});
+		return;
+	}
+	void loadLyrics(track, hint);
+};
+
+export interface TrackLyricsState {
+	/** Resolved lyrics, `null` when none are available, or `undefined` while loading. */
+	lyrics: Lyrics | null | undefined;
+	/** True while lyrics are being fetched for the track. */
+	loading: boolean;
+}
+
+/** Pre-fetches and caches lyrics for `track`, updating reactively when lyrics load or are saved. */
+export const useTrackLyrics = (track: Track | null): TrackLyricsState => {
+	const duration = usePlaybackStore(state => (track && state.durationTrackId === track.id ? state.duration : 0));
+	const failed = usePlaybackStore(state => !!track && state.failedTrackId === track.id);
+	const key = track ? lyricsTrackKey(track) : "";
+	const [reloadKey, setReloadKey] = useState(0);
+	const [result, setResult] = useState<{ key: string; reloadKey: number; lyrics: Lyrics | null } | null>(() => {
+		if (!track) return null;
+		const hit = getCachedLyrics(track);
+		return hit.hit ? { key, reloadKey: 0, lyrics: hit.lyrics } : null;
+	});
+
+	useEffect(() => {
+		if (!track?.folderName) return;
+		const onChange = (e: Event) => {
+			if ((e as CustomEvent<{ folderName: string }>).detail?.folderName === track.folderName) setReloadKey(k => k + 1);
+		};
+		window.addEventListener(LYRICS_CHANGED_EVENT, onChange);
+		return () => window.removeEventListener(LYRICS_CHANGED_EVENT, onChange);
+	}, [track?.folderName]);
+
+	const hintDuration = track ? hintDurationOf(track) : undefined;
+	const knownLength = Number.isFinite(duration) && duration > 0;
+	const effectiveDuration = hintDuration ?? (knownLength ? duration : undefined);
+	const cached = track ? getCachedLyrics(track) : { hit: false as const };
+	const ready = !!track && (cached.hit || !!track.folderName || effectiveDuration !== undefined || failed);
+
+	useEffect(() => {
+		if (!track || !ready) return;
+		let cancelled = false;
+		loadLyrics(track, effectiveDuration).then(lyrics => {
+			if (!cancelled) setResult({ key, reloadKey, lyrics });
+		});
+		return () => {
+			cancelled = true;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [key, reloadKey, ready]);
+
+	if (!track) return { lyrics: null, loading: false };
+	if (cached.hit) return { lyrics: cached.lyrics, loading: false };
+	if (result && result.key === key && result.reloadKey === reloadKey) return { lyrics: result.lyrics, loading: false };
+	return { lyrics: undefined, loading: true };
 };
 
 /**
@@ -240,6 +375,7 @@ const writeLyrics = async (folderName: string, raw: string, format: LyricFormat)
 	}
 	await window.fr.fs.promises.writeFile(`${folderPath}/lyrics.${format}`, raw);
 
-	cache.delete(folderName);
+	pendingCache.delete(folderName);
+	resolvedCache.delete(folderName);
 	window.dispatchEvent(new CustomEvent(LYRICS_CHANGED_EVENT, { detail: { folderName } }));
 };

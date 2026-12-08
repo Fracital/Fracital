@@ -394,6 +394,7 @@ export const BatchAdd = ({ area, at, kind, onAdd, onLinks, onClose, fixed }: Bat
  */
 const SplitAddButton = ({ kind, title, moreLabel, onMain, children, className = "" }: { kind: "tabs" | "groups"; title: string; moreLabel: string; onMain: () => void; children: React.ReactNode; className?: string }) => {
 	const [at, setAt] = useState<{ x: number; y: number; top: number } | null>(null);
+	const dark = useSettingsStore(state => state.settings.brightness !== "light");
 	// Where this sits in a collapsible bar, its panel (drawn outside the bar) keeps the bar up.
 	useHoldBar(!!at);
 	const openLinks = useOpenLinks();
@@ -404,8 +405,10 @@ const SplitAddButton = ({ kind, title, moreLabel, onMain, children, className = 
 	const hold = useMoreOnHold(button => openAt(button.parentElement ?? button));
 	const { ref: moreRef, placeholder: moreAttrs } = useHolyAttr({ title: moreLabel, "aria-label": moreLabel });
 	const half = "flex items-center justify-center self-stretch text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-200";
+	const hoverBg = dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000012]";
+	const openBg = dark ? "bg-[#ffffff10]" : "bg-[#00000012]";
 	return (
-		<div className={`flex items-center rounded-lg hover:bg-[#ffffff10] duration-200 ${at ? "bg-[#ffffff10]" : ""} ${className}`}>
+		<div className={`flex items-center rounded-lg ${hoverBg} duration-200 ${at ? openBg : ""} ${className}`}>
 			<button title={title} className={`${half} py-2 pl-2 pr-0.5 rounded-l-lg`} {...hold} onClick={onMain}>
 				{children}
 			</button>

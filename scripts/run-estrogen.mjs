@@ -47,13 +47,13 @@ const LOADER_SOURCE = join(ROOT, "src/server/uncloak-client.js");
 const LOADER_OUT = "libs/ld.js"; // PROTECTED_LOADER in src/server/cloak-routing.ts
 
 // The VM functions the engines turn into strings, as of the full-VM
-// validation (estrogen 0.5.4, unchanged through 0.5.9): Scramjet's controller
-// (its codec's encode and decode, and one function it injects) and Ruffle's
-// player (one function). Each needs its text at runtime. STomp's service
-// worker turns its SwParts into a string too, but outside the VM a function
-// keeps its text anyway.
-const MAX_FUNCTION_SOURCE = 4;
-const FUNCTION_SOURCE_FILES = [/^vendor\/ctl\.[0-9a-f]+\.js$/, /^vendor\/flash\/player\.js$/];
+// validation (estrogen 0.5.4, unchanged through 0.5.9): Scramjet v2 & v3
+// controllers (each keeps its codec's encode and decode, and one function it
+// injects) and Ruffle's player (one function). Each needs its text at runtime.
+// STomp's service worker turns its SwParts into a string too, but outside the
+// VM a function keeps its text anyway.
+const MAX_FUNCTION_SOURCE = 7;
+const FUNCTION_SOURCE_FILES = [/^vendor\/ctl\.[0-9a-f]+\.js$/, /^vendor\/s3\/ctl\.[0-9a-f]+\.js$/, /^vendor\/flash\/player\.js$/];
 const VM_PROTECTION = new Set(["vm", "vm-shared", "vm-classic"]);
 /** Filer, kept out of the VM by estrogen.toml's no_vm_globs (it froze Firefox there); it must be a literal-pool file. */
 const FILER = /^libs\/filer\.min\.js$/;

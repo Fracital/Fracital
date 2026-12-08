@@ -8,6 +8,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import { create } from "zustand";
 import { PERSIST_FLAG, useTabsStore } from "../store";
+import { sanitizeSplits } from "./splitLayout";
 
 /** Which sites a profile's rules cover: none, the listed ones (blocked), or all but the listed ones (blocked). */
 export type SiteMode = "off" | "block" | "allow";
@@ -43,7 +44,7 @@ export const PROFILE_NAME_MAX = 24;
 export const PROFILES_MAX = 12;
 
 type TabsState = ReturnType<typeof useTabsStore.getState>;
-type Snapshot = Pick<TabsState, "tabs" | "groups" | "groupsOrdered" | "layout">;
+type Snapshot = Pick<TabsState, "tabs" | "groups" | "groupsOrdered" | "layout"> & { splits?: TabsState["splits"] };
 
 const persistOn = () => {
 	try {
@@ -125,21 +126,28 @@ const dropSnapshot = (id: string) => {
 
 const freshTabs = (): Snapshot => {
 	const id = createId();
-	return { tabs: [{ id, title: "New Tab", url: "about:newtab", displayUrl: "about:newtab", current: true }], groups: [], groupsOrdered: false, layout: [] };
+	return { tabs: [{ id, title: "New Tab", url: "about:newtab", displayUrl: "about:newtab", current: true }], groups: [], groupsOrdered: false, layout: [], splits: [] };
 };
 
 /** Puts the active profile's tabs away and brings out `id`'s (a new tab, the first time). */
 export const switchProfile = (id: string) => {
 	const { activeId, profiles } = useTabProfiles.getState();
 	if (id === activeId || !profiles.some(p => p.id === id)) return;
-	const { tabs, groups, groupsOrdered, layout } = useTabsStore.getState();
-	saveSnapshot(activeId, { tabs, groups, groupsOrdered, layout });
+	const { tabs, groups, groupsOrdered, layout, splits } = useTabsStore.getState();
+	saveSnapshot(activeId, { tabs, groups, groupsOrdered, layout, splits });
 	const next = readSnapshot(id) ?? freshTabs();
 	// The new profile first: the site rules (profileRules.ts) check tabs as they change, and the incoming tabs
 	// must be checked against this profile's rules, not the one being left (a wrongly blocked tab loses its page).
 	useTabProfiles.setState({ activeId: id });
 	// A snapshot from storage lost its layout's keys only if it was written by hand; the tabs store tolerates both.
-	useTabsStore.setState({ tabs: next.tabs.length ? next.tabs : freshTabs().tabs, groups: next.groups ?? [], groupsOrdered: !!next.groupsOrdered, layout: next.layout ?? [] });
+	const nextTabs = next.tabs.length ? next.tabs : freshTabs().tabs;
+	useTabsStore.setState({
+		tabs: nextTabs,
+		groups: next.groups ?? [],
+		groupsOrdered: !!next.groupsOrdered,
+		layout: next.layout ?? [],
+		splits: sanitizeSplits(next.splits, nextTabs.map(t => t.id)),
+	});
 };
 
 /** A new profile (with any settings chosen while creating it), switched to. */

@@ -1,8 +1,12 @@
-import { ArrowDownTrayIcon, CheckIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowPathIcon, CheckIcon, ChevronDownIcon, ExclamationTriangleIcon, InformationCircleIcon, MagnifyingGlassIcon, PlayIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
-import { useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHolyAttr } from "../libs/holy-attr";
 import { useSettingsStore } from "../store";
 import { GamesPath } from "../types";
+import { HolyText } from "./common/HolyText";
+import { SlidingPillGroup } from "./common/SlidingPillGroup";
+import { GameInspectorShell } from "./GameInspectorShell";
 
 interface StoreGame {
 	id: string;
@@ -33,14 +37,46 @@ interface GameStore {
 }
 
 interface GameInstallerProps {
+	header?: ReactNode;
+	inspectorOpen?: boolean;
+	onInspectorOpenChange?: (open: boolean) => void;
+	mobileInspectorOpen?: boolean;
+	onMobileInspectorOpenChange?: (open: boolean) => void;
+	installedTitles?: Set<string>;
 	onComplete: () => void;
+	onPlayInstalled?: (title: string) => void;
 }
+
+type StoreSort = "featured" | "available" | "alpha" | "zalpha";
+type StatusFilter = "all" | "available" | "installed";
+type EngineFilter = "all" | "flash" | "html5";
+
+const PAGE_SIZE_OPTIONS = [24, 48, 96, 192] as const;
+const DEFAULT_PAGE_SIZE = 48;
+const PAGE_SIZE_STORAGE_KEY = "storePageSize";
+
+const readStoredPageSize = (): number => {
+	try {
+		const raw = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+		if ((PAGE_SIZE_OPTIONS as readonly number[]).includes(raw)) return raw;
+	} catch {
+		// Ignore storage errors.
+	}
+	return DEFAULT_PAGE_SIZE;
+};
+
+const SORT_OPTIONS: { value: StoreSort; label: string }[] = [
+	{ value: "featured", label: "Featured" },
+	{ value: "available", label: "Not Installed" },
+	{ value: "alpha", label: "A–Z" },
+	{ value: "zalpha", label: "Z–A" },
+];
 
 const GAME_STORES: GameStore[] = [
 	{
 		name: "Official Store",
 		url: "https://raw.githubusercontent.com/Fracital/g/main/store.json",
-		description: "Official Fracital game store",
+		description: "Curated official game catalog",
 	},
 	{
 		name: "gn-math",
@@ -122,77 +158,316 @@ const discoverBaseGames = async (): Promise<StoreGame[]> => {
 	return games;
 };
 
-export const GameInstaller = ({ onComplete }: GameInstallerProps) => {
-	const settings = useSettingsStore(state => state.settings);
-	const [availableGames, setAvailableGames] = useState<StoreGame[]>([]);
-	const [installing, setInstalling] = useState(false);
-	const [currentGame, setCurrentGame] = useState<string | null>(null);
-	const [progress, setProgress] = useState<{ [key: string]: number }>({});
-	const [completed, setCompleted] = useState<Set<string>>(new Set());
-	const [errors, setErrors] = useState<{ [key: string]: string }>({});
-	const [loading, setLoading] = useState(true);
-	const [searchQuery, setSearchQuery] = useState("");
-	const [selectedStore, setSelectedStore] = useState<string>("all");
+const sourceLabel = (game: StoreGame) => (game.source === "base" ? "Base" : game.storeName || "Store");
+
+const sourceDescription = (game: StoreGame) => {
+	if (game.source === "base") return "Bundled directly with the app for offline installation.";
+	return GAME_STORES.find(s => s.name === game.storeName)?.description || "External game catalog.";
+};
+
+const formatKind = (game: StoreGame) => {
+	if (game.type === "flash") return "Flash SWF";
+	if (game.htmlUrl) return "HTML5 Single-File";
+	return "HTML5 Archive";
+};
+
+const StoreSortDropdown = ({ value, dark, onChange }: { value: StoreSort; dark: boolean; onChange: (next: StoreSort) => void }) => {
+	const [open, setOpen] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
-		const loadGames = async () => {
-			setLoading(true);
-			try {
-				const installedGameTitles = new Set<string>();
-				try {
-					const folders = await window.fr.fs.promises.readdir(GamesPath);
-					for (const folder of folders) {
-						try {
-							const metadataPath = `${GamesPath}/${folder}/index.json`;
-							const metadataContent = await window.fr.fs.promises.readFile(metadataPath, "utf8");
-							const metadata = JSON.parse(metadataContent);
-							if (metadata.title) {
-								installedGameTitles.add(metadata.title);
-							}
-						} catch (err) {}
-					}
-				} catch (err) {
-					console.log("Games folder not found, will be created on first install");
-				}
-
-				const baseGames = await discoverBaseGames();
-				const allGames = [...baseGames];
-
-				for (const store of GAME_STORES) {
-					try {
-						const response = await fetch(store.url);
-						if (response.ok) {
-							const storeData = await response.json();
-							const storeGames = (store.parse ? store.parse(storeData) : storeData.games || []).map((game: any) => ({
-								...game,
-								source: "store",
-								storeName: store.name,
-							}));
-							// A game the app already bundles (or another store listed) shows once: the first copy wins.
-							allGames.push(...storeGames.filter((game: StoreGame) => !allGames.some(g => g.id === game.id || g.title === game.title)));
-						}
-					} catch (err) {
-						console.error(`Failed to load store ${store.name}:`, err);
-					}
-				}
-
-				const gamesWithStatus = allGames.map(game => ({
-					...game,
-					installed: installedGameTitles.has(game.title),
-				}));
-
-				setAvailableGames(gamesWithStatus);
-			} catch (err) {
-				console.error("Failed to load games:", err);
-			} finally {
-				setLoading(false);
+		if (!open) return;
+		const onDown = (e: MouseEvent) => {
+			if (ref.current && !e.composedPath().includes(ref.current)) setOpen(false);
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				setOpen(false);
+				triggerRef.current?.focus();
 			}
 		};
-		loadGames();
+		document.addEventListener("mousedown", onDown, true);
+		document.addEventListener("keydown", onKey, true);
+		return () => {
+			document.removeEventListener("mousedown", onDown, true);
+			document.removeEventListener("keydown", onKey, true);
+		};
+	}, [open]);
+
+	const active = SORT_OPTIONS.find(o => o.value === value) ?? SORT_OPTIONS[0];
+
+	return (
+		<div ref={ref} className="relative">
+			<button
+				ref={triggerRef}
+				type="button"
+				aria-haspopup="listbox"
+				aria-expanded={open}
+				onClick={() => setOpen(v => !v)}
+				className={`flex items-center justify-between gap-2 min-w-36 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+					open
+						? "bg-(--accent)/15 text-(--text-primary) inset-shadow-[0_0_0_1.5px_var(--accent)]"
+						: dark
+							? "bg-[#ffffff0e] hover:bg-[#ffffff16] text-(--text-primary)"
+							: "bg-[#00000010] hover:bg-[#00000018] text-(--text-primary)"
+				}`}
+			>
+				<HolyText text={active.label} />
+				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-secondary) duration-150 ${open ? "rotate-180 text-(--accent)" : ""}`} />
+			</button>
+			{open && (
+				<div
+					role="listbox"
+					className={`absolute right-0 mt-1.5 z-30 min-w-44 p-1 rounded-xl shadow-xl border ${
+						dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"
+					}`}
+				>
+					{SORT_OPTIONS.map(opt => {
+						const selected = opt.value === value;
+						return (
+							<button
+								key={opt.value}
+								type="button"
+								role="option"
+								aria-selected={selected}
+								onClick={() => {
+									onChange(opt.value);
+									setOpen(false);
+								}}
+								className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
+									selected
+										? "bg-(--accent)/18 text-(--accent)"
+										: dark
+											? "text-(--text-primary) hover:bg-[#ffffff10]"
+											: "text-(--text-primary) hover:bg-[#00000010]"
+								}`}
+							>
+								<HolyText text={opt.label} />
+								{selected && <CheckIcon className="size-3.5 shrink-0" />}
+							</button>
+						);
+					})}
+				</div>
+			)}
+		</div>
+	);
+};
+
+const PageSizeDropdown = ({ value, dark, onChange }: { value: number; dark: boolean; onChange: (next: number) => void }) => {
+	const [open, setOpen] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		if (!open) return;
+		const onDown = (e: MouseEvent) => {
+			if (ref.current && !e.composedPath().includes(ref.current)) setOpen(false);
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				setOpen(false);
+				triggerRef.current?.focus();
+			}
+		};
+		document.addEventListener("mousedown", onDown, true);
+		document.addEventListener("keydown", onKey, true);
+		return () => {
+			document.removeEventListener("mousedown", onDown, true);
+			document.removeEventListener("keydown", onKey, true);
+		};
+	}, [open]);
+
+	return (
+		<div ref={ref} className="relative">
+			<button
+				ref={triggerRef}
+				type="button"
+				aria-haspopup="listbox"
+				aria-expanded={open}
+				onClick={() => setOpen(v => !v)}
+				className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
+					open
+						? "bg-(--accent)/15 text-(--text-primary) border-(--accent)"
+						: dark
+							? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)"
+							: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+				}`}
+			>
+				<span className="tabular-nums">
+					{value} <HolyText text="per load" />
+				</span>
+				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-secondary) duration-150 ${open ? "rotate-180 text-(--accent)" : ""}`} />
+			</button>
+			{open && (
+				<div
+					role="listbox"
+					className={`absolute right-0 bottom-full mb-1.5 z-30 min-w-36 p-1 rounded-xl shadow-xl border ${
+						dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"
+					}`}
+				>
+					{PAGE_SIZE_OPTIONS.map(size => {
+						const selected = size === value;
+						return (
+							<button
+								key={size}
+								type="button"
+								role="option"
+								aria-selected={selected}
+								onClick={() => {
+									onChange(size);
+									setOpen(false);
+								}}
+								className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
+									selected
+										? "bg-(--accent)/18 text-(--accent)"
+										: dark
+											? "text-(--text-primary) hover:bg-[#ffffff10]"
+											: "text-(--text-primary) hover:bg-[#00000010]"
+								}`}
+							>
+								<span className="tabular-nums">
+									{size} <HolyText text="per load" />
+								</span>
+								{selected && <CheckIcon className="size-3.5 shrink-0" />}
+							</button>
+						);
+					})}
+				</div>
+			)}
+		</div>
+	);
+};
+
+export const GameInstaller = ({
+	header,
+	inspectorOpen: controlledInspectorOpen,
+	onInspectorOpenChange,
+	mobileInspectorOpen: controlledMobileOpen,
+	onMobileInspectorOpenChange,
+	installedTitles,
+	onComplete,
+	onPlayInstalled,
+}: GameInstallerProps) => {
+	const settings = useSettingsStore(state => state.settings);
+	const dark = settings.brightness === "dark";
+
+	const [availableGames, setAvailableGames] = useState<StoreGame[]>([]);
+	const [diskInstalledTitles, setDiskInstalledTitles] = useState<Set<string>>(new Set());
+	const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
+	const [progress, setProgress] = useState<Record<string, number>>({});
+	const [completed, setCompleted] = useState<Set<string>>(new Set());
+	const [errors, setErrors] = useState<Record<string, string>>({});
+	const [failedStores, setFailedStores] = useState<string[]>([]);
+	const [loading, setLoading] = useState(true);
+
+	const [searchQuery, setSearchQuery] = useState("");
+	const [selectedStore, setSelectedStore] = useState<string>("all");
+	const [engineFilter, setEngineFilter] = useState<EngineFilter>("all");
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+	const [selectedTag, setSelectedTag] = useState<string>("all");
+	const [sortBy, setSortBy] = useState<StoreSort>("featured");
+	const [pageSize, setPageSize] = useState<number>(readStoredPageSize);
+	const [visibleCount, setVisibleCount] = useState<number>(readStoredPageSize);
+
+	const handlePageSizeChange = (nextSize: number) => {
+		setPageSize(nextSize);
+		setVisibleCount(nextSize);
+		try {
+			localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(nextSize));
+		} catch {
+			// Ignore storage errors.
+		}
+	};
+
+	const [internalInspectorOpen, setInternalInspectorOpen] = useState(true);
+	const [internalMobileOpen, setInternalMobileOpen] = useState(false);
+	const [inspectedId, setInspectedId] = useState<string | null>(null);
+
+	const inspectorOpen = controlledInspectorOpen ?? internalInspectorOpen;
+	const setInspectorOpen = onInspectorOpenChange ?? setInternalInspectorOpen;
+	const mobileInspectorOpen = controlledMobileOpen ?? internalMobileOpen;
+	const setMobileInspectorOpen = onMobileInspectorOpenChange ?? setInternalMobileOpen;
+
+	const { ref: searchInputRef, placeholder: searchInputAttrs } = useHolyAttr({ placeholder: "Search store games, authors, tags..." });
+	const { ref: clearSearchRef, placeholder: clearSearchAttrs } = useHolyAttr({ "aria-label": "Clear search" });
+	const { ref: refreshRef, placeholder: refreshAttrs } = useHolyAttr({ "aria-label": "Refresh catalogs", title: "Refresh catalogs" });
+	const { ref: closeInspectorRef, placeholder: closeInspectorAttrs } = useHolyAttr({ "aria-label": "Close details" });
+
+	const loadCatalog = useCallback(async () => {
+		setLoading(true);
+		setFailedStores([]);
+		try {
+			const installedSet = new Set<string>();
+			try {
+				const folders = await window.fr.fs.promises.readdir(GamesPath);
+				for (const folder of folders) {
+					try {
+						const metadataPath = `${GamesPath}/${folder}/index.json`;
+						const metadataContent = await window.fr.fs.promises.readFile(metadataPath, "utf8");
+						const metadata = JSON.parse(metadataContent);
+						if (metadata.title) installedSet.add(metadata.title);
+					} catch {
+						// Ignore malformed entries.
+					}
+				}
+			} catch {
+				// Games folder will be created on first install.
+			}
+			setDiskInstalledTitles(installedSet);
+
+			const baseGames = await discoverBaseGames();
+			const allGames: StoreGame[] = [...baseGames];
+			const failed: string[] = [];
+
+			for (const store of GAME_STORES) {
+				try {
+					const response = await fetch(store.url);
+					if (!response.ok) {
+						failed.push(store.name);
+						continue;
+					}
+					const storeData = await response.json();
+					const storeGames = (store.parse ? store.parse(storeData) : storeData.games || []).map((game: any) => ({
+						...game,
+						source: "store" as const,
+						storeName: store.name,
+					}));
+					// A game the app already bundles (or another store listed) shows once: the first copy wins.
+					allGames.push(...storeGames.filter((game: StoreGame) => !allGames.some(g => g.id === game.id || g.title === game.title)));
+				} catch (err) {
+					console.error(`Failed to load store ${store.name}:`, err);
+					failed.push(store.name);
+				}
+			}
+
+			setFailedStores(failed);
+			setAvailableGames(allGames);
+		} catch (err) {
+			console.error("Failed to load games:", err);
+		} finally {
+			setLoading(false);
+		}
 	}, []);
 
+	useEffect(() => {
+		void loadCatalog();
+	}, [loadCatalog]);
+
+	const isGameInstalled = useCallback(
+		(game: StoreGame) => completed.has(game.id) || (installedTitles ? installedTitles.has(game.title) : diskInstalledTitles.has(game.title)),
+		[completed, installedTitles, diskInstalledTitles]
+	);
+
 	const installGame = async (game: StoreGame) => {
-		setCurrentGame(game.id);
+		if (installingIds.has(game.id)) return;
+		setInstallingIds(prev => new Set(prev).add(game.id));
+		setErrors(prev => {
+			if (!(game.id in prev)) return prev;
+			const next = { ...prev };
+			delete next[game.id];
+			return next;
+		});
 		setProgress(prev => ({ ...prev, [game.id]: 0 }));
 
 		try {
@@ -277,174 +552,824 @@ export const GameInstaller = ({ onComplete }: GameInstallerProps) => {
 
 			setProgress(prev => ({ ...prev, [game.id]: 100 }));
 			setCompleted(prev => new Set([...prev, game.id]));
-			setCurrentGame(null);
-			setInstalling(false);
+			setDiskInstalledTitles(prev => new Set([...prev, game.title]));
 			onComplete();
 		} catch (err) {
 			console.error(`Failed to install ${game.title}:`, err);
 			setErrors(prev => ({ ...prev, [game.id]: err instanceof Error ? err.message : "Installation failed" }));
-			setCurrentGame(null);
-			setInstalling(false);
+		} finally {
+			setInstallingIds(prev => {
+				const next = new Set(prev);
+				next.delete(game.id);
+				return next;
+			});
 		}
 	};
-	const filteredGames = availableGames.filter(game => {
-		const matchesSearch = !searchQuery || game.title.toLowerCase().includes(searchQuery.toLowerCase()) || game.description?.toLowerCase().includes(searchQuery.toLowerCase()) || game.tags?.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
-		const matchesStore = selectedStore === "all" || (selectedStore === "base" && game.source === "base") || game.storeName === selectedStore;
-		return matchesSearch && matchesStore;
-	});
 
-	const stores = ["all", "base", ...Array.from(new Set(availableGames.filter(g => g.storeName).map(g => g.storeName)))];
+	// Source list with counts
+	const sourceStats = useMemo(() => {
+		const counts = new Map<string, number>();
+		let baseCount = 0;
+		for (const g of availableGames) {
+			if (g.source === "base") baseCount++;
+			else if (g.storeName) counts.set(g.storeName, (counts.get(g.storeName) || 0) + 1);
+		}
+		const list: { key: string; label: string; count: number }[] = [{ key: "all", label: "All Sources", count: availableGames.length }];
+		if (baseCount > 0) list.push({ key: "base", label: "Base", count: baseCount });
+		for (const [name, count] of counts.entries()) {
+			list.push({ key: name, label: name, count });
+		}
+		return list;
+	}, [availableGames]);
 
-	return (
-		<div className="flex flex-col h-full">
-			{/* Header */}
-			<div className="mb-6">
-				<div className="flex items-center justify-between mb-4">
-					<div>
-						<h2 className="text-2xl font-bold">Game Store</h2>
-						<p className="text-sm opacity-70 mt-1">Browse and install games from various sources</p>
-					</div>
+	const totalInstalledCount = useMemo(() => availableGames.filter(g => isGameInstalled(g)).length, [availableGames, isGameInstalled]);
+
+	// Games scoped to current source (for tag strip)
+	const sourceScopedGames = useMemo(
+		() =>
+			availableGames.filter(
+				game => selectedStore === "all" || (selectedStore === "base" && game.source === "base") || game.storeName === selectedStore
+			),
+		[availableGames, selectedStore]
+	);
+
+	const allTags = useMemo(() => {
+		const set = new Set<string>();
+		for (const g of sourceScopedGames) {
+			for (const t of g.tags || []) {
+				const clean = t.trim();
+				if (clean) set.add(clean);
+			}
+		}
+		return Array.from(set).sort((a, b) => a.localeCompare(b));
+	}, [sourceScopedGames]);
+
+	// Reset selected tag if no longer present in active source
+	useEffect(() => {
+		if (selectedTag !== "all" && !allTags.includes(selectedTag)) setSelectedTag("all");
+	}, [allTags, selectedTag]);
+
+	// Reset pagination when filters change
+	useEffect(() => {
+		setVisibleCount(pageSize);
+	}, [searchQuery, selectedStore, engineFilter, statusFilter, selectedTag, sortBy, pageSize]);
+
+	const filteredGames = useMemo(() => {
+		const q = searchQuery.trim().toLowerCase();
+		const list = sourceScopedGames.filter(game => {
+			if (engineFilter !== "all" && game.type !== engineFilter) return false;
+			const inst = isGameInstalled(game);
+			if (statusFilter === "available" && inst) return false;
+			if (statusFilter === "installed" && !inst) return false;
+			if (selectedTag !== "all" && !game.tags?.includes(selectedTag)) return false;
+			if (q) {
+				const hit =
+					game.title.toLowerCase().includes(q) ||
+					game.description?.toLowerCase().includes(q) ||
+					game.author?.toLowerCase().includes(q) ||
+					game.tags?.some(tag => tag.toLowerCase().includes(q));
+				if (!hit) return false;
+			}
+			return true;
+		});
+
+		if (sortBy === "alpha") return [...list].sort((a, b) => a.title.localeCompare(b.title));
+		if (sortBy === "zalpha") return [...list].sort((a, b) => b.title.localeCompare(a.title));
+		if (sortBy === "available") {
+			return [...list].sort((a, b) => Number(isGameInstalled(a)) - Number(isGameInstalled(b)));
+		}
+		return list;
+	}, [sourceScopedGames, engineFilter, statusFilter, selectedTag, searchQuery, sortBy, isGameInstalled]);
+
+	const hasActiveFilters = Boolean(searchQuery.trim()) || selectedStore !== "all" || engineFilter !== "all" || statusFilter !== "all" || selectedTag !== "all";
+
+	// Pick a featured game when browsing unfiltered All Sources (prefer an uninstalled Base/Official game with cover art)
+	const featuredGame = useMemo(() => {
+		if (hasActiveFilters || availableGames.length === 0) return null;
+		return (
+			availableGames.find(g => !isGameInstalled(g) && g.thumbnail && (g.source === "base" || g.storeName === "Official Store")) ??
+			availableGames.find(g => !isGameInstalled(g) && g.thumbnail) ??
+			availableGames.find(g => g.thumbnail) ??
+			availableGames[0]
+		);
+	}, [hasActiveFilters, availableGames, isGameInstalled]);
+
+	// Keep inspected game synced
+	const inspectedGame = useMemo(() => {
+		if (availableGames.length === 0) return null;
+		if (inspectedId) {
+			const found = availableGames.find(g => g.id === inspectedId);
+			if (found) return found;
+		}
+		return filteredGames[0] ?? featuredGame ?? availableGames[0] ?? null;
+	}, [availableGames, inspectedId, filteredGames, featuredGame]);
+
+	const inspectStoreGame = (game: StoreGame, openPanel = false, el?: Element | null) => {
+		setInspectedId(game.id);
+		if (openPanel) {
+			const frameWidth = el?.closest("[data-tab-frame]")?.clientWidth ?? window.innerWidth;
+			if (frameWidth < 1024) setMobileInspectorOpen(true);
+			else setInspectorOpen(true);
+		}
+	};
+
+	const visibleGames = useMemo(() => filteredGames.slice(0, visibleCount), [filteredGames, visibleCount]);
+	const remainingCount = Math.max(0, filteredGames.length - visibleGames.length);
+
+	const renderInspectorBody = (game: StoreGame, onClose: () => void) => {
+		const isInstalling = installingIds.has(game.id);
+		const isInstalled = isGameInstalled(game);
+		const errorMsg = errors[game.id];
+		const pct = Math.round(progress[game.id] || 0);
+
+		return (
+			<div className="flex flex-col h-full min-h-0">
+				{/* Inspector header */}
+				<div className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
+					<HolyText as="span" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Store Details" />
+					<button
+						ref={closeInspectorRef}
+						{...closeInspectorAttrs}
+						type="button"
+						onClick={onClose}
+						className={`flex items-center justify-center size-7 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
+					>
+						<XMarkIcon className="size-4" />
+					</button>
 				</div>
 
-				{/* Search and Filters */}
-				<div className="flex gap-3">
-					<div className="relative flex-1">
-						<MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-5 opacity-50" />
-						<input type="text" placeholder="Search games..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full pl-10 pr-4 py-2 bg-(--hover) rounded-lg border border-(--border) focus:border-(--accent) outline-none duration-150" />
-					</div>
-					<select value={selectedStore} onChange={e => setSelectedStore(e.target.value)} className="px-4 py-2 bg-(--hover) rounded-lg border border-(--border) focus:border-(--accent) outline-none cursor-pointer">
-						{stores.map(store => (
-							<option key={store} value={store}>
-								{store === "all" ? "All Sources" : store === "base" ? "Base Games" : store}
-							</option>
-						))}
-					</select>
-				</div>
-			</div>
-
-			{/* Content */}
-			<div className="flex-1 overflow-y-auto">
-				{loading ? (
-					<div className="flex flex-col items-center justify-center py-20 gap-4">
-						<div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
-						<span className="text-lg font-semibold">Loading games...</span>
-					</div>
-				) : availableGames.length === 0 ? (
-					<div className="flex flex-col items-center justify-center py-20 gap-4">
-						<CheckIcon className="size-16 text-green-500" />
-						<div className="text-center">
-							<h3 className="text-2xl font-bold mb-2">All Games Installed!</h3>
-							<p className="text-sm opacity-70">You've already installed all available games.</p>
-							<p className="text-sm opacity-70 mt-1">Check back later for new releases!</p>
+				{/* Scrollable body */}
+				<div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
+					{/* Cover preview */}
+					<div className={`relative aspect-video rounded-xl overflow-hidden bg-(--primary) shrink-0 border ${dark ? "border-[#ffffff16]" : "border-[#00000018]"}`}>
+						{game.thumbnail ? (
+							<img src={game.thumbnail} alt="" className="w-full h-full object-cover" />
+						) : (
+							<div className="flex items-center justify-center w-full h-full">
+								<ArrowDownTrayIcon className="size-12 text-(--text-tertiary)" />
+							</div>
+						)}
+						<div className="absolute top-2 left-2 flex items-center gap-1.5">
+							{/* Engine type: a data value. */}
+							<span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase bg-black/70 text-white backdrop-blur-sm">{game.type === "html5" ? "HTML5" : "Flash"}</span>
+							<span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-black/70 text-white/90 backdrop-blur-sm">{sourceLabel(game)}</span>
 						</div>
+						{isInstalled && (
+							<span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/90 text-white backdrop-blur-sm">
+								<CheckIcon className="size-3" />
+								<HolyText text="Installed" />
+							</span>
+						)}
 					</div>
-				) : !installing ? (
-					filteredGames.length === 0 ? (
-						<div className="flex flex-col items-center justify-center py-20 gap-4">
-							<MagnifyingGlassIcon className="size-16 opacity-30" />
-							<div className="text-center">
-								<h3 className="text-xl font-bold mb-2">No games found</h3>
-								<p className="text-sm opacity-70">Try adjusting your search or filter</p>
+
+					{/* Title & Author */}
+					<div className="min-w-0">
+						{/* Game title & author: data values. */}
+						<h2 className="text-xl font-bold leading-snug text-(--text-primary) break-words">{game.title}</h2>
+						{game.author && (
+							<p className="mt-0.5 text-xs text-(--text-secondary) truncate">
+								<HolyText text="by" /> {game.author}
+							</p>
+						)}
+					</div>
+
+					{/* Primary Action */}
+					{isInstalling ? (
+						<div className={`p-3 rounded-lg border flex flex-col gap-2 ${dark ? "bg-[#ffffff08] border-[#ffffff16]" : "bg-[#00000008] border-[#00000016]"}`}>
+							<div className="flex items-center justify-between text-xs font-semibold">
+								<HolyText text="Downloading..." />
+								<span className="text-(--accent) tabular-nums">{pct}%</span>
+							</div>
+							<div className={`w-full h-2 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000014]"}`}>
+								<div className="h-full bg-(--accent) transition-all duration-200 rounded-full" style={{ width: `${pct}%` }} />
 							</div>
 						</div>
-					) : (
-						<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 auto-rows-min gap-3 md:gap-4">
-							{filteredGames.map(game => {
-								const isInstalling = currentGame === game.id;
-								const isCompleted = completed.has(game.id) || game.installed;
-								const hasError = errors[game.id];
-								const gameProgress = progress[game.id] || 0;
-								return (
-									<div key={game.id} className={`group flex flex-col gap-3 p-3 md:p-4 rounded-xl md:rounded-2xl duration-150 ${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#00000018]"}`}>
-										{/* Thumbnail */}
-										<div className="relative aspect-video bg-(--primary) rounded-lg overflow-hidden shrink-0">
-											{/* Source Badge */}
-											<span className={`absolute top-2 right-2 text-xs text-(--text-tertiary) p-1 px-2 md:p-1.5 md:px-2 leading-none rounded-md z-10 bg-(--tertiary) capitalize ${game.source === "base" ? "text-blue-400" : "text-purple-400"}`}>
-												{game.source === "base" ? "Base" : game.storeName || "Store"}
-											</span>
-											{game.thumbnail ? (
-												<div className="relative w-full h-full bg-(--primary) flex items-center justify-center">
-													<img src={game.thumbnail} alt={game.title} loading="lazy" className="w-full h-full object-cover" />
-												</div>
-											) : (
-												<div className="flex items-center justify-center w-full h-full">
-													<ArrowDownTrayIcon className="size-10 md:size-12 text-(--text-tertiary) group-hover:text-(--text-primary) duration-150" />
-												</div>
-											)}
-										</div>
-
-										{/* Info */}
-										<div className="flex flex-col gap-1.5 md:gap-1 flex-1 min-h-0">
-											<div className="flex items-start gap-2">
-												<h3 className="text-base md:text-lg font-bold line-clamp-2 flex-1 min-w-0">{game.title}</h3>
-											</div>
-											<span className="text-xs md:text-sm text-(--text-tertiary) truncate">{game.author || "Unknown"}</span>
-											<div className="flex flex-wrap gap-1 min-h-6">
-												{game.tags && game.tags.length > 0 ? (
-													<>
-														{game.tags.slice(0, 3).map((tag, index) => (
-															<span key={index} className="p-1.5 md:p-2 text-xs font-semibold leading-none text-(--text-tertiary) bg-(--tertiary) rounded-md">
-																{tag}
-															</span>
-														))}
-														{game.tags.length > 3 && <span className="p-1.5 md:p-2 text-xs font-semibold leading-none text-(--text-tertiary) bg-(--tertiary) rounded-md">+{game.tags.length - 3}</span>}
-													</>
-												) : null}
-											</div>
-										</div>
-
-										{/* Download Button */}
-										<div className="flex items-center justify-between gap-1.5 md:gap-2 pt-1 mt-auto">
-											{isCompleted ? (
-												<button disabled className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-green-500/20 text-green-400 rounded-md text-sm font-semibold cursor-not-allowed">
-													<CheckIcon className="size-4" />
-													<span className="hidden sm:inline">Installed</span>
-												</button>
-											) : hasError ? (
-												<div className="flex-1">
-													<button
-														onClick={() => {
-															setErrors(prev => {
-																const newErrors = { ...prev };
-																delete newErrors[game.id];
-																return newErrors;
-															});
-															installGame(game);
-														}}
-														className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-md text-sm font-semibold transition-colors"
-													>
-														<XMarkIcon className="size-4" />
-														<span className="hidden sm:inline">Retry</span>
-													</button>
-												</div>
-											) : isInstalling ? (
-												<div className="flex-1">
-													<div className="flex items-center justify-between mb-1">
-														<span className="text-xs font-medium">Installing...</span>
-														<span className="text-xs opacity-70">{Math.round(gameProgress)}%</span>
-													</div>
-													<div className="w-full h-1.5 bg-(--tertiary) rounded-full overflow-hidden">
-														<div className="h-full bg-(--accent) transition-all duration-300" style={{ width: `${gameProgress}%` }} />
-													</div>
-												</div>
-											) : (
-												<button
-													onClick={() => installGame(game)}
-													disabled={installing || game.installed}
-													className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-semibold duration-150 ${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#00000018] text-(--text-primary)"} disabled:opacity-50 disabled:cursor-not-allowed`}
-												>
-													<ArrowDownTrayIcon className="size-4" />
-													<span className="hidden sm:inline">Download</span>
-												</button>
-											)}
-										</div>
-									</div>
-								);
-							})}
+					) : isInstalled ? (
+						<div className="flex items-center gap-2">
+							{onPlayInstalled ? (
+								<button
+									type="button"
+									onClick={() => {
+										setMobileInspectorOpen(false);
+										onPlayInstalled(game.title);
+									}}
+									className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
+								>
+									<PlayIcon className="size-4" />
+									<HolyText text="Play Now" />
+								</button>
+							) : (
+								<div className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold bg-emerald-500/20 text-emerald-400">
+									<CheckIcon className="size-4" />
+									<HolyText text="Installed" />
+								</div>
+							)}
 						</div>
-					)
-				) : null}
+					) : (
+						<div className="flex flex-col gap-2">
+							{errorMsg && (
+								<div className="flex items-start gap-2 p-2.5 rounded-lg border border-red-500/30 bg-red-500/12 text-xs text-red-400">
+									<ExclamationTriangleIcon className="size-4 shrink-0 mt-0.5" />
+									<span className="break-words">{errorMsg}</span>
+								</div>
+							)}
+							<button
+								type="button"
+								onClick={() => void installGame(game)}
+								className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${
+									errorMsg ? "bg-red-500 text-white hover:bg-red-600" : "bg-(--accent) text-white hover:brightness-110"
+								}`}
+							>
+								<ArrowDownTrayIcon className="size-4" />
+								<HolyText text={errorMsg ? "Retry Download" : "Download Game"} />
+							</button>
+						</div>
+					)}
+
+					{/* Description */}
+					{game.description ? (
+						<p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap">{game.description}</p>
+					) : (
+						<HolyText as="p" className="text-xs italic text-(--text-tertiary)" text="No description provided by this catalog." />
+					)}
+
+					{/* Info grid */}
+					<div className="grid grid-cols-2 gap-2">
+						<div className={`p-2.5 rounded-lg border ${dark ? "bg-[#ffffff08] border-[#ffffff14]" : "bg-[#0000000a] border-[#00000014]"}`}>
+							<HolyText as="div" className="text-[11px] font-medium text-(--text-tertiary)" text="Source" />
+							{/* Catalog source name: a data value. */}
+							<div className="mt-0.5 text-sm font-bold text-(--text-primary) truncate">{sourceLabel(game)}</div>
+						</div>
+						<div className={`p-2.5 rounded-lg border ${dark ? "bg-[#ffffff08] border-[#ffffff14]" : "bg-[#0000000a] border-[#00000014]"}`}>
+							<HolyText as="div" className="text-[11px] font-medium text-(--text-tertiary)" text="Format" />
+							<HolyText as="div" className="mt-0.5 text-sm font-bold text-(--text-primary) truncate" text={formatKind(game)} />
+						</div>
+					</div>
+
+					{/* Tags */}
+					{game.tags && game.tags.length > 0 && (
+						<div className="flex flex-col gap-1.5">
+							<HolyText as="span" className="text-[11px] font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Tags" />
+							<div className="flex flex-wrap gap-1.5">
+								{game.tags.map((tag, i) => (
+									<button
+										key={`${tag}-${i}`}
+										type="button"
+										onClick={() => {
+											setSelectedTag(prev => (prev === tag ? "all" : tag));
+											setMobileInspectorOpen(false);
+										}}
+										className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+											selectedTag === tag
+												? "bg-(--accent) text-white"
+												: dark
+													? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1c]"
+													: "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001c]"
+										}`}
+									>
+										{tag}
+									</button>
+								))}
+							</div>
+						</div>
+					)}
+
+					{/* Source note */}
+					<div className={`mt-auto pt-3 border-t text-xs text-(--text-tertiary) leading-relaxed ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
+						<HolyText text={sourceDescription(game)} />
+					</div>
+				</div>
 			</div>
+		);
+	};
+
+	const featuredInstalling = featuredGame ? installingIds.has(featuredGame.id) : false;
+	const featuredInstalled = featuredGame ? isGameInstalled(featuredGame) : false;
+	const featuredPct = featuredGame ? Math.round(progress[featuredGame.id] || 0) : 0;
+
+	return (
+		<div className="relative flex flex-1 min-h-0 size-full overflow-hidden">
+			{/* Main Catalog Pane */}
+			<div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 @tab-sm/tab:p-6 pb-24">
+				<div className="flex flex-col gap-5 max-w-6xl mx-auto">
+					{header}
+
+					{/* Source pills + catalog summary + refresh */}
+					<div className="flex flex-col gap-3">
+						<div className="flex flex-wrap items-center justify-between gap-2.5">
+							<div className="flex flex-wrap items-center gap-1.5">
+								{sourceStats.map(src => {
+									const active = selectedStore === src.key;
+									return (
+										<button
+											key={src.key}
+											type="button"
+											onClick={() => setSelectedStore(src.key)}
+											className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
+												active
+													? "bg-(--accent) text-white border-(--accent)"
+													: dark
+														? "bg-[#ffffff0a] hover:bg-[#ffffff14] text-(--text-secondary) hover:text-(--text-primary) border-[#ffffff14]"
+														: "bg-[#0000000a] hover:bg-[#00000014] text-(--text-secondary) hover:text-(--text-primary) border-[#00000014]"
+											}`}
+										>
+											{src.key === "all" || src.key === "base" ? <HolyText text={src.label} /> : <span>{src.label}</span>}
+											<span
+												className={`px-1.5 py-0.5 rounded-md text-[11px] leading-none tabular-nums ${
+													active ? "bg-white/20 text-white" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"
+												}`}
+											>
+												{src.count}
+											</span>
+										</button>
+									);
+								})}
+							</div>
+
+							<div className="flex items-center gap-2 text-xs text-(--text-tertiary)">
+								{installingIds.size > 0 && (
+									<span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold bg-(--accent)/15 text-(--accent)">
+										<span className="size-2 rounded-full bg-(--accent) animate-pulse" />
+										<span>
+											{installingIds.size} <HolyText text="downloading" />
+										</span>
+									</span>
+								)}
+								{!loading && availableGames.length > 0 && (
+									<span className="hidden @tab-sm/tab:inline tabular-nums">
+										{totalInstalledCount}/{availableGames.length} <HolyText text="installed" />
+									</span>
+								)}
+								<button
+									ref={refreshRef}
+									{...refreshAttrs}
+									type="button"
+									disabled={loading}
+									onClick={() => void loadCatalog()}
+									className={`flex items-center justify-center size-8 rounded-lg cursor-pointer duration-150 disabled:opacity-50 ${
+										dark ? "bg-[#ffffff0e] hover:bg-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+									}`}
+								>
+									<ArrowPathIcon className={`size-4 ${loading ? "animate-spin" : ""}`} />
+								</button>
+							</div>
+						</div>
+
+						{/* Search + Engine + Status + Sort Toolbar */}
+						<div className="flex flex-wrap items-center justify-between gap-2.5">
+							<div
+								className={`flex items-center gap-2 flex-1 min-w-52 max-w-sm px-3 py-2 rounded-lg duration-150 ${
+									dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"
+								}`}
+							>
+								<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
+								{/* User's search query: a form value. */}
+								<input
+									ref={searchInputRef}
+									{...searchInputAttrs}
+									type="text"
+									value={searchQuery}
+									onChange={e => setSearchQuery(e.target.value)}
+									onKeyDown={e => {
+										if (e.key === "Escape" && searchQuery) setSearchQuery("");
+									}}
+									className="min-w-0 flex-1 bg-transparent text-sm font-medium text-(--text-primary) outline-none"
+								/>
+								{searchQuery && (
+									<button ref={clearSearchRef} {...clearSearchAttrs} type="button" onClick={() => setSearchQuery("")} className="shrink-0 rounded-full p-0.5 text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer">
+										<XMarkIcon className="size-3.5" />
+									</button>
+								)}
+							</div>
+
+							<div className="flex flex-wrap items-center gap-2">
+								{/* Engine filter */}
+								<SlidingPillGroup
+									value={engineFilter}
+									className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
+									thumbClassName="rounded-md bg-(--accent)"
+								>
+									{(
+										[
+											["all", "All"],
+											["flash", "Flash"],
+											["html5", "HTML5"],
+										] as const
+									).map(([val, label]) => (
+										<button
+											key={val}
+											type="button"
+											data-pill-value={val}
+											onClick={() => setEngineFilter(val)}
+											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
+												engineFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
+											}`}
+										>
+											<HolyText text={label} />
+										</button>
+									))}
+								</SlidingPillGroup>
+
+								{/* Install status filter */}
+								<SlidingPillGroup
+									value={statusFilter}
+									className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
+									thumbClassName="rounded-md bg-(--accent)"
+								>
+									{(
+										[
+											["all", "All"],
+											["available", "New"],
+											["installed", "Installed"],
+										] as const
+									).map(([val, label]) => (
+										<button
+											key={val}
+											type="button"
+											data-pill-value={val}
+											onClick={() => setStatusFilter(val)}
+											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
+												statusFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
+											}`}
+										>
+											<HolyText text={label} />
+										</button>
+									))}
+								</SlidingPillGroup>
+
+								<StoreSortDropdown value={sortBy} dark={dark} onChange={setSortBy} />
+							</div>
+						</div>
+					</div>
+
+					{/* Failed store warning banner */}
+					{failedStores.length > 0 && !loading && (
+						<div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-400">
+							<div className="flex items-center gap-2">
+								<ExclamationTriangleIcon className="size-4 shrink-0" />
+								<span>
+									<HolyText text="Could not reach catalog:" /> {failedStores.join(", ")}
+								</span>
+							</div>
+							<button
+								type="button"
+								onClick={() => void loadCatalog()}
+								className="px-2.5 py-1 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 cursor-pointer duration-150"
+							>
+								<HolyText text="Retry" />
+							</button>
+						</div>
+					)}
+
+					{loading ? (
+						<div className="flex flex-col items-center justify-center py-24 gap-4">
+							<div className="size-11 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
+							<HolyText className="text-sm font-semibold text-(--text-secondary)" text="Loading catalogs..." />
+						</div>
+					) : (
+						<>
+							{/* Featured Store Spotlight */}
+							{featuredGame && (
+								<div className={`relative rounded-xl overflow-hidden border ${dark ? "bg-(--tertiary) border-[#ffffff1a]" : "bg-(--tertiary)/40 border-[#0000001a]"}`}>
+									{featuredGame.thumbnail && (
+										<img
+											src={featuredGame.thumbnail}
+											alt=""
+											aria-hidden="true"
+											className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-35 pointer-events-none select-none"
+										/>
+									)}
+									<div
+										aria-hidden="true"
+										className={`absolute inset-0 pointer-events-none ${
+											dark
+												? "bg-gradient-to-r from-(--primary)/95 via-(--primary)/80 to-(--primary)/40"
+												: "bg-gradient-to-r from-(--secondary)/95 via-(--secondary)/85 to-(--secondary)/50"
+										}`}
+									/>
+									<div className="relative z-10 p-5 @tab-sm/tab:p-6 flex flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center justify-between gap-5">
+										<div className="flex flex-col gap-2 min-w-0 max-w-xl">
+											<div className="flex flex-wrap items-center gap-2 text-xs">
+												<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-(--accent)/20 text-(--accent)">
+													<SparklesIcon className="size-3.5" />
+													<HolyText text="Featured Pick" />
+												</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold uppercase ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
+													{featuredGame.type === "html5" ? "HTML5" : "Flash"}
+												</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
+													{sourceLabel(featuredGame)}
+												</span>
+											</div>
+											<h2 className="text-2xl @tab-sm/tab:text-3xl font-bold tracking-tight text-(--text-primary) truncate">{featuredGame.title}</h2>
+											{featuredGame.description ? (
+												<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary) line-clamp-2 leading-relaxed">{featuredGame.description}</p>
+											) : featuredGame.author ? (
+												<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary)">
+													<HolyText text="by" /> {featuredGame.author}
+												</p>
+											) : null}
+											<div className="flex flex-wrap items-center gap-2 pt-1.5">
+												{featuredInstalling ? (
+													<div className="flex items-center gap-3 px-4 py-2 rounded-lg bg-(--accent)/20 text-(--accent) text-sm font-bold">
+														<HolyText text="Downloading..." />
+														<span className="tabular-nums">{featuredPct}%</span>
+													</div>
+												) : featuredInstalled ? (
+													<button
+														type="button"
+														onClick={() => onPlayInstalled?.(featuredGame.title)}
+														className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-emerald-500 text-white hover:brightness-110 cursor-pointer duration-150"
+													>
+														<PlayIcon className="size-4" />
+														<HolyText text="Play Now" />
+													</button>
+												) : (
+													<button
+														type="button"
+														onClick={() => void installGame(featuredGame)}
+														className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
+													>
+														<ArrowDownTrayIcon className="size-4" />
+														<HolyText text="Download" />
+													</button>
+												)}
+												<button
+													type="button"
+													onClick={() => inspectStoreGame(featuredGame, true)}
+													className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
+														dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary) hover:text-(--text-primary)"
+													}`}
+												>
+													<InformationCircleIcon className="size-4" />
+													<HolyText text="Details" />
+												</button>
+											</div>
+										</div>
+										{featuredGame.thumbnail && (
+											<div className="hidden @tab-md/tab:block w-56 aspect-video rounded-xl overflow-hidden shrink-0 shadow-xl border border-white/20">
+												<img src={featuredGame.thumbnail} alt="" className="w-full h-full object-cover" />
+											</div>
+										)}
+									</div>
+								</div>
+							)}
+
+							{/* Tag Strip */}
+							{allTags.length > 0 && (
+								<div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+									<button
+										type="button"
+										onClick={() => setSelectedTag("all")}
+										className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+											selectedTag === "all"
+												? "bg-(--accent) text-white"
+												: dark
+													? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
+													: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+										}`}
+									>
+										<HolyText text="All Tags" />
+									</button>
+									{allTags.map(tag => (
+										<button
+											key={tag}
+											type="button"
+											onClick={() => setSelectedTag(prev => (prev === tag ? "all" : tag))}
+											className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+												selectedTag === tag
+													? "bg-(--accent) text-white"
+													: dark
+														? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
+														: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+											}`}
+										>
+											{tag}
+										</button>
+									))}
+								</div>
+							)}
+
+							{/* Catalog Grid */}
+							{visibleGames.length > 0 ? (
+								<>
+									<div
+										className={`grid gap-3.5 ${
+											inspectorOpen
+												? "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-3 @tab-2xl/tab:grid-cols-4"
+												: "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-md/tab:grid-cols-3 @tab-xl/tab:grid-cols-4 @tab-2xl/tab:grid-cols-5"
+										}`}
+									>
+										{visibleGames.map(game => {
+											const isInspected = inspectedGame?.id === game.id && inspectorOpen;
+											const isInstalling = installingIds.has(game.id);
+											const isInstalled = isGameInstalled(game);
+											const hasError = Boolean(errors[game.id]);
+											const pct = Math.round(progress[game.id] || 0);
+
+											return (
+												<div
+													key={game.id}
+													onClick={e => {
+														const w = e.currentTarget.closest("[data-tab-frame]")?.clientWidth ?? window.innerWidth;
+														inspectStoreGame(game, w < 1024, e.currentTarget);
+													}}
+													className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${
+														isInspected
+															? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)"
+															: dark
+																? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]"
+																: "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
+													}`}
+												>
+													{/* Thumbnail */}
+													<div className="relative aspect-video bg-(--primary) overflow-hidden shrink-0">
+														{game.thumbnail ? (
+															<img src={game.thumbnail} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-[1.03] duration-200" />
+														) : (
+															<div className="flex items-center justify-center w-full h-full">
+																<ArrowDownTrayIcon className="size-10 text-(--text-tertiary)" />
+															</div>
+														)}
+
+														{/* Engine pill */}
+														<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">
+															{game.type === "html5" ? "HTML5" : "Flash"}
+														</span>
+
+														{/* Installed or Source pill */}
+														{isInstalled ? (
+															<span className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-bold leading-none bg-emerald-500/90 text-white backdrop-blur-sm z-10">
+																<CheckIcon className="size-3" />
+																<HolyText text="Installed" />
+															</span>
+														) : (
+															<span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[11px] font-semibold leading-none bg-black/70 text-white/90 backdrop-blur-sm z-10">
+																{sourceLabel(game)}
+															</span>
+														)}
+
+														{/* Installing live overlay OR Hover quick action */}
+														{isInstalling ? (
+															<div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-2 px-4 z-20">
+																<span className="text-xs font-bold text-white tabular-nums">{pct}%</span>
+																<div className="w-full h-1.5 bg-white/20 rounded-full overflow-hidden">
+																	<div className="h-full bg-(--accent) transition-all duration-200 rounded-full" style={{ width: `${pct}%` }} />
+																</div>
+															</div>
+														) : (
+															<div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150 z-10">
+																{isInstalled ? (
+																	onPlayInstalled ? (
+																		<button
+																			type="button"
+																			onClick={e => {
+																				e.stopPropagation();
+																				onPlayInstalled(game.title);
+																			}}
+																			className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-white shadow-lg hover:brightness-110 cursor-pointer duration-150"
+																		>
+																			<PlayIcon className="size-3.5" />
+																			<HolyText text="Play" />
+																		</button>
+																	) : null
+																) : hasError ? (
+																	<button
+																		type="button"
+																		onClick={e => {
+																			e.stopPropagation();
+																			void installGame(game);
+																		}}
+																		className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-red-500 text-white shadow-lg hover:bg-red-600 cursor-pointer duration-150"
+																	>
+																		<ArrowPathIcon className="size-3.5" />
+																		<HolyText text="Retry" />
+																	</button>
+																) : (
+																	<button
+																		type="button"
+																		onClick={e => {
+																			e.stopPropagation();
+																			void installGame(game);
+																		}}
+																		className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white shadow-lg hover:brightness-110 cursor-pointer duration-150"
+																	>
+																		<ArrowDownTrayIcon className="size-3.5" />
+																		<HolyText text="Download" />
+																	</button>
+																)}
+															</div>
+														)}
+													</div>
+
+													{/* Card Footer */}
+													<div className="p-3 flex flex-col gap-0.5 min-w-0">
+														<h3 className="text-sm font-bold text-(--text-primary) truncate">{game.title}</h3>
+														<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
+															<span className="truncate">{game.author || game.tags?.[0] || sourceLabel(game)}</span>
+															{hasError ? (
+																<HolyText as="span" className="shrink-0 text-[11px] font-semibold text-red-400" text="Failed" />
+															) : isInstalling ? (
+																<span className="shrink-0 text-[11px] font-semibold text-(--accent) tabular-nums">{pct}%</span>
+															) : isInstalled ? (
+																<span className="shrink-0 text-[11px] font-medium text-emerald-400">{sourceLabel(game)}</span>
+															) : game.tags?.[0] && game.author ? (
+																<span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-(--tertiary) text-(--text-tertiary)">{game.tags[0]}</span>
+															) : null}
+														</div>
+													</div>
+												</div>
+											);
+										})}
+									</div>
+
+									{/* Pagination footer */}
+									{filteredGames.length > PAGE_SIZE_OPTIONS[0] && (
+										<div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+											<span className="text-xs text-(--text-tertiary) tabular-nums">
+												<HolyText text="Showing" /> {visibleGames.length} / {filteredGames.length}
+											</span>
+											{remainingCount > 0 && (
+												<>
+													<button
+														type="button"
+														onClick={() => setVisibleCount(c => c + pageSize)}
+														className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 border border-(--accent)"
+													>
+														<HolyText text="Show More" /> ({Math.min(pageSize, remainingCount)})
+													</button>
+													<button
+														type="button"
+														onClick={() => setVisibleCount(filteredGames.length)}
+														className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
+															dark
+																? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)"
+																: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+														}`}
+													>
+														<HolyText text="Show All" />
+													</button>
+												</>
+											)}
+											<PageSizeDropdown value={pageSize} dark={dark} onChange={handlePageSizeChange} />
+										</div>
+									)}
+								</>
+							) : (
+								<div className={`flex flex-col items-center justify-center py-16 px-6 rounded-xl text-center gap-3 border ${dark ? "bg-[#ffffff06] border-[#ffffff16]" : "bg-[#00000008] border-[#00000016]"}`}>
+									{hasActiveFilters ? (
+										<>
+											<MagnifyingGlassIcon className="size-10 text-(--text-tertiary)" />
+											<div className="flex flex-col gap-1">
+												<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No matching games" />
+												<HolyText as="p" className="text-xs text-(--text-secondary)" text="Try clearing your search or switching catalog filters." />
+											</div>
+											<button
+												type="button"
+												onClick={() => {
+													setSearchQuery("");
+													setSelectedStore("all");
+													setEngineFilter("all");
+													setStatusFilter("all");
+													setSelectedTag("all");
+												}}
+												className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-(--accent) text-white cursor-pointer"
+											>
+												<HolyText text="Reset Filters" />
+											</button>
+										</>
+									) : (
+										<>
+											<CheckIcon className="size-10 text-emerald-400" />
+											<div className="flex flex-col gap-1">
+												<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No catalog games available" />
+												<HolyText as="p" className="text-xs text-(--text-secondary)" text="Try refreshing to fetch the latest catalogs." />
+											</div>
+											<button
+												type="button"
+												onClick={() => void loadCatalog()}
+												className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer"
+											>
+												<HolyText text="Refresh" />
+											</button>
+										</>
+									)}
+								</div>
+							)}
+						</>
+					)}
+				</div>
+			</div>
+
+			<GameInspectorShell
+				item={inspectedGame}
+				desktopOpen={inspectorOpen}
+				onDesktopClose={() => setInspectorOpen(false)}
+				mobileOpen={mobileInspectorOpen}
+				onMobileClose={() => setMobileInspectorOpen(false)}
+				dark={dark}
+				renderBody={renderInspectorBody}
+			/>
 		</div>
 	);
 };

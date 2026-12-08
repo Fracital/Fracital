@@ -17,6 +17,7 @@ import type { Assets, Frame, HelperNames, NavigateInfo, RequestEvent, RequestRul
 import { create } from "zustand";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
+import { getStompUserBlockRules, useUserExtensionsStore } from "../extensions/userExtensions";
 import { useSettingsStore, useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
@@ -218,6 +219,26 @@ const isAdblockEnabled = () => {
 	}
 };
 
+let lastSyncedRulesKey = "";
+let rulesSubAttached = false;
+
+const buildCombinedRules = (): RequestRule[] => [
+	// Keep STOMP_RULES first (indices 0-2) so Last.fm rule indices stay unchanged.
+	...STOMP_RULES,
+	...getStompUserBlockRules(),
+];
+
+/** Pushes STOMP_RULES + enabled user extension block rules to the live STomp SW. */
+export const syncStompExtensionRules = () => {
+	const controller = useStompStore.getState().controller;
+	if (!controller) return;
+	const combined = buildCombinedRules();
+	const key = JSON.stringify(combined);
+	if (key === lastSyncedRulesKey) return;
+	lastSyncedRulesKey = key;
+	void controller.setRules(combined).catch(() => undefined);
+};
+
 /**
  * Boot the engine once (idempotent; a failed boot can be retried by the next
  * call). Resolves with the controller once the service worker has a server
@@ -229,6 +250,8 @@ export const bootStomp = (): Promise<StompController> => {
 		try {
 			if (!wispURL) throw new Error("No relay URL");
 			const adblockOn = isAdblockEnabled();
+			const initialRules = buildCombinedRules();
+			lastSyncedRulesKey = JSON.stringify(initialRules);
 			const createController = async () => {
 				const { StompController, registration } = await ensureStompRegistration();
 				const c = new StompController({
@@ -263,7 +286,7 @@ export const bootStomp = (): Promise<StompController> => {
 					cache: true,
 					errorPage: ERROR_PAGE,
 					names: __STOMP_NAMES__,
-					rules: STOMP_RULES,
+					rules: initialRules,
 					onOpen: openTab,
 					// One report per proxied request; also dispatched as the controller's
 					// `request` event, which the Last.fm flow listens to.
@@ -292,11 +315,17 @@ export const bootStomp = (): Promise<StompController> => {
 				lastAdblock = next;
 				if (next) collapseAllStompAdSlots();
 				void controller.setAdblock(next ? { mode: "block" } : { mode: "replace", maxSlots: REPLACE_MAX_SLOTS, lazyMount: true }).catch(() => undefined);
+				syncStompExtensionRules();
 			});
 			const syncStale = () => useStompStore.setState({ stale: controller.stale });
 			controller.addEventListener("stale", syncStale);
 			controller.addEventListener("rebind", syncStale);
 			useStompStore.setState({ status: "ready", controller, build: controller.build, stale: controller.stale });
+			if (!rulesSubAttached) {
+				rulesSubAttached = true;
+				useUserExtensionsStore.subscribe(syncStompExtensionRules);
+			}
+			syncStompExtensionRules();
 			window.stompController = controller;
 			window.stompRequestLog = requestLog;
 			return controller;

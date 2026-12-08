@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ClockIcon, PlusIcon, RectangleStackIcon, SpeakerWaveIcon, SpeakerXMarkIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { ArrowUturnLeftIcon, ChevronDownIcon, ClockIcon, PlusIcon, RectangleStackIcon, SpeakerWaveIcon, SpeakerXMarkIcon, Squares2X2Icon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -11,8 +11,9 @@ import { EASE, pressToDrag } from "../libs/dragFeel";
 import { useHolyAttr } from "../libs/holy-attr";
 import { reducedMotion } from "../libs/motion";
 import { toggleMute } from "../libs/playback";
+import { computeSplitGeometry, isEmptySplitSlot, MAX_SPLIT_TILES, type SplitGroup, splitSlotGlyph } from "../libs/splitLayout";
 import { groupKey, nextGroupName, tabKey, topLevel, usePanelsStore, useSettingsStore, useTabAudioStore, useTabsStore } from "../store";
-import { GROUPS_ON_TOP_SETTING } from "../types";
+import { GROUPS_ON_TOP_SETTING, splitTabDisplay } from "../types";
 import { addGroups, addTabs, BatchAdd, moveToEnd, useMoreOnHold, useOpenLinks } from "./tabBatch";
 import { ProfileStrip } from "./TabProfiles";
 
@@ -42,8 +43,8 @@ const releaseFrame = (frame: HTMLElement) => {
 	for (const prop of ["transition", "transform", "transformOrigin", "clipPath", "zIndex", "pointerEvents", "opacity"] as const) frame.style[prop] = "";
 };
 
-/** Where a dragged card would land: beside a card, at the end of a group, or out of any group (at the spot under the pointer). */
-type DropTarget = { kind: "tab"; id: string; before: boolean } | { kind: "group"; id: string } | { kind: "loose" } | null;
+/** Where a dragged card would land: beside a card, into a split card, at the end of a group, or out of any group (at the spot under the pointer). */
+type DropTarget = { kind: "tab"; id: string; before: boolean } | { kind: "split"; id: string } | { kind: "group"; id: string } | { kind: "loose" } | null;
 
 const CARD_MIN = 240;
 const CARD_GAP = 8;
@@ -114,8 +115,10 @@ export const TabView = () => {
 	const setOpen = usePanelsStore(state => state.setTabViewOpen);
 	const tabs = useTabsStore(state => state.tabs);
 	const groups = useTabsStore(state => state.groups);
+	const splits = useTabsStore(state => state.splits);
 	const newTab = useTabsStore(state => state.newTab);
 	const newGroup = useTabsStore(state => state.newGroup);
+	const tabDisplay = useSettingsStore(state => splitTabDisplay(state.settings));
 	const currentId = tabs.find(tab => tab.current)?.id;
 
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -179,10 +182,12 @@ export const TabView = () => {
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measured when the card width or the cards change.
 	useLayoutEffect(() => {
-		const card = scrollRef.current?.querySelector<HTMLElement>("[role=button][draggable]");
+		if (!open) return;
+		const card = scrollRef.current?.querySelector<HTMLElement>("[role=button][data-tab-spot]");
 		if (card && card.offsetHeight !== cardHeight) setCardHeight(card.offsetHeight);
-	}, [layout, tabs]);
+	}, [open, layout, tabs, splits, tabDisplay]);
 
+	const { ref: newSplitRef, placeholder: newSplitAttrs } = useHolyAttr({ title: "Split view", "aria-label": "Split view" });
 	const { ref: newGroupRef, placeholder: newGroupAttrs } = useHolyAttr({ title: "New group", "aria-label": "New group" });
 	const { ref: moreGroupsRef, placeholder: moreGroupsAttrs } = useHolyAttr({ title: "Add several groups", "aria-label": "Add several groups" });
 	const { ref: newTabRef, placeholder: newTabAttrs } = useHolyAttr({ title: "New tab", "aria-label": "New tab" });
@@ -225,8 +230,14 @@ export const TabView = () => {
 		if (!open) {
 			if (!placed.current) return;
 			placed.current = false;
+			const st = useTabsStore.getState();
+			const currentId = st.tabs.find(tab => tab.current)?.id;
+			const inSplit = Boolean(currentId && st.splits.some(s => s.tabIds.includes(currentId) && s.tabIds.length >= 2));
+			if (inSplit) {
+				frameEls(content).forEach(releaseFrame);
+				return;
+			}
 			// The open tab grows back to full size. The others hide at once, so none shows over it on the way.
-			const currentId = useTabsStore.getState().tabs.find(tab => tab.current)?.id;
 			for (const frame of frameEls(content)) {
 				if (frame.dataset.tabFrame === currentId) {
 					frame.style.transition = animate ? MOVE : "none";
@@ -274,7 +285,8 @@ export const TabView = () => {
 				frame.style.transform = `translate(${x - area.left}px, ${y - area.top}px) scale(${scale})`;
 				// Clip to the visible slot, in the frame's own (unscaled) pixels: top, right, bottom, left.
 				const inset = [(top - y) / scale, area.width - (right - x) / scale, area.height - (bottom - y) / scale, (left - x) / scale];
-				const radii = SLOT_RADII.map(px => `${px / scale}px`).join(" ");
+				const baseRadii = slot.dataset.slotRadii ? slot.dataset.slotRadii.split(" ").map(Number) : SLOT_RADII;
+				const radii = baseRadii.map(px => `${px / scale}px`).join(" ");
 				frame.style.clipPath = `inset(${inset.map(v => `${v}px`).join(" ")} round ${radii})`;
 			}
 		};
@@ -311,7 +323,7 @@ export const TabView = () => {
 			root.removeEventListener("scroll", follow, { capture: true });
 			ro.disconnect();
 		};
-	}, [open, tabs, groups, topOrder, groupsOnTop, closedGroups, layout, cardHeight, groupDrag?.id]);
+	}, [open, tabs, groups, splits, tabDisplay, topOrder, groupsOnTop, closedGroups, layout, cardHeight, groupDrag?.id]);
 
 	const endDrag = () => {
 		dragged.current = null;
@@ -455,41 +467,110 @@ export const TabView = () => {
 		return index;
 	};
 
+	/** Collapses tabs belonging to a split group into a single SplitTabCard entry when merged display is active and all real members live in `list`. */
+	type GridEntry = { kind: "tab"; tab: TabProps } | { kind: "split"; split: SplitGroup; tabs: TabProps[] };
+	const buildGridEntries = (list: TabProps[]): GridEntry[] => {
+		if (tabDisplay !== "merged") return list.map(tab => ({ kind: "tab", tab }));
+		const listIds = new Set(list.map(t => t.id));
+		const seenSplits = new Set<string>();
+		const out: GridEntry[] = [];
+		for (const tab of list) {
+			const s = splits.find(g => g.tabIds.includes(tab.id));
+			if (s) {
+				const realIds = s.tabIds.filter(id => !isEmptySplitSlot(id));
+				const validCount = realIds.length + s.tabIds.filter(isEmptySplitSlot).length;
+				if (validCount >= 2 && realIds.length >= 1 && realIds.every(id => listIds.has(id))) {
+					if (seenSplits.has(s.id)) continue;
+					seenSplits.add(s.id);
+					out.push({ kind: "split", split: s, tabs: list });
+					continue;
+				}
+			}
+			out.push({ kind: "tab", tab });
+		}
+		return out;
+	};
+
 	/** A grid of cards: `columns` cards across (a half-width group hugs its cards), or as many as fit. */
-	const grid = (list: TabProps[], columns?: number) => (
-		<div className="grid gap-2" style={{ gridTemplateColumns: columns ? `repeat(${columns}, var(--card-w))` : "repeat(auto-fill, var(--card-w))" }}>
-			{list.map(tab => (
-				<TabCard
-					key={tab.id}
-					tab={tab}
-					current={tab.id === currentId}
-					dropSide={drop?.kind === "tab" && drop.id === tab.id ? (drop.before ? "before" : "after") : null}
-					onDragStart={() => {
-						dragged.current = tab.id;
-					}}
-					onDragEnd={endDrag}
-					onDragOver={(e, before) => {
-						if (!dragged.current) return;
-						e.preventDefault();
-						e.stopPropagation();
-						e.dataTransfer.dropEffect = "move";
-						const target: DropTarget = dragged.current === tab.id ? null : { kind: "tab", id: tab.id, before };
-						if (!sameTarget(drop, target)) setDrop(target);
-					}}
-					onDrop={(e, before) => {
-						e.preventDefault();
-						e.stopPropagation();
-						const id = e.dataTransfer.getData(DRAG_TYPE) || dragged.current;
-						if (id) moveBeside(id, tab.id, before);
-						endDrag();
-					}}
-				/>
-			))}
-		</div>
-	);
+	const grid = (list: TabProps[], columns?: number) => {
+		const entries = buildGridEntries(list);
+		return (
+			<div className="grid gap-2" style={{ gridTemplateColumns: columns ? `repeat(${columns}, var(--card-w))` : "repeat(auto-fill, var(--card-w))" }}>
+				{entries.map(entry =>
+					entry.kind === "split" ? (
+						<SplitTabCard
+							key={entry.split.id}
+							split={entry.split}
+							tabs={entry.tabs}
+							currentId={currentId}
+							dropActive={drop?.kind === "split" && drop.id === entry.split.id}
+							onDragOver={e => {
+								if (!dragged.current || entry.split.tabIds.includes(dragged.current)) return;
+								e.preventDefault();
+								e.stopPropagation();
+								e.dataTransfer.dropEffect = "move";
+								const target: DropTarget = { kind: "split", id: entry.split.id };
+								if (!sameTarget(drop, target)) setDrop(target);
+							}}
+							onDrop={e => {
+								e.preventDefault();
+								e.stopPropagation();
+								const draggedId = e.dataTransfer.getData(DRAG_TYPE) || dragged.current;
+								const anchorId = entry.split.tabIds.find(id => !isEmptySplitSlot(id));
+								if (draggedId && anchorId && !entry.split.tabIds.includes(draggedId)) {
+									const anchorTab = tabs.find(t => t.id === anchorId);
+									if (anchorTab) useTabsStore.getState().updateTab(draggedId, { groupId: anchorTab.groupId });
+									useTabsStore.getState().setCurrentTab(anchorId);
+									usePanelsStore.getState().setActiveEmptySlotId(null);
+									usePanelsStore.getState().setPendingSplitPlacement({ splitId: entry.split.id, tabId: draggedId });
+									setOpen(false);
+								}
+								endDrag();
+							}}
+						/>
+					) : (
+						<TabCard
+							key={entry.tab.id}
+							tab={entry.tab}
+							current={entry.tab.id === currentId}
+							splitInfo={(() => {
+								const s = splits.find(g => g.tabIds.includes(entry.tab.id));
+								if (!s) return null;
+								return {
+									index: s.tabIds.indexOf(entry.tab.id),
+									active: Boolean(currentId && s.tabIds.includes(currentId)),
+								};
+							})()}
+							dropSide={drop?.kind === "tab" && drop.id === entry.tab.id ? (drop.before ? "before" : "after") : null}
+							onDragStart={() => {
+								dragged.current = entry.tab.id;
+							}}
+							onDragEnd={endDrag}
+							onDragOver={(e, before) => {
+								if (!dragged.current) return;
+								e.preventDefault();
+								e.stopPropagation();
+								e.dataTransfer.dropEffect = "move";
+								const target: DropTarget = dragged.current === entry.tab.id ? null : { kind: "tab", id: entry.tab.id, before };
+								if (!sameTarget(drop, target)) setDrop(target);
+							}}
+							onDrop={(e, before) => {
+								e.preventDefault();
+								e.stopPropagation();
+								const id = e.dataTransfer.getData(DRAG_TYPE) || dragged.current;
+								if (id) moveBeside(id, entry.tab.id, before);
+								endDrag();
+							}}
+						/>
+					),
+				)}
+			</div>
+		);
+	};
 	const membersOf = (groupId: string) => tabs.filter(tab => tab.groupId === groupId);
+	const cardCountOf = (groupId: string) => buildGridEntries(membersOf(groupId)).length;
 	/** Small enough to share a row: its cards fit in half the view (or it's collapsed or empty, just a header). */
-	const isSmall = (groupId: string) => layout.halfCards > 0 && (!!closedGroups[groupId] || membersOf(groupId).length <= layout.halfCards);
+	const isSmall = (groupId: string) => layout.halfCards > 0 && (!!closedGroups[groupId] || cardCountOf(groupId) <= layout.halfCards);
 	// The top level in the user's order, each run of loose tabs next to each other folded into one unit.
 	const units: Unit[] = [];
 	for (const item of topLevel({ tabs, groups, layout: topOrder })) {
@@ -574,7 +655,7 @@ export const TabView = () => {
 				/>
 				{groupOpen && members.length > 0 && (
 					<div data-group-scroll className="overflow-y-auto overscroll-contain p-2 pt-1.5" style={{ maxHeight: scrollCap }}>
-						{grid(members, pairedRow ? members.length : Math.min(members.length, layout.columns))}
+						{grid(members, pairedRow ? cardCountOf(group.id) : Math.min(cardCountOf(group.id), layout.columns))}
 					</div>
 				)}
 			</section>
@@ -590,6 +671,20 @@ export const TabView = () => {
 					<ProfileStrip />
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">
+					{currentId && (
+						<button
+							type="button"
+							ref={newSplitRef}
+							{...newSplitAttrs}
+							className="flex items-center justify-center size-9 rounded-xl text-(--text-secondary) hover:text-(--text-primary) inset-shadow-[0_0_0_1.5px_#ffffff30] hover:inset-shadow-[0_0_0_1.5px_#ffffff60] cursor-pointer duration-150"
+							onClick={() => {
+								useTabsStore.getState().openSplitSlot("cols2");
+								setOpen(false);
+							}}
+						>
+							<Squares2X2Icon className="size-4.5" />
+						</button>
+					)}
 					<div className={SPLIT_BUTTON}>
 						<button ref={newGroupRef} {...newGroupAttrs} className={SPLIT_MAIN} {...newGroupHold} onClick={() => newGroup(createId(), nextGroupName(groups))}>
 							<RectangleStackIcon className="size-4.5" />
@@ -792,6 +887,7 @@ const GroupHeader = ({ id, name, icon, tone, open, onToggle, onPointerDown, onBa
 interface TabCardProps {
 	tab: TabProps;
 	current: boolean;
+	splitInfo?: { index: number; active: boolean } | null;
 	/** Where the dragged card would land relative to this one. */
 	dropSide: "before" | "after" | null;
 	onDragStart: () => void;
@@ -800,8 +896,209 @@ interface TabCardProps {
 	onDrop: (e: React.DragEvent, before: boolean) => void;
 }
 
+/** A unified split-group card in TabView showing live miniature previews of all 2–4 tiles in their actual layout. */
+const SplitTabCard = ({
+	split,
+	tabs,
+	currentId,
+	dropActive,
+	onDragOver,
+	onDrop,
+}: {
+	split: SplitGroup;
+	tabs: TabProps[];
+	currentId: string | undefined;
+	dropActive: boolean;
+	onDragOver: (e: React.DragEvent) => void;
+	onDrop: (e: React.DragEvent) => void;
+}) => {
+	const setCurrentTab = useTabsStore(state => state.setCurrentTab);
+	const closeTab = useTabsStore(state => state.closeTab);
+	const unsplitGroup = useTabsStore(state => state.unsplitGroup);
+	const openSplitSlot = useTabsStore(state => state.openSplitSlot);
+	const setOpen = usePanelsStore(state => state.setTabViewOpen);
+	const setActiveEmptySlotId = usePanelsStore(state => state.setActiveEmptySlotId);
+	const dark = useSettingsStore(state => state.settings.brightness !== "light");
+	const { ref: addRef, placeholder: addAttrs } = useHolyAttr({ title: "Add tile to split", "aria-label": "Add tile to split" });
+	const { ref: untileRef, placeholder: untileAttrs } = useHolyAttr({ title: "Un-tile split group", "aria-label": "Un-tile split group" });
+
+	const geom = computeSplitGeometry(split.tabIds.length, split.preset, split.splitX, split.splitY, split.splitX2);
+	const realMembers = split.tabIds
+		.filter(id => !isEmptySplitSlot(id))
+		.map(id => tabs.find(t => t.id === id))
+		.filter((t): t is TabProps => Boolean(t));
+	const firstReal = realMembers[0];
+	if (!firstReal) return null;
+	const isActive = Boolean(currentId && split.tabIds.includes(currentId));
+	const canAdd = split.tabIds.length < MAX_SPLIT_TILES && !split.tabIds.some(isEmptySplitSlot);
+
+	const openTile = (tabId: string) => {
+		setActiveEmptySlotId(null);
+		setCurrentTab(tabId);
+		setOpen(false);
+	};
+
+	const openEmptyTile = (slotId: string) => {
+		setCurrentTab(firstReal.id);
+		setActiveEmptySlotId(slotId);
+		setOpen(false);
+	};
+
+	return (
+		<div
+			role="button"
+			tabIndex={0}
+			aria-current={isActive}
+			data-tab-spot={firstReal.id}
+			onClick={() => openTile(isActive && currentId ? currentId : firstReal.id)}
+			onKeyDown={e => {
+				if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+				e.preventDefault();
+				openTile(isActive && currentId ? currentId : firstReal.id);
+			}}
+			onDragOver={onDragOver}
+			onDrop={onDrop}
+			className={`group/card relative flex flex-col min-w-0 p-0.5 rounded-2xl cursor-pointer duration-150 ${
+				dropActive
+					? "bg-(--accent)/28 inset-shadow-(--inset-shadow-accent) text-(--text-primary)"
+					: isActive
+						? "bg-(--accent) text-white"
+						: dark
+							? "bg-[#ffffff1c] hover:bg-[#ffffff2a] text-(--text-primary) inset-shadow-(--inset-shadow-accent)"
+							: "bg-[#00000022] hover:bg-[#00000030] text-(--text-primary) inset-shadow-(--inset-shadow-accent)"
+			}`}
+		>
+			<div className="flex min-w-0 items-center gap-1.5 px-2.5 py-1.5">
+				<Squares2X2Icon className={`size-4.5 shrink-0 ${isActive ? "text-white" : "text-(--accent)"}`} />
+				<span className="flex-1 min-w-0 truncate text-base font-semibold select-none">
+					<HolyText text={`Split · ${split.tabIds.length} tiles`} ellipsis />
+				</span>
+				{canAdd && (
+					<button
+						type="button"
+						ref={addRef}
+						{...addAttrs}
+						className={`${ICON_BUTTON} opacity-80 hover:opacity-100`}
+						onClick={e => {
+							e.stopPropagation();
+							setCurrentTab(firstReal.id);
+							openSplitSlot();
+							setOpen(false);
+						}}
+					>
+						<PlusIcon className="size-4.5 stroke-current stroke-1" />
+					</button>
+				)}
+				<button
+					type="button"
+					ref={untileRef}
+					{...untileAttrs}
+					className={`${ICON_BUTTON} opacity-80 hover:opacity-100`}
+					onClick={e => {
+						e.stopPropagation();
+						unsplitGroup(split.id);
+					}}
+				>
+					<ArrowUturnLeftIcon className="size-4 stroke-current stroke-1" />
+				</button>
+			</div>
+
+			{/* Miniature live tiled preview preserving the split's exact layout geometry with crisp flat dividers */}
+			<div
+				className={`relative w-full rounded-t-xl rounded-b-[14px] overflow-hidden ${
+					isActive ? "bg-(--accent)" : dark ? "bg-[#ffffff26]" : "bg-[#00000026]"
+				}`}
+				style={{ aspectRatio: PREVIEW_ASPECT }}
+			>
+				{split.tabIds.map((slotId, idx) => {
+					const r = geom.rects[idx];
+					if (!r) return null;
+					const gap = 2;
+					const touchL = r.x <= 0.001;
+					const touchR = r.x + r.w >= 0.999;
+					const touchT = r.y <= 0.001;
+					const touchB = r.y + r.h >= 0.999;
+					const padL = touchL ? 0 : gap / 2;
+					const padR = touchR ? 0 : gap / 2;
+					const padT = touchT ? 0 : gap / 2;
+					const padB = touchB ? 0 : gap / 2;
+					const tl = touchL && touchT ? SLOT_RADII[0] : 0;
+					const tr = touchR && touchT ? SLOT_RADII[1] : 0;
+					const br = touchR && touchB ? SLOT_RADII[2] : 0;
+					const bl = touchL && touchB ? SLOT_RADII[3] : 0;
+					const slotRadii = `${tl} ${tr} ${br} ${bl}`;
+					const borderRadius = `${tl}px ${tr}px ${br}px ${bl}px`;
+					const style: React.CSSProperties = {
+						left: `calc(${r.x * 100}% + ${padL}px)`,
+						top: `calc(${r.y * 100}% + ${padT}px)`,
+						width: `calc(${r.w * 100}% - ${padL + padR}px)`,
+						height: `calc(${r.h * 100}% - ${padT + padB}px)`,
+						borderRadius,
+					};
+
+					if (isEmptySplitSlot(slotId)) {
+						return (
+							<div
+								key={slotId}
+								role="button"
+								tabIndex={0}
+								style={style}
+								onClick={e => {
+									e.stopPropagation();
+									openEmptyTile(slotId);
+								}}
+								onKeyDown={e => {
+									if (e.key === "Enter" || e.key === " ") {
+										e.preventDefault();
+										e.stopPropagation();
+										openEmptyTile(slotId);
+									}
+								}}
+								className="absolute flex items-center justify-center bg-(--primary) text-(--accent) hover:bg-(--secondary) cursor-pointer duration-100"
+							>
+								<PlusIcon className="size-5" />
+							</div>
+						);
+					}
+
+					const tab = tabs.find(t => t.id === slotId);
+					if (!tab) return null;
+					return (
+						<div
+							key={tab.id}
+							data-preview-slot={tab.id}
+							data-split-mini="1"
+							data-slot-radii={slotRadii}
+							style={style}
+							onClick={e => {
+								e.stopPropagation();
+								openTile(tab.id);
+							}}
+							onMouseDown={e => e.button === 1 && e.preventDefault()}
+							onAuxClick={e => {
+								if (e.button !== 1) return;
+								e.preventDefault();
+								e.stopPropagation();
+								closeTab(tab.id);
+							}}
+							className="absolute bg-(--primary) overflow-hidden cursor-pointer"
+						/>
+					);
+				})}
+				{dropActive && (
+					<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-(--accent)/25 backdrop-blur-[1px]">
+						<span className="px-2.5 py-1 rounded-full bg-(--accent-opaque) text-white text-xs font-bold shadow">
+							<HolyText text="Drop to place in split" />
+						</span>
+					</div>
+				)}
+			</div>
+		</div>
+	);
+};
+
 /** A tab's card: icon, title, menu and close over a slot the tab's live page is placed on. Drag to reorder. */
-const TabCard = ({ tab, current, dropSide, onDragStart, onDragEnd, onDragOver, onDrop }: TabCardProps) => {
+const TabCard = ({ tab, current, splitInfo, dropSide, onDragStart, onDragEnd, onDragOver, onDrop }: TabCardProps) => {
 	const { title, icon } = useTabFace(tab);
 	const { playsMusic, showSpeaker, speakerMuted, menuItems } = useTabMenu(tab.id, "grid");
 	const setCurrentTab = useTabsStore(state => state.setCurrentTab);
@@ -833,7 +1130,7 @@ const TabCard = ({ tab, current, dropSide, onDragStart, onDragEnd, onDragOver, o
 				// Where the Shift+arrow tab switcher finds this tab on screen.
 				data-tab-spot={tab.id}
 				draggable
-				className={`group/card relative flex flex-col min-w-0 p-0.5 rounded-2xl cursor-pointer duration-150 ${current ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff1c] hover:bg-[#ffffff2a] text-(--text-primary)" : "bg-[#00000022] hover:bg-[#00000030] text-(--text-primary)"}`}
+				className={`group/card relative flex flex-col min-w-0 p-0.5 rounded-2xl cursor-pointer duration-150 ${current ? "bg-(--accent) text-white" : splitInfo?.active ? `${dark ? "bg-(--accent)/22 hover:bg-(--accent)/30" : "bg-(--accent)/20 hover:bg-(--accent)/28"} inset-shadow-(--inset-shadow-accent) text-(--text-primary)` : dark ? "bg-[#ffffff1c] hover:bg-[#ffffff2a] text-(--text-primary)" : "bg-[#00000022] hover:bg-[#00000030] text-(--text-primary)"}`}
 				onClick={pick}
 				onKeyDown={e => {
 					if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
@@ -865,6 +1162,15 @@ const TabCard = ({ tab, current, dropSide, onDragStart, onDragEnd, onDragOver, o
 					<span className="flex shrink-0 pointer-events-none">{icon}</span>
 					{/* The page's own title: a data value. */}
 					<span className="flex-1 min-w-0 truncate text-lg font-semibold select-none">{title}</span>
+					{splitInfo && (
+						<span
+							className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-xs font-mono leading-none shrink-0 ${
+								current ? "bg-white/20 text-white" : splitInfo.active ? "bg-(--accent)/25 text-(--accent)" : "bg-(--text-primary)/12 text-(--text-secondary)"
+							}`}
+						>
+							{splitSlotGlyph(splitInfo.index)}
+						</span>
+					)}
 					{/* The dropdown: on hover with a mouse, always on touch screens. */}
 					<button
 						ref={menuRef}

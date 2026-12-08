@@ -222,7 +222,8 @@
 			inset: "0",
 			width: "100vw",
 			height: "100vh",
-			zIndex: "2147483647",
+			// One below the 32-bit max so GPT's full-screen rewarded ad (z-index: 2147483647) renders above the cloak.
+			zIndex: "2147483646",
 			background: "#1a1a1a",
 			display: "none",
 			overflow: "hidden",
@@ -424,7 +425,7 @@
           inset: 0 !important;
           width: 100vw !important;
           height: 100vh !important;
-          z-index: 2147483647 !important;
+          z-index: 2147483646 !important;
           background: var(--primary, #1a1a1a) !important;
           color: var(--text-primary, #ffffffdb) !important;
           font-family: Inter, ui-sans-serif, system-ui, sans-serif !important;
@@ -487,6 +488,10 @@
 			const rootDiv = doc.querySelector("#root") || document.createElement("div");
 			if (!rootDiv.id) rootDiv.id = "root";
 			currentShadow.appendChild(rootDiv);
+
+			const portalDiv = document.createElement("div");
+			portalDiv.id = "portal-root";
+			currentShadow.appendChild(portalDiv);
 
 			Array.from(doc.body.children).forEach(child => {
 				if (child.id === "root") return;

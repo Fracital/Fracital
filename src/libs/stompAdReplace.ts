@@ -13,8 +13,9 @@ import type { AdSlotHandle, Frame as StompFrame } from "@sysce/stomp";
 import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
-import { mapStompSlotKind, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
+import { isHeavySpaHost, isNativePlacementHost, mapStompSlotKind, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
+import { adFreeNow } from "./rewarded-ad";
 
 export { mapStompSlotKind };
 
@@ -35,16 +36,15 @@ function isAdblockActiveForPage(pageUrl: string): boolean {
 function isAdFreeNow(pageUrl: string): boolean {
 	if (isKnownPremium()) return true;
 	if (isAdblockActiveForPage(pageUrl)) return true;
+	if (adFreeNow()) return true;
+	// Hosts with curated site-native placements (e.g. YouTube suggested-videos / home cards)
+	// are mounted by `nativeAdSlots.ts` instead of blind cosmetic slot replacement.
+	if (isNativePlacementHost(pageUrl)) return true;
 	try {
-		const raw = localStorage.getItem("fr:adfree-until");
-		if (raw && Number(raw) > Date.now()) return true;
-	} catch {
-		// ignore storage errors
-	}
-	try {
-		const host = new URL(pageUrl).hostname.toLowerCase();
+		const parsed = new URL(pageUrl);
+		const host = parsed.hostname.toLowerCase();
 		const selfHost = window.location.hostname.toLowerCase();
-		if (host === selfHost || host === "fracit.al" || host.endsWith(".fracit.al")) return true;
+		if (parsed.pathname === "/_/v" || host === selfHost || host === "fracit.al" || host.endsWith(".fracit.al")) return true;
 	} catch {
 		return true;
 	}
@@ -71,6 +71,14 @@ const activeSlotsByTag = new Map<string, ActiveSlot>();
 const activeFrames = new Set<StompFrame>();
 const pageSlotCounts = new Map<string, Record<RevSlotKind, number>>();
 let listenerAttached = false;
+let stompAdsModulePromise: Promise<typeof import("./stompAds")> | null = null;
+const loadStompAds = () => {
+	stompAdsModulePromise ??= import("./stompAds").catch(err => {
+		stompAdsModulePromise = null;
+		throw err;
+	});
+	return stompAdsModulePromise;
+};
 
 const SLOT_TTL_MS = 120_000;
 const REVEALED_TTL_MS = 30 * 60_000;
@@ -175,7 +183,9 @@ function ensureMessageListener(): void {
 		if (!entry || entry.dead) return;
 		if (data.state === "open" && typeof data.url === "string") {
 			const openUrl = data.url;
-			void import("./stompAds").then(m => m.openAdUrl(openUrl)).catch(() => undefined);
+			void loadStompAds()
+				.then(m => m.openAdUrl(openUrl))
+				.catch(() => undefined);
 		} else if (data.state === "playing") {
 			entry.revealed = true;
 			entry.slot.reveal();
@@ -190,11 +200,17 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 	cancelPending(entry);
 	if (!isFrameActive(entry.frame)) return;
 
-	void import("./stompAds")
-		.then(({ bootAdStomp, buildAdFrameUrl, useAdStompStore }) => {
+	void loadStompAds()
+		.then(({ AD_FRAME_PATH, bootAdStomp, buildAdFrameUrl, useAdStompStore, waitForAdFrameOrigin }) => {
 			if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
-			const isStompMode = useAdStompStore.getState().mode === "stomp";
-			const cap = isStompMode ? MAX_SLOTS_STOMP : MAX_SLOTS_DIRECT;
+			const mode = useAdStompStore.getState().mode;
+			if (mode === "blocked") {
+				disposeSlot(entry, true);
+				return;
+			}
+			const isStompMode = mode === "stomp";
+			const heavySpa = isHeavySpaHost(entry.slot.url);
+			const cap = heavySpa ? 1 : isStompMode ? MAX_SLOTS_STOMP : MAX_SLOTS_DIRECT;
 			const liveOnPage = liveSlotsForPage(entry.pageKey);
 			// If a page has more live slots than cap (e.g. after switching to STomp mode),
 			// keep the newest post-hydration slots and evict the oldest unrevealed ones first.
@@ -228,17 +244,41 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 						entry.slot.mount(url, { width: entry.slot.width, height: entry.slot.height, waitForReady: true });
 					};
 					const state = useAdStompStore.getState();
+					if (state.mode === "blocked") {
+						disposeSlot(entry, true);
+						return;
+					}
 					if (state.mode === "stomp") {
 						const adUrl = buildAdFrameUrl({ slot: entry.revSlot, maxWidth: entry.mw, tag: entry.tag });
 						const controllerPromise = state.controller ? Promise.resolve(state.controller) : bootAdStomp();
 						void controllerPromise
-							.then(controller => controller.route(adUrl))
-							.then(mountCreative)
+							.then(ctrl => {
+								const siteOriginFn = (ctrl as unknown as { siteOrigin?: (url: string) => Promise<string | null> }).siteOrigin;
+								return Promise.all([
+									ctrl.route(adUrl),
+									ctrl.siteMode && typeof siteOriginFn === "function" ? siteOriginFn.call(ctrl, adUrl).catch(() => null) : Promise.resolve(null),
+								]);
+							})
+							.then(([routed, siteOrigin]) => {
+								if (siteOrigin && siteOrigin !== window.location.origin) {
+									const parsed = new URL(routed, window.location.href);
+									mountCreative(`${siteOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`);
+									return;
+								}
+								mountCreative(routed);
+							})
 							.catch(() => disposeSlot(entry, true));
 						return;
 					}
-					const params = new URLSearchParams({ slot: entry.revSlot, mw: String(entry.mw), t: entry.tag });
-					mountCreative(`${window.location.origin}/_/v?${params.toString()}`);
+					// Direct mode: prefer verified cross-origin OOPIF (`frameOrigin`) so RevIQ/Prebid/GPT
+					// execute in Process B off the browsing tab's JS thread; fall back to same-origin when unset.
+					void waitForAdFrameOrigin()
+						.then(frameOrigin => {
+							const origin = frameOrigin && frameOrigin !== window.location.origin ? frameOrigin : window.location.origin;
+							const params = new URLSearchParams({ slot: entry.revSlot, mw: String(entry.mw), t: entry.tag });
+							mountCreative(`${origin}${AD_FRAME_PATH}?${params.toString()}`);
+						})
+						.catch(() => disposeSlot(entry, true));
 				};
 
 				// Gate mounting on IntersectionObserver visibility of the tab iframe before booting Prebid/GPT.
@@ -339,7 +379,8 @@ export function handleStompAdSlot(slot: AdSlotHandle, frame?: StompFrame): void 
 	// slots on this pageKey and evict the oldest unrevealed slot if at cap so fresh post-hydration
 	// slots always get mounted and revealed instead of being dropped by a monotonic counter.
 	const live = liveSlotsForPage(pageKey);
-	while (live.length >= MAX_SLOTS_DIRECT) {
+	const initialCap = isHeavySpaHost(slot.url) ? 1 : MAX_SLOTS_DIRECT;
+	while (live.length >= initialCap) {
 		const victimIdx = live.findIndex(e => !e.revealed);
 		const [victim] = live.splice(victimIdx >= 0 ? victimIdx : 0, 1);
 		if (victim) disposeSlot(victim, true);

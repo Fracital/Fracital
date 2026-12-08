@@ -10,16 +10,27 @@ export const EASE = "cubic-bezier(.2, .8, .2, 1)";
 /** How fast to scroll a held drag at `y` past or near `box`'s top/bottom edge: faster the further out. */
 export const edgeScrollSpeed = (y: number, box: DOMRect) => (y < box.top + EDGE ? -Math.min(22, (box.top + EDGE - y) / 3 + 2) : y > box.bottom - EDGE ? Math.min(22, (y - box.bottom + EDGE) / 3 + 2) : 0);
 
-/** The nearest ancestor that actually scrolls. */
-export const scrollParent = (el: HTMLElement | null) => {
+/** How fast to scroll a held drag at `x` past or near `box`'s left/right edge: faster the further out. */
+export const edgeScrollSpeedX = (x: number, box: DOMRect) => (x < box.left + EDGE ? -Math.min(22, (box.left + EDGE - x) / 3 + 2) : x > box.right - EDGE ? Math.min(22, (x - box.right + EDGE) / 3 + 2) : 0);
+
+/** The nearest ancestor that actually scrolls along `axis`. */
+export const scrollParent = (el: HTMLElement | null, axis: "y" | "x" = "y") => {
 	let box = el?.parentElement ?? null;
-	while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+	while (
+		box &&
+		!(axis === "x"
+			? /(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth
+			: /(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)
+	)
+		box = box.parentElement;
 	return box;
 };
 
 interface PressToDragOptions {
-	/** The list to scroll while the pointer is held near (or past) its top or bottom edge. */
+	/** The list to scroll while the pointer is held near (or past) its edges. */
 	scroller: () => HTMLElement | null;
+	/** Scroll axis for edge auto-scrolling while dragging (default: "y"). */
+	axis?: "y" | "x";
 	/** The press became a drag (moved far enough, or a finger held still). */
 	onBegin: () => void;
 	/** The pointer moved, or the list scrolled under it, mid-drag. */
@@ -46,9 +57,15 @@ export const pressToDrag = (press: { pointerId: number; pointerType: string; cli
 	const tick = () => {
 		const s = opts.scroller();
 		if (s) {
-			const before = s.scrollTop;
-			s.scrollTop += edgeScrollSpeed(y, s.getBoundingClientRect());
-			if (s.scrollTop !== before) opts.onMove(x, y);
+			if (opts.axis === "x") {
+				const before = s.scrollLeft;
+				s.scrollLeft += edgeScrollSpeedX(x, s.getBoundingClientRect());
+				if (s.scrollLeft !== before) opts.onMove(x, y);
+			} else {
+				const before = s.scrollTop;
+				s.scrollTop += edgeScrollSpeed(y, s.getBoundingClientRect());
+				if (s.scrollTop !== before) opts.onMove(x, y);
+			}
 		}
 		raf = requestAnimationFrame(tick);
 	};

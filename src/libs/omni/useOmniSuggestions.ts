@@ -1,65 +1,104 @@
 /**
- * The omnibox's rows for what's typed: local sources at once, the catalog and search completions after a short
- * pause (one request in flight, a late answer for an older query is dropped). The empty box gets top picks.
+ * The omnibox's rows for what's typed: local sources at once, search completions after a fast debounce (keeping
+ * prefix-matching previous completions so inline ghost text never flickers while typing), and the music catalog
+ * shortly after. The empty box gets top picks + top searches.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMusicStore, useTabsStore } from "../../store";
+import { getMe } from "../auth";
 import { useBrowsingHistory } from "../browsingHistory";
 import { useGameHistory } from "../gameHistory";
 import { ensureInstalledGames, useFavoriteGames, useInstalledGames } from "../installedGames";
 import { ensurePlaylistsLoaded, usePlaylistStore } from "../playlists";
 import { ensureSavedLoaded, useSavedStore } from "../savedLibrary";
-import { type Ranked, rankAndGroup, type Suggestion, topPicks } from "./rank";
-import { localSuggestions, pickParts, rankOptions, remoteSuggestions } from "./sources";
+import { fold, type Ranked, rankAndGroup, type Suggestion, topPicks } from "./rank";
+import { ensureTrendingLoaded, useSearchHistory } from "./searchHistory";
+import { completionsSource, localSuggestions, pickParts, rankOptions, remoteMusicSource } from "./sources";
 
-const REMOTE_DELAY_MS = 250;
+const COMPLETE_DELAY_MS = 120;
+const MUSIC_DELAY_MS = 240;
 const REMOTE_MIN_CHARS = 2;
 const EMPTY: Ranked = { groups: [], rows: [] };
 
 export function useOmniSuggestions(query: string, enabled: boolean): { ranked: Ranked; loading: boolean } {
 	const q = query.trim();
-	// Subscribed only to re-rank when something changes; the sources read the stores themselves.
-	const visits = useBrowsingHistory(s => s.visits);
-	const tabs = useTabsStore(s => s.tabs);
-	const games = useInstalledGames(s => s.games);
-	const favorites = useFavoriteGames(s => s.favorites);
-	const plays = useGameHistory(s => s.plays);
-	const currentTrack = useMusicStore(s => s.currentTrack);
-	const playedHistory = useMusicStore(s => s.playedHistory);
-	const savedTracks = useSavedStore(s => s.tracks);
-	const savedArtists = useSavedStore(s => s.artists);
-	const liked = usePlaylistStore(s => s.liked);
+	// Only subscribe while the omnibox is open: otherwise Search (in Shell) and every open Home tab
+	// would re-render on every tab switch, browsing visit, song change, or game play while closed.
+	const visits = useBrowsingHistory(s => (enabled ? s.visits : null));
+	const tabs = useTabsStore(s => (enabled ? s.tabs : null));
+	const games = useInstalledGames(s => (enabled ? s.games : null));
+	const favorites = useFavoriteGames(s => (enabled ? s.favorites : null));
+	const plays = useGameHistory(s => (enabled ? s.plays : null));
+	const currentTrack = useMusicStore(s => (enabled ? s.currentTrack : null));
+	const playedHistory = useMusicStore(s => (enabled ? s.playedHistory : null));
+	const savedTracks = useSavedStore(s => (enabled ? s.tracks : null));
+	const savedArtists = useSavedStore(s => (enabled ? s.artists : null));
+	const liked = usePlaylistStore(s => (enabled ? s.liked : null));
+	const searchEntries = useSearchHistory(s => (enabled ? s.entries : null));
+	const trendingSearches = useSearchHistory(s => (enabled ? s.trending : null));
+
+	const [isAdmin, setIsAdmin] = useState(false);
 
 	useEffect(() => {
 		if (!enabled) return;
 		ensureInstalledGames();
 		ensureSavedLoaded();
 		ensurePlaylistsLoaded();
+		ensureTrendingLoaded();
+		void getMe()
+			.then(m => setIsAdmin(!!m?.isAdmin))
+			.catch(() => undefined);
 	}, [enabled]);
 
-	const [remote, setRemote] = useState<{ forQuery: string; rows: Suggestion[] } | null>(null);
+	const [completions, setCompletions] = useState<{ forQuery: string; rows: Suggestion[] } | null>(null);
+	const [musicRemote, setMusicRemote] = useState<{ forQuery: string; rows: Suggestion[] } | null>(null);
 	const [loading, setLoading] = useState(false);
-	const controller = useRef<AbortController | null>(null);
+	const completeAc = useRef<AbortController | null>(null);
+	const musicAc = useRef<AbortController | null>(null);
+
+	// Fast search-query completions (120ms debounce)
 	useEffect(() => {
-		controller.current?.abort();
-		controller.current = null;
+		completeAc.current?.abort();
+		completeAc.current = null;
 		const opts = rankOptions(q);
 		if (!enabled || q.length < REMOTE_MIN_CHARS || opts.urlLike) {
 			setLoading(false);
 			return;
 		}
 		const ac = new AbortController();
-		controller.current = ac;
+		completeAc.current = ac;
 		const timer = window.setTimeout(() => {
 			setLoading(true);
-			remoteSuggestions(q, ac.signal)
+			completionsSource(q, ac.signal)
 				.then(rows => {
-					if (!ac.signal.aborted) setRemote({ forQuery: q, rows });
+					if (!ac.signal.aborted) setCompletions({ forQuery: q, rows });
 				})
+				.catch(() => undefined)
 				.finally(() => {
 					if (!ac.signal.aborted) setLoading(false);
 				});
-		}, REMOTE_DELAY_MS);
+		}, COMPLETE_DELAY_MS);
+		return () => {
+			window.clearTimeout(timer);
+			ac.abort();
+		};
+	}, [q, enabled]);
+
+	// Music catalog search (240ms debounce)
+	useEffect(() => {
+		musicAc.current?.abort();
+		musicAc.current = null;
+		const opts = rankOptions(q);
+		if (!enabled || q.length < REMOTE_MIN_CHARS || opts.urlLike) return;
+		const ac = new AbortController();
+		musicAc.current = ac;
+		const timer = window.setTimeout(() => {
+			remoteMusicSource(q, ac.signal)
+				.then(rows => {
+					if (!ac.signal.aborted) setMusicRemote({ forQuery: q, rows });
+				})
+				.catch(() => undefined);
+		}, MUSIC_DELAY_MS);
 		return () => {
 			window.clearTimeout(timer);
 			ac.abort();
@@ -71,9 +110,19 @@ export function useOmniSuggestions(query: string, enabled: boolean): { ranked: R
 	const ranked = useMemo(() => {
 		if (!enabled) return EMPTY;
 		if (!q) return topPicks(pickParts());
-		const remoteRows = remote && remote.forQuery === q ? remote.rows : [];
-		return rankAndGroup(q, [...localSuggestions(q), ...remoteRows], rankOptions(q));
-	}, [q, enabled, remote, visits, tabs, games, favorites, plays, currentTrack, playedHistory, savedTracks, savedArtists, liked]);
+		const fq = fold(q);
+		let completionRows: Suggestion[] = [];
+		if (completions) {
+			if (completions.forQuery === q) {
+				completionRows = completions.rows;
+			} else if (fq.startsWith(fold(completions.forQuery))) {
+				// Keep prefix-matching completions from the previous keystroke until fresh results arrive (zero flicker).
+				completionRows = completions.rows.filter(r => fold(r.title).startsWith(fq));
+			}
+		}
+		const musicRows = musicRemote && musicRemote.forQuery === q ? musicRemote.rows : [];
+		return rankAndGroup(q, [...localSuggestions(q, isAdmin), ...completionRows, ...musicRows], rankOptions(q));
+	}, [q, enabled, isAdmin, completions, musicRemote, visits, tabs, games, favorites, plays, currentTrack, playedHistory, savedTracks, savedArtists, liked, searchEntries, trendingSearches]);
 
 	return { ranked, loading };
 }

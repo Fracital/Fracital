@@ -9,6 +9,7 @@ import { type ProfileInterest, type ProfileSection, profiles, type ProfileSettin
 import { BannerCropDialog } from "./BannerCropDialog";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
 import { HolyText } from "./common/HolyText";
+import { SlidingPillGroup } from "./common/SlidingPillGroup";
 import { Switch } from "./common/Switch";
 import { EmojiTextarea } from "./EmojiTextarea";
 import { useModal } from "./Modal/ModalContext";
@@ -22,22 +23,24 @@ const LINKS_MAX = 6;
 const COLORS = ["#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb", "#475569"];
 
 const SECTIONS: { id: ProfileSection; label: string; note?: string }[] = [
+	{ id: "store", label: "Themes & extensions" },
 	{ id: "comments", label: "Comments" },
 	{ id: "artists", label: "Favorite artists" },
 	{ id: "stats", label: "Stats and streak" },
 	{ id: "playlists", label: "Playlists" },
+	{ id: "playing", label: "Playing now" },
 	{ id: "listening", label: "Listening now", note: "Also needs sharing turned on in Social." },
 	{ id: "discord", label: "Discord activity", note: "Also needs On Discord turned on below." },
 	{ id: "lastfm", label: "Last.fm profile link", note: "Also needs Last.fm connected." },
 ];
 
 const field = "min-w-0 flex-1 rounded-xl px-3 py-2 text-sm bg-[#ffffff0d] outline-none inset-shadow-[0_0_0_1.5px_#ffffff18] focus:inset-shadow-[0_0_0_1.5px_var(--accent)] duration-150";
-const pill = "flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-full bg-[#ffffff15] hover:bg-[#ffffff25] disabled:opacity-50 cursor-pointer duration-150 shrink-0";
+const pill = "flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-full bg-(--text-primary)/10 hover:bg-(--text-primary)/18 disabled:opacity-50 cursor-pointer duration-150 shrink-0";
 
 const RemoveButton = ({ label, disabled, onClick, className = "" }: { label: string; disabled: boolean; onClick: () => void; className?: string }) => {
 	const { ref, placeholder } = useHolyAttr({ "aria-label": label, title: label });
 	return (
-		<button ref={ref} {...placeholder} type="button" disabled={disabled} className={`shrink-0 rounded-full p-0.5 cursor-pointer hover:bg-[#ffffff25] disabled:opacity-50 ${className}`} onClick={onClick}>
+		<button ref={ref} {...placeholder} type="button" disabled={disabled} className={`shrink-0 rounded-full p-0.5 cursor-pointer hover:bg-(--text-primary)/16 disabled:opacity-50 ${className}`} onClick={onClick}>
 			<XMarkIcon className="size-4" />
 		</button>
 	);
@@ -67,20 +70,21 @@ const InterestsEditor = ({ interests, busy, save }: { interests: ProfileInterest
 			)}
 			{interests.length < INTERESTS_MAX && (
 				<div className="flex items-center gap-2">
-					<div className="flex shrink-0 rounded-full bg-[#ffffff0d] p-0.5">
+					<SlidingPillGroup value={kind} className="flex shrink-0 rounded-full bg-[#ffffff0d] p-0.5" thumbClassName="rounded-full bg-(--accent)">
 						{(["game", "music"] as const).map(k => (
 							<button
 								key={k}
 								type="button"
+								data-pill-value={k}
 								aria-pressed={kind === k}
-								className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold cursor-pointer duration-150 ${kind === k ? "bg-(--accent) text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+								className={`relative z-10 flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold cursor-pointer duration-150 ${kind === k ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 								onClick={() => setKind(k)}
 							>
 								{k === "game" ? <ComputerDesktopIcon className="size-3.5" /> : <MusicalNoteIcon className="size-3.5" />}
 								<HolyText text={k === "game" ? "Game" : "Music"} />
 							</button>
 						))}
-					</div>
+					</SlidingPillGroup>
 					{/* What the user types: a form value. */}
 					<input ref={ref} {...placeholder} value={name} maxLength={INTEREST_NAME_MAX} className={field} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && add()} />
 					<button type="button" className={pill} disabled={busy || !name.trim()} onClick={add}>

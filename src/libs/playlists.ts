@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { getMe } from "./auth";
 import { songKey, useLastfmStore } from "./lastfmState";
 import { library, type MusicTrack, type PlaylistSummary } from "./music-service";
+import { ensureSavedLoaded, useSavedStore } from "./savedLibrary";
 import { libraryTrackFromPlayer } from "./savedLibrary";
 import { useMusicStore, useTabsStore } from "../store";
 import type { Track } from "../types";
@@ -123,6 +124,7 @@ function mirrorLove(track: MusicTrack, loved: boolean) {
 
 export function toggleLike(input: MusicTrack): void {
 	if (!requireSignIn()) return;
+	ensureSavedLoaded();
 	const track = slim(input);
 	const key = feedbackKey(track.title, track.artist);
 	const before = usePlaylistStore.getState();
@@ -130,6 +132,7 @@ export function toggleLike(input: MusicTrack): void {
 	const disliked = without(before.disliked, key);
 	usePlaylistStore.setState(s => ({ liked: liked ? [track, ...s.liked.filter(t => feedbackKey(t.title, t.artist) !== key)] : s.liked.filter(t => feedbackKey(t.title, t.artist) !== key), disliked }));
 	library.setFeedback(key, liked ? 1 : 0, track).catch(() => usePlaylistStore.setState({ liked: before.liked, disliked: before.disliked }));
+	useSavedStore.getState().setTrackSaved(track, liked);
 	mirrorLove(track, liked);
 }
 
@@ -146,6 +149,7 @@ export function toggleDislike(input: MusicTrack): void {
 	usePlaylistStore.setState(s => ({ disliked: disliked ? { ...s.disliked, [key]: true } : without(s.disliked, key), liked: disliked ? s.liked.filter(t => feedbackKey(t.title, t.artist) !== key) : s.liked }));
 	library.setFeedback(key, disliked ? -1 : 0, track).catch(() => usePlaylistStore.setState({ liked: before.liked, disliked: before.disliked }));
 	if (!disliked) return;
+	useSavedStore.getState().setTrackSaved(track, false);
 	mirrorLove(track, false);
 	const music = useMusicStore.getState();
 	const sameSong = (t: Track) => feedbackKey(t.title, Array.isArray(t.artists) ? t.artists.join(", ") : t.artists) === key;

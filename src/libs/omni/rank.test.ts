@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonicalUrl, defaultRow, fold, frecentSites, matchScore, rankAndGroup, type Suggestion, scoreUrl, topPicks, urlMatch } from "./rank";
+import { canonicalUrl, defaultRow, fold, frecentSites, inlineGhostCompletion, matchScore, rankAndGroup, type Suggestion, scoreUrl, topPicks, urlMatch } from "./rank";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -112,4 +112,40 @@ test("top picks: jump back in, top sites and open tabs, at most eight, no defaul
 	);
 	assert.ok(picks.rows.every(r => r.id !== "default"));
 	assert.equal(topPicks({ recentGames: [], recentSites: [], topSites: [], openTabs: [] }).rows.length, 0);
+});
+
+test("inlineGhostCompletion returns the rest of sentence preserving typed casing and trailing space", () => {
+	const rows: Suggestion[] = [
+		defaultRow("How to get ketchup stains", searchOpts),
+		row("completion", "c:1", 0.68, { title: "how to get ketchup stains out of clothes" }),
+		row("completion", "c:2", 0.66, { title: "how to get ketchup stains out of white shirt" }),
+	];
+	assert.deepEqual(inlineGhostCompletion("How to get ketchup stains", rows, -1), {
+		suffix: " out of clothes",
+		full: "How to get ketchup stains out of clothes",
+	});
+	assert.deepEqual(inlineGhostCompletion("How to get ketchup stains ", rows, -1), {
+		suffix: "out of clothes",
+		full: "How to get ketchup stains out of clothes",
+	});
+	// Follows the highlighted row when arrowing down.
+	assert.deepEqual(inlineGhostCompletion("How to get ketchup stains", rows, 2), {
+		suffix: " out of white shirt",
+		full: "How to get ketchup stains out of white shirt",
+	});
+	// Non-matching prefix gives null.
+	assert.equal(inlineGhostCompletion("ketchup stains", rows, -1), null);
+});
+
+test("about: lists all matching about pages without the 2-page cap and supports inline ghost completion", () => {
+	const pages = Array.from({ length: 15 }, (_, i) => row("page", `page:p${i}`, 0.9, { title: `Page ${i}`, url: `about:page${String(i).padStart(2, "0")}` }));
+	const ranked = rankAndGroup("about:", pages, { urlLike: true, defaultUrl: "about:" });
+	// Default row + all 15 pages, sorted alphabetically by about: URL.
+	assert.equal(ranked.rows.length, 16);
+	assert.equal(ranked.rows[1].url, "about:page00");
+	assert.equal(ranked.rows[15].url, "about:page14");
+	assert.deepEqual(inlineGhostCompletion("about:page0", ranked.rows, -1), {
+		suffix: "0",
+		full: "about:page00",
+	});
 });

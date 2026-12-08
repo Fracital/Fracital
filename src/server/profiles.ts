@@ -1,9 +1,9 @@
 /**
  * Public user profiles (about:user?<username>, and the card a name or avatar opens): who someone is, their bio and
- * banner, and what they do here: comments, favorite artists, stats and streak, playlists, what they're listening to
- * their Discord activity and a link to their Last.fm profile. Anyone can look; each section can be hidden by its owner, or the whole profile made
- * private (then only the name and picture show). Listening and Discord also need the owner's existing opt-ins (the
- * Social page's "share what I'm listening to", and "show my Discord activity").
+ * banner, and what they do here: comments, favorite artists, stats and streak, playlists, what they're playing or
+ * listening to, their Discord activity and a link to their Last.fm profile. Anyone can look; each section can be
+ * hidden by its owner, or the whole profile made private (then only the name and picture show). Listening and Discord
+ * also need the owner's existing opt-ins (the Social page's "share what I'm listening to", and "show my Discord activity").
  */
 import { randomBytes } from "node:crypto";
 import type { Context, Hono } from "hono";
@@ -13,11 +13,12 @@ import type { Env } from "./accounts.ts";
 import { BANNER_BYTES, BANNER_CROP_MIN, BANNER_SIZE, type BannerCrop, bannerBytes, bannerMb, isBannerAspect } from "../libs/banner-limits.ts";
 import { artistKey, IMAGE_TYPES, imageSize, sniff, userMeta } from "./artists.ts";
 import { COMMENT_SELECT, type CommentRow, commentJson, firstArtist, targetKey } from "./comments.ts";
+import { isReadOnlyDb, isReadOnlySchemaMismatch } from "./db-connect";
 import { discordBotStatus, discordBotToken, discordPresenceFor } from "./discord-bot.ts";
 import { readPresence } from "./discord-presence.ts";
 import { liveStreakSql } from "./streaks.ts";
 
-export const PROFILE_SECTIONS = ["comments", "artists", "stats", "playlists", "listening", "discord", "lastfm"] as const;
+export const PROFILE_SECTIONS = ["comments", "artists", "stats", "playlists", "listening", "playing", "discord", "lastfm", "store"] as const;
 type Section = (typeof PROFILE_SECTIONS)[number];
 
 const BIO_MAX = 300;
@@ -31,6 +32,29 @@ const LINK_MAX = 200;
 const COMMENTS_PAGE = 20;
 /** The Social page's freshness for "listening now" (its status is re-sent while a song plays). */
 const LISTENING_FRESH_MINUTES = 3;
+/** Freshness for "playing now" (re-sent while a game tab stays open). */
+const PLAYING_FRESH_MINUTES = 3;
+/** The window of recently played games shown with live game presence. */
+const RECENT_GAMES_DAYS = 30;
+const RECENT_GAMES_MAX = 8;
+
+export const gamePresenceInput = z.object({
+	id: z.string().trim().min(1).max(120),
+	title: z.string().trim().min(1).max(200),
+	type: z.enum(["flash", "html5"]).optional(),
+	author: z
+		.string()
+		.trim()
+		.max(120)
+		.transform(v => v || undefined)
+		.optional(),
+	thumbnail: z
+		.string()
+		.max(400)
+		.regex(/^https:\/\//)
+		.optional(),
+});
+export type GamePresenceData = z.infer<typeof gamePresenceInput>;
 
 export async function migrateProfiles(pool: Pool) {
 	await pool.query(`create table if not exists fracital_profiles (
@@ -52,6 +76,12 @@ export async function migrateProfiles(pool: Pool) {
 		bytes bytea not null,
 		size integer not null,
 		created_at timestamptz not null default now()
+	)`);
+	await pool.query(`create table if not exists fracital_game_presence (
+		user_id text primary key references "user"(id) on delete cascade,
+		game jsonb,
+		started_at timestamptz,
+		updated_at timestamptz not null default now()
 	)`);
 }
 
@@ -161,13 +191,15 @@ export function registerProfileRoutes(app: Hono<Env>, { init, down }: Deps) {
 		if (closed) return c.json({ ...base, ...social });
 
 		const artistPages = await pool.query<{ artist_id: string; name: string }>("select p.artist_id, p.name from artist_members m join artist_profiles p on p.artist_id = m.artist_id where m.user_id = $1 and p.verified order by p.name", [user.id]);
-		const [stats, artists, playlists, music, discord, lastfm] = await Promise.all([
+		const [stats, artists, playlists, music, game, discord, lastfm, store] = await Promise.all([
 			shows("stats") ? statsOf(pool, user.id) : undefined,
 			shows("artists") ? artistsOf(pool, user.id) : undefined,
 			shows("playlists") ? playlistsOf(pool, user.id) : undefined,
 			shows("listening") ? listeningOf(pool, user.id) : undefined,
+			shows("playing") ? playingOf(pool, user.id) : undefined,
 			shows("discord") ? discordOf(pool, user.id) : undefined,
 			shows("lastfm") ? lastfmOf(pool, user.id) : undefined,
+			shows("store") ? storeItemsOf(pool, user.id) : undefined,
 		]);
 		return c.json({
 			...base,
@@ -184,8 +216,10 @@ export function registerProfileRoutes(app: Hono<Env>, { init, down }: Deps) {
 			...(artists ? { artists } : {}),
 			...(playlists ? { playlists } : {}),
 			...(music ? { listening: music.listening, recentPlays: music.recentPlays } : {}),
+			...(game ? { playing: game.playing, recentGames: game.recentGames } : {}),
 			...(discord !== undefined ? { discord } : {}),
 			...(lastfm ? { lastfm } : {}),
+			...(store ? { store } : {}),
 		});
 	});
 
@@ -317,6 +351,34 @@ export function registerProfileRoutes(app: Hono<Env>, { init, down }: Deps) {
 		await saveProfile(pool, userId, next);
 		return c.json(settingsJson(next));
 	});
+
+	// What game you're playing right now (null when closed); kept fresh by client heartbeats.
+	app.post("/api/me/game-presence", async c => {
+		const body = z.object({ game: gamePresenceInput.nullable() }).safeParse(await c.req.json().catch(() => null));
+		if (!body.success) return c.json({ error: "Invalid request" }, 400);
+		const pool = c.get("pool");
+		const userId = c.get("user").id;
+		const game = body.data.game;
+		if (!game) {
+			await pool.query("update fracital_game_presence set game = null, started_at = null, updated_at = now() where user_id = $1", [userId]);
+			return c.json({ ok: true });
+		}
+		await pool.query(
+			`insert into fracital_game_presence (user_id, game, started_at, updated_at) values ($1, $2::jsonb, now(), now())
+			 on conflict (user_id) do update set
+				started_at = case
+					when fracital_game_presence.game is not null
+					 and fracital_game_presence.game->>'id' = $3
+					 and fracital_game_presence.updated_at > now() - interval '${PLAYING_FRESH_MINUTES} minutes'
+					then coalesce(fracital_game_presence.started_at, now())
+					else now()
+				end,
+				game = excluded.game,
+				updated_at = now()`,
+			[userId, JSON.stringify(game), game.id],
+		);
+		return c.json({ ok: true });
+	});
 }
 
 /**
@@ -337,7 +399,7 @@ const nameOldComments = async (pool: Pool, rows: { id: string; kind: string; tar
 			const play = plays.find(p => targetKey(p.title, p.artist) === key);
 			if (!play) return;
 			const artist = firstArtist(play.artist);
-			await pool.query("update fracital_comments set title = $2, artist = $3 where kind = 'song' and target = $1 and title is null", [key, play.title, artist]);
+			if (!isReadOnlyDb()) await pool.query("update fracital_comments set title = $2, artist = $3 where kind = 'song' and target = $1 and title is null", [key, play.title, artist]);
 			for (const r of missing) if (r.target === key) Object.assign(r, { title: play.title, artist });
 		}),
 	).catch(() => undefined);
@@ -416,6 +478,35 @@ const listeningOf = async (pool: Pool, userId: string) => {
 };
 
 /**
+ * What game they're playing now (with when the session started), and the games they've played in the last month
+ * (from game_play_events). `playing` is null when no game has heartbeated recently.
+ */
+const playingOf = async (pool: Pool, userId: string) => {
+	const [statusRes, recentRes] = await Promise.all([
+		pool
+			.query<{ game: GamePresenceData | null; started_at: Date | null; updated_at: Date; fresh: boolean }>(
+				`select game, started_at, updated_at, updated_at > now() - interval '${PLAYING_FRESH_MINUTES} minutes' fresh from fracital_game_presence where user_id = $1`,
+				[userId],
+			)
+			.catch(err => {
+				if (isReadOnlySchemaMismatch(err)) return { rows: [] };
+				throw err;
+			}),
+		pool.query<{ key: string; title: string; plays: string; last: Date }>(
+			`select game_key key, min(title) title, count(*) plays, max(at) last from game_play_events
+			 where user_id = $1 and at > now() - interval '${RECENT_GAMES_DAYS} days' group by game_key order by last desc limit ${RECENT_GAMES_MAX}`,
+			[userId],
+		),
+	]);
+	const status = statusRes.rows[0];
+	const now = status?.fresh && status.game ? status.game : null;
+	return {
+		playing: now ? { game: now, startedAt: (status.started_at ?? status.updated_at).toISOString(), at: status.updated_at.toISOString() } : null,
+		recentGames: recentRes.rows.map(r => ({ key: r.key, title: r.title, plays: Number(r.plays), last: r.last.toISOString() })),
+	};
+};
+
+/**
  * Their Discord status and activities, as the bot sees them (no voice channel: that's only on their own account page),
  * when Discord is linked and they show their activity. null when there's nothing to show.
  */
@@ -433,4 +524,50 @@ const lastfmOf = async (pool: Pool, userId: string) => {
 	const { rows } = await pool.query<{ account_id: string }>(`select "accountId" account_id from account where "userId" = $1 and "providerId" = 'lastfm' limit 1`, [userId]);
 	const username = rows[0]?.account_id;
 	return username ? { username, url: `https://www.last.fm/user/${encodeURIComponent(username)}` } : null;
+};
+
+/** Themes and extensions this user has published to the Web Store (newest/most-installed first, capped at 12). */
+const storeItemsOf = async (pool: Pool, userId: string) => {
+	const { rows } = await pool
+		.query<{
+			id: string;
+			slug: string;
+			kind: "theme" | "extension";
+			name: string;
+			description: string;
+			version: string;
+			brightness: "dark" | "light" | null;
+			tags: string[] | null;
+			payload: Record<string, unknown>;
+			featured: boolean;
+			installs_count: number;
+			likes_count: number;
+			created_at: Date;
+		}>(
+			`select id, slug, kind, name, description, version, brightness, tags, payload, featured, installs_count, likes_count, created_at
+			 from fracital_store_items
+			 where user_id = $1 and status = 'published'
+			 order by featured desc, installs_count desc, created_at desc
+			 limit 12`,
+			[userId],
+		)
+		.catch(err => {
+			if (isReadOnlySchemaMismatch(err)) return { rows: [] };
+			throw err;
+		});
+	return rows.map(r => ({
+		id: r.id,
+		slug: r.slug,
+		kind: r.kind,
+		name: r.name,
+		description: r.description,
+		version: r.version,
+		brightness: r.brightness,
+		tags: r.tags ?? [],
+		payload: r.payload,
+		featured: r.featured,
+		installs: Number(r.installs_count ?? 0),
+		likes: Number(r.likes_count ?? 0),
+		createdAt: r.created_at.toISOString(),
+	}));
 };

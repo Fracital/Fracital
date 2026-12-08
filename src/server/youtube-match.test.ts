@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { type MatchHints, rankVideos, scoreMusicVideo, scoreVideo, type Video } from "./youtube-match";
+import { cleanMusicVideoTitle, type MatchHints, rankArtistMusicVideos, rankVideos, scoreMusicVideo, scoreVideo, type Video } from "./youtube-match";
 
 const best = (videos: Video[], hints: MatchHints) => [...videos].sort((a, b) => scoreVideo(b, hints) - scoreVideo(a, hints))[0].title;
 
@@ -123,4 +123,33 @@ test("songs without a music video find none", () => {
 		{ videoId: "c", title: "Opeth - Windowpane (Live at Shepherd's Bush Empire, London)", seconds: 553, author: { name: "Opeth" } },
 	];
 	assert.equal(bestVideo(windowpane, { title: "Windowpane", artist: "Opeth" }), null);
+});
+
+// --- Artist profile music videos ---
+
+test("cleanMusicVideoTitle strips artist prefix and official video suffixes while keeping features", () => {
+	assert.equal(cleanMusicVideoTitle("Kendrick Lamar - Not Like Us (Official Music Video)", "Kendrick Lamar"), "Not Like Us");
+	assert.equal(cleanMusicVideoTitle("Post Malone - Circles (Official Video) [4K]", "Post Malone"), "Circles");
+	assert.equal(cleanMusicVideoTitle("Kendrick Lamar - Luther (feat. SZA) (Official Music Video)", "Kendrick Lamar"), "Luther (feat. SZA)");
+});
+
+test("rankArtistMusicVideos keeps official videos, drops art tracks/lyrics/live/compilations, and dedupes by song", () => {
+	const videos: Video[] = [
+		{ videoId: "vid00000001", title: "Kendrick Lamar - Not Like Us (Official Music Video)", seconds: 354, views: 290_000_000, ago: "1 year ago", author: { name: "Kendrick Lamar" } },
+		{ videoId: "vid00000002", title: "Kendrick Lamar - Not Like Us (Official Music Video) [Clean]", seconds: 354, views: 2_000_000, author: { name: "KendrickLamarVEVO" } },
+		{ videoId: "vid00000003", title: "Kendrick Lamar - HUMBLE.", seconds: 184, views: 990_000_000, author: { name: "Kendrick Lamar" } },
+		{ videoId: "vid00000004", title: "HUMBLE.", seconds: 177, views: 300_000_000, author: { name: "Kendrick Lamar - Topic" } },
+		{ videoId: "vid00000005", title: "Kendrick Lamar - DNA. (Official Lyric Video)", seconds: 186, views: 40_000_000, author: { name: "7clouds" } },
+		{ videoId: "vid00000006", title: "Kendrick Lamar - Live at Super Bowl (Official Video)", seconds: 800, views: 50_000_000, author: { name: "NFL" } },
+		{ videoId: "vid00000007", title: "Kendrick Lamar - Greatest Hits Full Album (Official Video)", seconds: 3600, views: 10_000_000, author: { name: "Kendrick Lamar" } },
+		{ videoId: "vid00000008", title: "Kendrick Lamar - Squabble Up (Teaser)", seconds: 35, views: 5_000_000, author: { name: "Kendrick Lamar" } },
+		{ videoId: "vid00000009", title: "Taylor Swift - Bad Blood ft. Kendrick Lamar (Official Music Video)", seconds: 245, views: 1_600_000_000, author: { name: "TaylorSwiftVEVO" } },
+	];
+	const ranked = rankArtistMusicVideos(videos, "Kendrick Lamar");
+	assert.deepEqual(
+		ranked.map(v => v.videoId),
+		["vid00000001", "vid00000003", "vid00000009"],
+	);
+	assert.equal(ranked[0].title, "Not Like Us");
+	assert.equal(ranked[1].title, "HUMBLE.");
 });

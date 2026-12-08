@@ -1,0 +1,19 @@
+:root {
+	--primary: #050a06;
+	--secondary: #0a140d;
+	--tertiary: #112116;
+	--quaternary: #193120;
+	--logo-primary: #00ff66;
+	--logo-secondary: #00e5a0;
+	--accent: #00c853;
+	--accent-opaque: #00c853a5;
+	--text-primary: #d8ffe4db;
+	--text-secondary: #d8ffe4a5;
+	--text-tertiary: #d8ffe480;
+	--text-quaternary: #d8ffe44d;
+	--shadow-primary: 0 0 2px 0px #00000060;
+	--shadow-accent: 0 0 6px 0px #00ff6680;
+	--inset-shadow-primary: 0 0 0 2px #00ff6626;
+	--inset-shadow-secondary: 0 0 0 2px #00ff6618;
+	--inset-shadow-accent: 0 0 0 2px #00ff66;
+}

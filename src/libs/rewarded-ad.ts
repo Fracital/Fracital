@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { fetchAdConfig } from "./stompAds";
+import { fetchAdConfig, useAdStompStore } from "./stompAds";
 
 /**
  * Rewarded ads (Google Publisher Tag, through the GPT the ad partner's tag loads), opened only when someone chooses to
@@ -42,21 +42,89 @@ interface GoogleTag {
 	destroySlots: (slots: Slot[]) => boolean;
 }
 
+interface HeldRewarded {
+	slot: Slot;
+	show: () => unknown;
+	fromFrame?: boolean;
+	isLive?: () => boolean;
+	adOnScreen?: () => boolean;
+	refresh?: () => void;
+}
+
 declare global {
 	interface Window {
 		googletag?: GoogleTag;
-		/** The rewarded ad ready to open, held by the page's setup script (src/server/ad-tag.ts). */
-		__heldRewarded?: { slot: Slot; show: () => unknown } | null;
+		/** The rewarded ad ready to open, held by the page's setup script (src/server/ad-tag.ts) or the proxied ad frame bridge. */
+		__heldRewarded?: HeldRewarded | null;
 	}
 }
 
-/** `ready`: an ad is loaded and can be offered. `showing`: it's on screen. */
-export const useRewardedAd = create<{ ready: boolean; showing: boolean }>(() => ({ ready: false, showing: false }));
+/** `ready`: an ad is loaded and can be offered. `showing`: it's on screen. `showingFrame`: the full-viewport proxied rewarded frame is active. */
+export const useRewardedAd = create<{ ready: boolean; showing: boolean; showingFrame: boolean; frameReloads: number }>(() => ({
+	ready: false,
+	showing: false,
+	showingFrame: false,
+	frameReloads: 0,
+}));
 
 const held = () => (typeof window === "undefined" ? null : (window.__heldRewarded ?? null));
 const syncReady = () => useRewardedAd.setState(state => ({ ready: !!held() && !state.showing }));
+const requestFrameReload = () => useRewardedAd.setState(state => ({ frameReloads: state.frameReloads + 1 }));
 if (typeof window !== "undefined") {
+	let frameVisible = false;
 	window.addEventListener("rewarded-held", syncReady);
+	window.addEventListener("message", event => {
+		const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string; seconds?: number; visible?: boolean } | null;
+		const frameId = useAdStompStore.getState().frameId;
+		if (!data || data.__frAd !== true || !frameId || data.frameId !== frameId || data.tag !== "rewarded") return;
+		if (data.state === "rewarded-ready" && event.source && typeof (event.source as Window).postMessage === "function") {
+			const srcWin = event.source as Window;
+			frameVisible = false;
+			window.__heldRewarded = {
+				slot: {} as Slot,
+				fromFrame: true,
+				isLive: () => true,
+				adOnScreen: () => frameVisible,
+				refresh: () => {
+					try {
+						srcWin.postMessage({ __frAdCmd: "refresh-rewarded" }, "*");
+					} catch {
+						// ignore
+					}
+				},
+				show: () => {
+					frameVisible = false;
+					try {
+						srcWin.postMessage({ __frAdCmd: "show-rewarded" }, "*");
+						return true;
+					} catch {
+						return false;
+					}
+				},
+			};
+			syncReady();
+			return;
+		}
+		if (data.state === "rewarded-cleared") {
+			if (window.__heldRewarded?.fromFrame) {
+				window.__heldRewarded = null;
+				syncReady();
+			}
+			return;
+		}
+		if (data.state === "rewarded-visible") {
+			frameVisible = Boolean(data.visible);
+			return;
+		}
+		if (!active || !active.fromFrame) return;
+		if (data.state === "rewarded-granted") {
+			active.earned = typeof data.seconds === "number" && data.seconds > 0 ? data.seconds : (Date.now() - active.shownAt) / 1000;
+		} else if (data.state === "rewarded-closed") {
+			frameVisible = false;
+			const earned = active.earned > 0 ? active.earned : typeof data.seconds === "number" && data.seconds > 0 ? data.seconds : 0;
+			active.done(earned);
+		}
+	});
 	syncReady();
 }
 
@@ -68,12 +136,13 @@ let ownSlot: Slot | null = null;
 
 /** Requests an ad from our own unit, if there is one, so one is ready to offer (the partner's slot loads by itself). */
 export async function prepareRewardedAd() {
+	if (useAdStompStore.getState().mode === "stomp") return;
 	if (ownSlot) return;
 	const path = await rewardedUnit();
 	const gt = window.googletag;
 	if (!path || !gt || ownSlot) return;
 	gt.cmd.push(() => {
-		if (ownSlot) return;
+		if (ownSlot || useAdStompStore.getState().mode === "stomp") return;
 		// Null where GPT can't show the format on this page.
 		const next = gt.defineOutOfPageSlot(path, gt.enums.OutOfPageFormat.REWARDED);
 		if (!next) return;
@@ -94,7 +163,7 @@ const dropOwnSlot = () => {
 // ---- Showing one ----
 
 /** The slot whose ad is on screen, and what to call once it's over. */
-let active: { slot: Slot; shownAt: number; earned: number; done: (seconds: number) => void } | null = null;
+let active: { slot: Slot; fromFrame: boolean; shownAt: number; earned: number; done: (seconds: number) => void } | null = null;
 let listening = false;
 
 const listen = (gt: GoogleTag) => {
@@ -105,21 +174,37 @@ const listen = (gt: GoogleTag) => {
 		if (e.slot === ownSlot && e.isEmpty) dropOwnSlot(); // no ad to give
 	});
 	ads.addEventListener("rewardedSlotGranted", e => {
-		if (active && e.slot === active.slot) active.earned = (Date.now() - active.shownAt) / 1000;
+		if (active && !active.fromFrame && e.slot === active.slot) active.earned = (Date.now() - active.shownAt) / 1000;
 	});
 	ads.addEventListener("rewardedSlotClosed", e => {
-		if (!active || e.slot !== active.slot) return;
+		if (!active || active.fromFrame || e.slot !== active.slot) return;
 		if (e.slot === ownSlot) dropOwnSlot();
 		active.done(active.earned);
 	});
 };
 
-/** Google's rewarded player: a full-viewport <ins> GPT adds to the page while the ad is up. */
+/** Asks the partner's rewarded slot for a fresh ad when a held one expired or failed to open. */
+const refreshPartnerRewarded = () => {
+	const slots = (window as unknown as { av?: { slots?: Array<{ type?: string; triggerRefresh?: () => void }> } }).av?.slots;
+	if (!Array.isArray(slots)) return;
+	for (const s of slots) {
+		if (s?.type === "rewarded" && typeof s.triggerRefresh === "function") {
+			try {
+				s.triggerRefresh();
+			} catch {
+				// Ignore partner library errors.
+			}
+		}
+	}
+};
+
+/** Google's rewarded player: a full-viewport <ins> (or iframe) GPT adds to the page while the ad is up. */
 const adOnScreen = () => {
+	const width = window.innerWidth || 0;
 	const height = window.innerHeight || 0;
-	return [...document.querySelectorAll("ins[id^='gpt_unit_']")].some(el => {
+	return [...document.querySelectorAll("ins[id^='gpt_unit_'], iframe[id^='google_ads_iframe_']")].some(el => {
 		const r = el.getBoundingClientRect();
-		return r.width > 0 && r.height >= height * 0.8;
+		return r.width >= width * 0.7 && r.height >= height * 0.7;
 	});
 };
 
@@ -127,35 +212,65 @@ const adOnScreen = () => {
 export function showRewardedAd(): Promise<number> {
 	const offer = held();
 	const gt = window.googletag;
-	if (!offer || !gt || useRewardedAd.getState().showing) return Promise.resolve(0);
+	const fromFrame = Boolean(offer?.fromFrame);
+	if (!offer || (!fromFrame && !gt) || useRewardedAd.getState().showing) return Promise.resolve(0);
 	window.__heldRewarded = null;
+	// If the held slot was already destroyed before the user clicked, request a fresh one instead of silently failing.
+	const live = fromFrame ? (typeof offer.isLive === "function" ? offer.isLive() : true) : typeof gt?.pubads === "function" && gt.pubads().getSlots().includes(offer.slot);
+	if (!live) {
+		syncReady();
+		if (fromFrame) {
+			offer.refresh?.();
+			requestFrameReload();
+		} else {
+			if (offer.slot === ownSlot) dropOwnSlot();
+			refreshPartnerRewarded();
+			void prepareRewardedAd();
+		}
+		return Promise.resolve(0);
+	}
 	return new Promise(resolve => {
 		let seen = false;
 		let gone = 0;
 		const startedAt = Date.now();
+		const checkVisible = () => (fromFrame ? Boolean(offer.adOnScreen?.()) : adOnScreen());
 		// GPT reports the close; this is the way out without it (the slot went away, or the ad never opened).
 		const watch = window.setInterval(() => {
-			if (adOnScreen()) {
+			if (checkVisible()) {
 				seen = true;
 				gone = 0;
-			} else if (seen ? ++gone >= 3 : Date.now() - startedAt > 4000) active?.done(active.earned);
+			} else if (seen ? ++gone >= 4 : Date.now() - startedAt > 10000) active?.done(active.earned);
 		}, 500);
 		active = {
 			slot: offer.slot,
+			fromFrame,
 			shownAt: Date.now(),
 			earned: 0,
 			done: seconds => {
 				window.clearInterval(watch);
 				active = null;
-				useRewardedAd.setState({ showing: false });
+				useRewardedAd.setState({ showing: false, showingFrame: false });
 				syncReady();
+				// If nothing ever opened on screen (expired creative / no-op show), or a framed ad closed without earning,
+				// request a fresh rewarded ad so the button can come back instead of disappearing permanently.
+				if (fromFrame) {
+					if (seconds <= 0) {
+						offer.refresh?.();
+						if (!seen) requestFrameReload();
+					}
+				} else if (!seen && seconds <= 0) {
+					if (offer.slot === ownSlot) dropOwnSlot();
+					refreshPartnerRewarded();
+					void prepareRewardedAd();
+				}
 				resolve(seconds);
 			},
 		};
-		useRewardedAd.setState({ ready: false, showing: true });
-		listen(gt);
+		useRewardedAd.setState({ ready: false, showing: true, showingFrame: fromFrame });
+		if (!fromFrame && gt) listen(gt);
 		try {
-			offer.show();
+			const opened = offer.show();
+			if (opened === false) active.done(0);
 		} catch {
 			active.done(0);
 		}
@@ -167,9 +282,6 @@ export function showRewardedAd(): Promise<number> {
 /** Named for when the reward only covered music ad breaks: an hour earned then still counts. */
 const AD_FREE_KEY = "fr:music-adfree";
 const REWARD_MINUTES = 60;
-/** A rewarded ad at least this long earns the hour by itself; a shorter one needs a second. */
-const LONG_AD_SECONDS = 30;
-const MAX_REWARD_ADS = 2;
 
 const readNumber = (key: string) => {
 	try {
@@ -179,9 +291,8 @@ const readNumber = (key: string) => {
 	}
 };
 
-/** `until`: no ads until this time. `ads`: short rewarded ads watched toward the next hour. */
-export const useAdFree = create<{ until: number; ads: number }>(() => ({ until: typeof window === "undefined" ? 0 : readNumber(AD_FREE_KEY), ads: 0 }));
-let rewardSeconds = 0;
+/** `until`: no ads until this time. */
+export const useAdFree = create<{ until: number }>(() => ({ until: typeof window === "undefined" ? 0 : readNumber(AD_FREE_KEY) }));
 
 export const adFreeNow = () => useAdFree.getState().until > Date.now();
 
@@ -206,20 +317,13 @@ export function grantAdFreeHour(): void {
 	} catch {
 		// Storage blocked: the hour lasts this visit.
 	}
-	rewardSeconds = 0;
-	useAdFree.setState({ until, ads: 0 });
+	useAdFree.setState({ until });
 }
 
-/** Shows a rewarded ad toward an hour without ads: one long ad or two short ones earn it. Resolves true once earned. */
+/** Shows one rewarded ad for an hour without ads. Resolves true once earned. */
 export async function watchRewardedAd(): Promise<boolean> {
 	const seconds = await showRewardedAd();
 	if (seconds <= 0) return false;
-	const ads = useAdFree.getState().ads + 1;
-	rewardSeconds += seconds;
-	if (ads < MAX_REWARD_ADS && rewardSeconds < LONG_AD_SECONDS) {
-		useAdFree.setState({ ads });
-		return false;
-	}
 	grantAdFreeHour();
 	return true;
 }

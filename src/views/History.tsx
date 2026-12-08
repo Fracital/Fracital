@@ -61,7 +61,7 @@ const Row = ({ visit }: { visit: HistoryVisit }) => {
 				<span className="w-16 shrink-0 text-xs tabular-nums text-(--text-tertiary)">{new Date(visit.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
 				<Favicon src={visit.icon} />
 				<span className="min-w-0 flex-1 truncate text-sm font-medium">{visit.title}</span>
-				<span className="hidden max-w-[40%] shrink-0 truncate text-xs text-(--text-tertiary) sm:block">{hostOf(visit.url)}</span>
+				<span className="hidden max-w-[40%] shrink-0 truncate text-xs text-(--text-tertiary) @tab-sm/tab:block">{hostOf(visit.url)}</span>
 			</button>
 			<button
 				ref={ref}
@@ -117,7 +117,7 @@ const History = ({ className = "" }: { className?: string }) => {
 	};
 
 	return (
-		<div className={`size-full overflow-y-auto p-4 sm:p-6 ${className}`}>
+		<div className={`size-full overflow-y-auto p-4 @tab-sm/tab:p-6 ${className}`}>
 			<div className="mx-auto flex max-w-3xl flex-col gap-4">
 				<div className="flex flex-col gap-1">
 					<HolyText as="h1" className="text-3xl font-bold" text="History" />

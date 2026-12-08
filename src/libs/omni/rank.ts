@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 export type SuggestionKind = "url" | "tab" | "page" | "game" | "song" | "artist" | "search" | "completion";
 /** A group's header: a kind, or one of the empty-box sections. */
-export type GroupKey = SuggestionKind | "default" | "jump" | "top";
+export type GroupKey = SuggestionKind | "default" | "jump" | "top" | "topSearches";
 
 export interface Suggestion {
 	kind: SuggestionKind;
@@ -26,6 +26,10 @@ export interface Suggestion {
 	score: number;
 	/** What Tab puts in the box; defaults to url, then title. */
 	fill?: string;
+	/** Optional visual badge for search suggestions (personal top search vs live trending). */
+	badge?: "history" | "trending";
+	/** Optional remove handler (e.g. clearing a saved personal search from the dropdown). */
+	onRemove?: () => void;
 }
 
 export interface SuggestionGroup {
@@ -40,7 +44,7 @@ export interface Ranked {
 }
 
 /** Rows per kind when there's a query. */
-const CAPS: Record<SuggestionKind, number> = { tab: 3, url: 4, page: 2, game: 3, song: 3, artist: 2, completion: 4, search: 0 };
+const CAPS: Record<SuggestionKind, number> = { tab: 3, url: 4, page: 2, game: 3, song: 3, artist: 2, completion: 6, search: 0 };
 /** Rows after the default row. */
 const MAX_ROWS = 10;
 const MAX_PICKS = 8;
@@ -182,14 +186,16 @@ export function rankAndGroup(query: string, candidates: Suggestion[], opts: Rank
 		.filter(c => !(c.kind === "url" && c.url && openPages.has(canonicalUrl(c.url))))
 		.filter(c => !(c.kind === "completion" && fold(c.title) === fq))
 		.filter(c => !seen.has(c.id) && seen.add(c.id))
-		.sort((a, b) => b.score - a.score);
+		.sort((a, b) => b.score - a.score || (aboutOnly ? (a.url ?? a.title).localeCompare(b.url ?? b.title) : 0));
 	const perKind = new Map<SuggestionKind, number>();
 	const rows: Suggestion[] = [];
 	for (const c of kept) {
-		if (rows.length >= MAX_ROWS) break;
-		const n = perKind.get(c.kind) ?? 0;
-		if (n >= CAPS[c.kind]) continue;
-		perKind.set(c.kind, n + 1);
+		if (!aboutOnly) {
+			if (rows.length >= MAX_ROWS) break;
+			const n = perKind.get(c.kind) ?? 0;
+			if (n >= CAPS[c.kind]) continue;
+			perKind.set(c.kind, n + 1);
+		}
 		rows.push(c);
 	}
 	const groups: SuggestionGroup[] = [{ key: "default", rows: [defaultRow(query, opts)] }];
@@ -209,9 +215,51 @@ export interface PickParts {
 	/** Most frecent first. */
 	topSites: Suggestion[];
 	openTabs: Suggestion[];
+	/** Optional top/trending searches for the empty omnibox. */
+	topSearches?: Suggestion[];
 }
 
-/** The empty box's list: what to go back to, the sites visited most, and the other open tabs. Empty when there's nothing. */
+/**
+ * Inline ghost completion ("rest of sentence") for the search input: finds the best search/completion suggestion
+ * whose text starts with the user's exact typed prefix (case-insensitively) and returns the remaining suffix.
+ * Preserves the user's exact casing and any trailing space they typed.
+ */
+export function inlineGhostCompletion(rawQuery: string, rows: Suggestion[], activeIndex = -1): { suffix: string; full: string } | null {
+	if (!rawQuery || !rawQuery.trim()) return null;
+	const qLower = rawQuery.replace(/^\s+/, "").toLowerCase();
+	if (!qLower) return null;
+
+	const isAbout = qLower.startsWith("about:");
+	const matchOf = (row: Suggestion | undefined): { suffix: string; full: string } | null => {
+		if (!row || row.id === "default") return null;
+		if (isAbout) {
+			if (row.kind !== "page" || !row.url) return null;
+			const candidate = row.url.trim();
+			if (candidate.length <= qLower.length) return null;
+			if (!candidate.toLowerCase().startsWith(qLower)) return null;
+			const suffix = candidate.slice(qLower.length);
+			return suffix ? { suffix, full: rawQuery + suffix } : null;
+		}
+		if (row.kind !== "completion" && row.kind !== "search") return null;
+		const candidate = row.title.replace(/\s+/g, " ").trim();
+		if (candidate.length <= qLower.length) return null;
+		if (!candidate.toLowerCase().startsWith(qLower)) return null;
+		const suffix = candidate.slice(qLower.length);
+		if (!suffix) return null;
+		return { suffix, full: rawQuery + suffix };
+	};
+
+	if (activeIndex >= 0 && rows[activeIndex]) {
+		return matchOf(rows[activeIndex]);
+	}
+	for (const r of rows) {
+		const m = matchOf(r);
+		if (m) return m;
+	}
+	return null;
+}
+
+/** The empty box's list: what to go back to, the sites visited most, top searches, and the other open tabs. Empty when there's nothing. */
 export function topPicks(parts: PickParts): Ranked {
 	const used = new Set<string>();
 	const take = (list: Suggestion[], n: number) => {
@@ -226,12 +274,14 @@ export function topPicks(parts: PickParts): Ranked {
 	};
 	const jump = [...take(parts.recentGames, 2), ...(parts.lastSong ? take([parts.lastSong], 1) : []), ...take(parts.recentSites, 2)];
 	const top = take(parts.topSites, 4);
+	const searches = parts.topSearches?.length ? take(parts.topSearches, 4) : [];
 	const tabs = take(parts.openTabs, 2);
 	const groups: SuggestionGroup[] = [];
-	let left = MAX_PICKS;
+	let left = parts.topSearches?.length ? MAX_PICKS + 2 : MAX_PICKS;
 	for (const [key, list] of [
 		["jump", jump],
 		["top", top],
+		["topSearches", searches],
 		["tab", tabs],
 	] as [GroupKey, Suggestion[]][]) {
 		const rows = list.slice(0, left);

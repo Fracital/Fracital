@@ -24,7 +24,7 @@ const Label = ({ text }: { text: string }) => <HolyText as="span" className="tex
 const Choice = ({ on, onClick, label, children, className = "" }: { on: boolean; onClick: () => void; label: string; children: React.ReactNode; className?: string }) => {
 	const { ref, placeholder } = useHolyAttr({ title: label, "aria-label": label });
 	return (
-		<button ref={ref} {...placeholder} type="button" aria-pressed={on} onClick={onClick} className={`flex items-center justify-center rounded-xl cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff1c] hover:text-(--text-primary)"} ${className}`}>
+		<button ref={ref} {...placeholder} type="button" aria-pressed={on} onClick={onClick} className={`flex items-center justify-center rounded-xl cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"} ${className}`}>
 			{children}
 		</button>
 	);
@@ -132,7 +132,7 @@ export const QuickLinkEditor = ({ index, initial }: { index?: number; initial?: 
 				</div>
 			</div>
 
-			<div className="flex items-center gap-2 pt-1">
+			<div className="flex flex-wrap items-center gap-2 pt-1">
 				{editing && (
 					<button
 						type="button"
@@ -147,7 +147,7 @@ export const QuickLinkEditor = ({ index, initial }: { index?: number; initial?: 
 					</button>
 				)}
 				<span className="flex-1" />
-				<button type="button" onClick={closeModal} className="px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#ffffff10] cursor-pointer duration-150">
+				<button type="button" onClick={closeModal} className="px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-(--text-primary)/10 cursor-pointer duration-150">
 					<HolyText text="Cancel" />
 				</button>
 				<button type="submit" disabled={!valid} className="px-4 py-2.5 rounded-xl text-sm font-bold bg-(--accent) text-white disabled:opacity-40 cursor-pointer disabled:cursor-default duration-150">

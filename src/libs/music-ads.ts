@@ -118,7 +118,13 @@ export function endAdBreak() {
 	window.clearTimeout(breakTimer);
 	if (!inBreak()) return;
 	useMusicAds.setState({ breakUntil: 0 });
-	void play().catch(() => {});
+	if (useMusicStore.getState().currentTrack) void play().catch(() => {});
+}
+
+/** Cancels any active break without resuming playback (used when the queue is cleared). */
+export function cancelAdBreak() {
+	window.clearTimeout(breakTimer);
+	if (inBreak()) useMusicAds.setState({ breakUntil: 0 });
 }
 
 /** Shows a rewarded ad toward an hour without ads (breaks included). Music waits while it plays. */
@@ -135,5 +141,5 @@ export async function watchForAdFree() {
 	// The break may have been ended while the ad was up (its empty-slot check): the song it held still plays now.
 	window.clearTimeout(breakTimer);
 	if (inBreak()) useMusicAds.setState({ breakUntil: 0 });
-	if (breaking || wasPlaying) void play().catch(() => {});
+	if ((breaking || wasPlaying) && useMusicStore.getState().currentTrack) void play().catch(() => {});
 }

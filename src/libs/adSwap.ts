@@ -2,9 +2,10 @@ import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
 import { useSettingsStore } from "../store";
-import { AD_SLOT_SELECTOR, classifySlotSize, hasAdToken, isAdIframeSrc, matchesIabSize, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
-import { buildAdFrameUrl, openAdUrl, useAdStompStore } from "./stompAds";
-import type { StompFrame } from "./stompEngine";
+import { AD_SLOT_SELECTOR, classifySlotSize, hasAdToken, isAdIframeSrc, isHeavySpaHost, isNativePlacementHost, matchesIabSize, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
+import { IS_LOW_SPEC } from "./device";
+import { adFreeNow } from "./rewarded-ad";
+import { AD_FRAME_PATH, openAdUrl, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
 
 /**
  * Automatic, stealth ad-slot replacement for proxied pages (Scramjet, STomp, UV).
@@ -20,10 +21,10 @@ import type { StompFrame } from "./stompEngine";
  * - Works in both direct mode (first-party `/_/v`) and adblocked STomp `0xE5` mode.
  */
 
-const IS_LOW_SPEC = typeof navigator !== "undefined" && ((navigator.hardwareConcurrency || 8) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
-const MAX_SWAPS_PER_PAGE = IS_LOW_SPEC ? 3 : 4;
+const MAX_SWAPS_PER_PAGE = IS_LOW_SPEC ? 1 : 2;
 const SCAN_DEBOUNCE_MS = 500;
 const MAX_SCANS = 12;
+const MAX_PASS3_CHECKS = 500;
 
 /** Semantic content containers we never mistake for an ad slot. */
 const SKIP_TAGS = new Set(["HTML", "BODY", "HEAD", "HEADER", "NAV", "MAIN", "ARTICLE", "FORM", "TABLE", "UL", "OL", "SCRIPT", "STYLE", "NOSCRIPT"]);
@@ -47,12 +48,8 @@ function isAdblockActiveForPage(pageUrl: string): boolean {
 function isAdFreeNow(pageUrl: string): boolean {
 	if (isKnownPremium()) return true;
 	if (isAdblockActiveForPage(pageUrl)) return true;
-	try {
-		const raw = localStorage.getItem("fr:adfree-until");
-		if (raw && Number(raw) > Date.now()) return true;
-	} catch {
-		// ignore storage errors
-	}
+	if (adFreeNow()) return true;
+	if (isNativePlacementHost(pageUrl)) return true;
 	return false;
 }
 
@@ -88,7 +85,6 @@ interface SwappedSlot {
 	target: HTMLElement;
 	wrapper: HTMLDivElement;
 	iframe: HTMLIFrameElement;
-	stFrame: StompFrame | null;
 	tag: string;
 	filled: boolean;
 	fixed: boolean;
@@ -130,7 +126,10 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 	let shadow: ShadowRoot | null = null;
 	const swaps = new Map<HTMLElement, SwappedSlot>();
 	const counts: Record<RevSlotKind, number> = { leaderboard: 0, skyscraper: 0, box: 0 };
+	const checkedPass3 = new WeakSet<HTMLElement>();
 	let scanTimer = 0;
+	let loadTimer = 0;
+	let idleHandle = 0;
 	let scanCount = 0;
 	let rafSync = 0;
 
@@ -148,7 +147,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 
 	const syncPositions = (refreshFixed = false) => {
 		rafSync = 0;
-		if (destroyed || !swaps.size) return;
+		if (destroyed || !swaps.size || document.hidden) return;
 		const sx = win.scrollX || 0;
 		const sy = win.scrollY || 0;
 
@@ -255,8 +254,9 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		}
 	};
 
+	const pageMaxSwaps = isHeavySpaHost(pageUrl) ? 1 : MAX_SWAPS_PER_PAGE;
 	const mountSwap = (doc: Document, target: HTMLElement, kind: RevSlotKind, width: number, declaredSize: readonly [number, number] | null) => {
-		if (swaps.size >= MAX_SWAPS_PER_PAGE || isAlreadyCovered(target)) return;
+		if (swaps.size >= pageMaxSwaps || isAlreadyCovered(target)) return;
 		const sh = ensureOverlay(doc);
 		if (!sh) return;
 
@@ -282,28 +282,30 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			configurable: true,
 		});
 
-		const state = useAdStompStore.getState();
-		let stFrame: StompFrame | null = null;
 		const mw = Math.round(width);
-		if (state.mode === "stomp" && state.controller) {
-			stFrame = state.controller.createFrame(iframe);
-			const url = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
-			void stFrame.go(url).catch(() => undefined);
-		} else {
-			const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
-			iframe.src = `${window.location.origin}/_/v?${params.toString()}`;
-		}
+		const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
+		void waitForAdFrameOrigin().then(frameOrigin => {
+			const state = useAdStompStore.getState();
+			if (destroyed || !wrapper.isConnected || state.mode !== "direct" || !frameOrigin || frameOrigin === window.location.origin) {
+				wrapper.remove();
+				swaps.delete(target);
+				return;
+			}
+			iframe.src = `${frameOrigin}${AD_FRAME_PATH}?${params.toString()}`;
+		});
 
-		swaps.set(target, { target, wrapper, iframe, stFrame, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false });
+		swaps.set(target, { target, wrapper, iframe, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false });
 		scheduleSync();
 	};
 
 	const scan = (fromShim = false) => {
 		scanTimer = 0;
+		idleHandle = 0;
 		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE || isAdFreeNow(pageUrl)) {
 			mo?.disconnect();
 			return;
 		}
+		if (document.hidden) return;
 		if (!fromShim) {
 			if (scanCount >= MAX_SCANS) {
 				mo?.disconnect();
@@ -339,12 +341,22 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		}
 
 		// Pass 3: exact IAB-sized elements carrying an ad token in id/class.
+		// Track non-matching nodes in checkedPass3 and cap per-scan work so complex SPAs never freeze.
 		if (candidates.length < MAX_SWAPS_PER_PAGE) {
+			let inspected = 0;
 			for (const el of doc.querySelectorAll<HTMLElement>("div[id], div[class], aside[id], aside[class], section[id], section[class]")) {
-				if (SKIP_TAGS.has(el.tagName)) continue;
+				if (checkedPass3.has(el)) continue;
+				if (++inspected > MAX_PASS3_CHECKS) break;
+				if (SKIP_TAGS.has(el.tagName)) {
+					checkedPass3.add(el);
+					continue;
+				}
 				const id = el.id || "";
 				const cls = typeof el.className === "string" ? el.className : "";
-				if (!hasAdToken(id, cls)) continue;
+				if (!hasAdToken(id, cls)) {
+					checkedPass3.add(el);
+					continue;
+				}
 				const r = el.getBoundingClientRect();
 				if (matchesIabSize(r.width, r.height)) candidates.push(el);
 			}
@@ -373,12 +385,24 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 	};
 
 	const scheduleScan = () => {
-		if (destroyed || scanTimer || swaps.size >= MAX_SWAPS_PER_PAGE) return;
-		scanTimer = window.setTimeout(() => scan(false), SCAN_DEBOUNCE_MS);
+		if (destroyed || scanTimer || idleHandle || swaps.size >= MAX_SWAPS_PER_PAGE) return;
+		scanTimer = window.setTimeout(() => {
+			scanTimer = 0;
+			if (destroyed) return;
+			const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+			if (ric) idleHandle = ric(() => scan(false), { timeout: 1000 });
+			else scan(false);
+		}, SCAN_DEBOUNCE_MS);
 	};
 	const scheduleShimScan = () => {
 		if (destroyed || swaps.size >= MAX_SWAPS_PER_PAGE) return;
 		window.clearTimeout(scanTimer);
+		window.clearTimeout(loadTimer);
+		loadTimer = 0;
+		if (idleHandle) {
+			(window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(idleHandle);
+			idleHandle = 0;
+		}
 		scanTimer = window.setTimeout(() => scan(true), 120);
 	};
 
@@ -438,7 +462,17 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			startObserving();
 		}
 		// One delayed rescan for lazy-loaded ad slots that inject after load.
-		win.addEventListener("load", () => window.setTimeout(scan, 1200), { once: true });
+		win.addEventListener(
+			"load",
+			() => {
+				if (destroyed) return;
+				loadTimer = window.setTimeout(() => {
+					loadTimer = 0;
+					scan(false);
+				}, 1200);
+			},
+			{ once: true },
+		);
 	} catch {
 		// ignore
 	}
@@ -450,6 +484,12 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		unsubSettings?.();
 		unsubSettings = null;
 		window.clearTimeout(scanTimer);
+		window.clearTimeout(loadTimer);
+		loadTimer = 0;
+		if (idleHandle) {
+			(window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(idleHandle);
+			idleHandle = 0;
+		}
 		try {
 			if (rafSync) win.cancelAnimationFrame(rafSync);
 			mo?.disconnect();

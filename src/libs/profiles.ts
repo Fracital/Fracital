@@ -8,9 +8,26 @@ import { meFetch } from "./auth";
 import type { MusicComment } from "./comments";
 import type { BannerCrop } from "./banner-limits";
 import type { MusicTrack } from "./music-service";
+import type { StoreItemPayload, StoreKind } from "./storeApi";
 
-export const PROFILE_SECTIONS = ["comments", "artists", "stats", "playlists", "listening", "discord", "lastfm"] as const;
+export const PROFILE_SECTIONS = ["comments", "artists", "stats", "playlists", "listening", "playing", "discord", "lastfm", "store"] as const;
 export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
+
+export interface ProfileStoreItem {
+	id: string;
+	slug: string;
+	kind: StoreKind;
+	name: string;
+	description: string;
+	version: string;
+	brightness: "dark" | "light" | null;
+	tags: string[];
+	payload: StoreItemPayload;
+	featured: boolean;
+	installs: number;
+	likes: number;
+	createdAt: string;
+}
 
 /** Enough to show someone before their profile loads (a comment's or message's author). */
 export interface ProfileUser {
@@ -18,6 +35,19 @@ export interface ProfileUser {
 	name: string;
 	image: string | null;
 	username: string | null;
+}
+
+export interface ProfilePlaying {
+	game: { id: string; title: string; type?: "flash" | "html5"; author?: string; thumbnail?: string };
+	startedAt: string;
+	at: string;
+}
+
+export interface ProfileRecentGame {
+	key: string;
+	title: string;
+	plays: number;
+	last: string;
 }
 
 export interface Profile {
@@ -50,10 +80,16 @@ export interface Profile {
 	listening?: { song: { title: string; artist: string; album?: string; artwork?: string }; at: string; plays: number } | null;
 	/** Songs they've streamed in the last week, latest first, with how many times; empty unless they share their listening. */
 	recentPlays?: { title: string; artist: string; plays: number; last: string }[];
+	/** null: not playing a game right now. */
+	playing?: ProfilePlaying | null;
+	/** Games they've played in the last month, latest first, with play counts. */
+	recentGames?: ProfileRecentGame[];
 	/** null: nothing to show from Discord right now. */
 	discord?: { status: "online" | "idle" | "dnd" | "offline"; activities: DiscordActivity[] } | null;
 	/** Their Last.fm profile, when one is connected and shown (its link sits with their other links). */
 	lastfm?: { username: string; url: string };
+	/** Themes and extensions they've published to the Web Store. */
+	store?: ProfileStoreItem[];
 }
 
 /** A chip under their name: a game they play or an artist they like (their own words). */
