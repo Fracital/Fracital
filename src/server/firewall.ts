@@ -86,12 +86,19 @@ export function firewallMiddleware(fw: FirewallServer): MiddlewareHandler {
 		if (!shouldGateRequest(c.req.method, pathname)) {
 			return next();
 		}
-		const cookie = c.req.header("cookie");
+		// Allow local terp deploy-gate health checks (`curl http://127.0.0.1:8080/`)
+		// without gating, while still gating browser traffic and forwarded hosts.
+		const rawHost = (c.req.header("host") || "").toLowerCase();
+		const forwardedHost = c.req.header("x-forwarded-host");
 		const ua = c.req.header("user-agent") || "";
+		if (!forwardedHost && rawHost.startsWith("127.0.0.1:") && /^curl\//i.test(ua)) {
+			return next();
+		}
+		const cookie = c.req.header("cookie");
 		if (await fw.hasClearance(cookie, ua)) {
 			return next();
 		}
-		const host = requestHostname(c.req.header("x-forwarded-host") || c.req.header("host") || "");
+		const host = requestHostname(forwardedHost || rawHost);
 		const { html, rayId } = await fw.renderInterstitialHtml({ siteName: host });
 		return new Response(html, {
 			status: 403,

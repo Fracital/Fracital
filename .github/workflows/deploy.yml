@@ -88,8 +88,13 @@ jobs:
         run: ssh terp deploy "$GITHUB_SHA"
 
       # terp's :80 is not reachable by IP from outside; the gate already health-checks :8080 locally.
+      # Accept 200 or 403 (human-verification firewall interstitial) on /, and verify /api/v/cfg returns 200.
       - name: Verify site responds
-        run: curl -fsS -m 20 -o /dev/null -w 'site %{http_code}\n' https://fracital.xyz/
+        run: |
+          code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://fracital.xyz/)
+          echo "site $code"
+          test "$code" = "200" -o "$code" = "403"
+          curl -fsS -m 20 -o /dev/null -w 'api %{http_code}\n' https://fracital.xyz/api/v/cfg
 
       # Deploys change fixed-name assets (/vendor/*.js, sw.js); purge the edge
       # cache so no client gets a stale vendor file against the new app.
