@@ -43,7 +43,7 @@ export const ProfileBanner = ({ profile, className }: { profile: Pick<Profile, "
 		// The wrapper takes the caller's position (the profile header makes it absolute, so it must not become
 		// relative, which would turn it into a flex item squeezed above the details); the image is shifted with a
 		// transform, which needs no positioned parent. Percentages in translate are of the image's own size.
-		<div className={`${className} overflow-hidden`}>
+		<div className={`${className} isolate overflow-hidden`}>
 			<img src={profile.banner} alt="" className="block max-w-none" style={{ width: `${100 / profile.bannerCrop.w}%`, height: `${100 / profile.bannerCrop.h}%`, transform: `translate(${-profile.bannerCrop.x * 100}%, ${-profile.bannerCrop.y * 100}%)` }} />
 		</div>
 	) : profile?.banner ? (
@@ -238,8 +238,8 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 
 	return (
 		<div ref={panel} role="dialog" className="profile-card fixed z-50 flex flex-col overflow-hidden rounded-2xl text-(--text-primary) bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl" style={{ left, top, width, visibility: height ? "visible" : "hidden" }}>
-			<ProfileBanner profile={profile} className="aspect-[5/2] w-full" />
-			<div className="flex flex-col gap-2.5 px-4 pb-4">
+			<ProfileBanner profile={profile} className="aspect-[5/2] w-full shrink-0" />
+			<div className="relative z-10 flex flex-col gap-2.5 px-4 pb-4">
 				<div className="flex items-start justify-between gap-2">
 					<button type="button" className="-mt-8 cursor-pointer rounded-full bg-(--secondary) ring-4 ring-(--secondary)" onClick={view}>
 						<ProfileAvatar user={shown} className="size-16" />
