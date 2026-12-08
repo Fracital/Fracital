@@ -15,6 +15,7 @@ import { version } from "./package.json";
 import { holyWisp } from "holywisp";
 import { cloakMiddleware, isDecoyHost } from "./src/server/cloak-routing";
 import { findSponsorCardImage, parseSponsorCards, toClientSponsorCards } from "./src/server/ad-cards";
+import { createSiteFirewall, FIREWALL_VERIFY_PATH, firewallMiddleware, firewallVerifyHandler } from "./src/server/firewall";
 import { AD_FRAME_PATH, clientRealIp, injectAdTag, renderAdFrameHtml, resolveAdFrameOrigin } from "./src/server/ad-tag";
 import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage } from "./src/server/blog";
 import { type LegalPage, renderLegalPage } from "./src/server/legal";
@@ -527,6 +528,13 @@ export function fsrv() {
 	// host. Ahead of the cloak routing, so a decoy host reaches it too once the app is open there.
 	const chatBase = chatPath();
 	if (chatBase) app.all(`${chatBase}*`, proxyChat);
+
+	// ============================================================
+	// Estrogen Firewall (human-verification gate on page routes)
+	// ============================================================
+	const firewall = createSiteFirewall();
+	app.post(FIREWALL_VERIFY_PATH, firewallVerifyHandler(firewall));
+	app.use("*", firewallMiddleware(firewall));
 
 	// Cloak routing: hosts with a folder in ../cloaks-fracital get their decoy
 	// site with the uncloak script injected. The real app only becomes
