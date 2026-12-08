@@ -176,25 +176,33 @@ const waitForServiceWorker = async (scope: string, scriptURL: string): Promise<S
 
 declare const __BUILD_STAMP__: string;
 
-const loadClassicScript = (src: string) =>
-	new Promise<void>((resolve, reject) => {
-		if (document.querySelector(`script[src="${src}"]`)) {
-			resolve();
-			return;
-		}
+const classicScriptLoads = new Map<string, Promise<void>>();
+const loadClassicScript = (src: string) => {
+	const existing = classicScriptLoads.get(src);
+	if (existing) return existing;
+	const promise = new Promise<void>((resolve, reject) => {
 		const script = document.createElement("script");
 		script.src = src;
 		script.async = false;
 		script.onload = () => resolve();
-		script.onerror = () => reject(new Error(`Failed to load ${src}`));
+		script.onerror = () => {
+			classicScriptLoads.delete(src);
+			reject(new Error(`Failed to load ${src}`));
+		};
 		document.head.appendChild(script);
 	});
+	classicScriptLoads.set(src, promise);
+	return promise;
+};
 
 const regSw = async () => {
 	if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported in this browser");
 	const coreUrl = import.meta.env.DEV ? "/vendor/core.js" : `/vendor/core.${__BUILD_STAMP__}.js`;
 	const ctlUrl = import.meta.env.DEV ? "/vendor/ctl.js" : `/vendor/ctl.${__BUILD_STAMP__}.js`;
-	const [, , serviceWorker, { Controller }, { ResilientTransport }] = await Promise.all([loadClassicScript(coreUrl), loadClassicScript(ctlUrl), waitForServiceWorker("./", "./sw.js"), import("@mercuryworkshop/scramjet-controller"), import("./libs/resilientTransport")]);
+	// Wait for ctl.<stamp>.js to finish executing before importing the ESM wrapper,
+	// because @mercuryworkshop/scramjet-controller destructures globalThis.$scramjetController at evaluation time.
+	const [, , serviceWorker, { ResilientTransport }] = await Promise.all([loadClassicScript(coreUrl), loadClassicScript(ctlUrl), waitForServiceWorker("./", "./sw.js"), import("./libs/resilientTransport")]);
+	const { Controller } = await import("@mercuryworkshop/scramjet-controller");
 	const scramjet = new Controller({
 		serviceworker: serviceWorker,
 		transport: new ResilientTransport({
