@@ -223,9 +223,7 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 
 	const shown = profile?.user ?? user;
 	const playingGame = profile?.playing?.game;
-	const matchedGame = playingGame
-		? installedGames.find(g => g.id.toLowerCase() === playingGame.id.toLowerCase() || g.title.toLowerCase() === playingGame.title.toLowerCase())
-		: undefined;
+	const matchedGame = playingGame ? installedGames.find(g => g.id.toLowerCase() === playingGame.id.toLowerCase() || g.title.toLowerCase() === playingGame.title.toLowerCase()) : undefined;
 	const playingThumb = playingGame?.thumbnail || matchedGame?.thumbnail;
 	const view = () => {
 		closeProfileCard();
@@ -265,8 +263,8 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 				</div>
 				{/* Their bio: their own words (a data value). */}
 				{profile?.bio && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-(--text-secondary)">{profile.bio}</p>}
-				{playingGame && (
-					matchedGame ? (
+				{playingGame &&
+					(matchedGame ? (
 						<button type="button" className="flex items-center gap-2.5 rounded-xl bg-(--tertiary) p-2 text-left cursor-pointer hover:brightness-110 duration-150" onClick={launchGame}>
 							{playingThumb ? <img src={playingThumb} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <PuzzlePieceIcon className="size-10 shrink-0 rounded-lg bg-[#8882] p-2 text-(--text-tertiary)" />}
 							<span className="flex min-w-0 flex-1 flex-col">
@@ -290,8 +288,7 @@ const ProfileCard = ({ user, anchor }: { user: ProfileUser; anchor: { top: numbe
 								<span className="truncate text-sm font-semibold">{playingGame.title}</span>
 							</div>
 						</div>
-					)
-				)}
+					))}
 				{profile?.private && !profile.own && (
 					<span className="flex items-center gap-1.5 text-sm text-(--text-tertiary)">
 						<LockClosedIcon className="size-4" />

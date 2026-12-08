@@ -469,12 +469,10 @@ async function evaluateTriggers(pool: Pool, p: PromoRow, userId: string, opts: {
 			const current = rows[0]?.progress ?? 0;
 			items.push({ trigger: t, label: describeTrigger(t), current: Math.min(current, t.days), target: t.days, met: current >= t.days });
 		} else if (t.type === "time") {
-			const { rows } = await pool
-				.query<{ sec: number }>("select active_seconds::int sec from fracital_promo_progress where promo_id = $1 and user_id = $2", [p.id, userId])
-				.catch(err => {
-					if (isReadOnlySchemaMismatch(err)) return { rows: [] as { sec: number }[] };
-					throw err;
-				});
+			const { rows } = await pool.query<{ sec: number }>("select active_seconds::int sec from fracital_promo_progress where promo_id = $1 and user_id = $2", [p.id, userId]).catch(err => {
+				if (isReadOnlySchemaMismatch(err)) return { rows: [] as { sec: number }[] };
+				throw err;
+			});
 			const current = Math.floor((rows[0]?.sec ?? 0) / 60);
 			items.push({ trigger: t, label: describeTrigger(t), current: Math.min(current, t.minutes), target: t.minutes, met: current >= t.minutes });
 		} else if (t.type === "action") {

@@ -781,11 +781,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 		<section className={card}>
 			<Heading icon={<ShoppingBagIcon className="size-5" />} title="Themes & Extensions" profile={profile} section="store">
 				{items.length > 0 && (
-					<button
-						type="button"
-						onClick={() => openStore(true)}
-						className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
-					>
+					<button type="button" onClick={() => openStore(true)} className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer">
 						<HolyText text="View in Store" />
 					</button>
 				)}
@@ -794,11 +790,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 			{items.length === 0 ? (
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<HolyText as="p" className="text-sm text-(--text-tertiary)" text="Nothing published yet. Share a custom theme or extension to show it here." />
-					<button
-						type="button"
-						onClick={() => openStore(false)}
-						className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-(--accent) text-white cursor-pointer hover:brightness-110 duration-150"
-					>
+					<button type="button" onClick={() => openStore(false)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-(--accent) text-white cursor-pointer hover:brightness-110 duration-150">
 						<ShoppingBagIcon className="size-3.5" />
 						<HolyText text="Open Web Store" />
 					</button>
@@ -817,12 +809,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 							const isLight = palette.brightness === "light";
 							const ring = isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)";
 							return (
-								<div
-									key={item.id}
-									className={`flex flex-col overflow-hidden rounded-xl bg-(--secondary) ring-1 transition-all ${
-										isPreviewing ? "ring-(--accent)" : "ring-(--text-quaternary)/25"
-									}`}
-								>
+								<div key={item.id} className={`flex flex-col overflow-hidden rounded-xl bg-(--secondary) ring-1 transition-all ${isPreviewing ? "ring-(--accent)" : "ring-(--text-quaternary)/25"}`}>
 									{/* Miniature theme preview */}
 									<div className="relative flex h-20 w-full flex-col gap-1.5 overflow-hidden p-2 select-none" style={{ backgroundColor: palette.primary }}>
 										<div className="flex h-4 items-center gap-1 rounded-md px-1.5 shrink-0" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${ring}` }}>
@@ -881,9 +868,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 												<button
 													type="button"
 													onClick={() => togglePreview(item)}
-													className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 ${
-														isPreviewing ? "bg-(--accent) text-white" : "bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)"
-													}`}
+													className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 ${isPreviewing ? "bg-(--accent) text-white" : "bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)"}`}
 												>
 													<EyeIcon className="size-3.5" />
 													<HolyText text={isPreviewing ? "Stop" : "Preview"} />
@@ -892,11 +877,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 													type="button"
 													disabled={isInstalling || isActive}
 													onClick={() => handleInstallOrApply(item)}
-													className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${
-														isActive
-															? "bg-[#8882] text-(--text-primary) cursor-default"
-															: "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"
-													}`}
+													className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${isActive ? "bg-[#8882] text-(--text-primary) cursor-default" : "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"}`}
 												>
 													{!installed && <ArrowDownTrayIcon className="size-3.5" />}
 													<HolyText text={isInstalling ? "Installing..." : isActive ? "Active" : installed ? "Apply" : "Install"} />
@@ -914,10 +895,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 						const extAccent = item.payload?.accentColor || "#fb74fe";
 						return (
 							<div key={item.id} className="flex flex-col overflow-hidden rounded-xl bg-(--secondary) ring-1 ring-(--text-quaternary)/25">
-								<div
-									className="relative flex h-20 items-center justify-between px-3"
-									style={{ background: `linear-gradient(135deg, ${extAccent}35 0%, ${extAccent}12 65%, var(--primary) 100%)` }}
-								>
+								<div className="relative flex h-20 items-center justify-between px-3" style={{ background: `linear-gradient(135deg, ${extAccent}35 0%, ${extAccent}12 65%, var(--primary) 100%)` }}>
 									<div className="flex items-center gap-2.5">
 										<span className="flex size-10 items-center justify-center rounded-lg text-white shadow-sm" style={{ backgroundColor: extAccent }}>
 											<PuzzlePieceIcon className="size-5" />
@@ -952,22 +930,14 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 											</span>
 										</div>
 										<div className="flex items-center gap-1.5">
-											<button
-												type="button"
-												onClick={() => openStore(true, "extension")}
-												className="rounded-lg bg-[#8882] px-2 py-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150"
-											>
+											<button type="button" onClick={() => openStore(true, "extension")} className="rounded-lg bg-[#8882] px-2 py-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150">
 												<HolyText text="Inspect" />
 											</button>
 											<button
 												type="button"
 												disabled={isInstalling || (Boolean(installedExt) && !hasExtUpdate)}
 												onClick={() => void handleInstallExtension(item)}
-												className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${
-													installedExt && !hasExtUpdate
-														? "bg-[#8882] text-(--text-primary) cursor-default"
-														: "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"
-												}`}
+												className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${installedExt && !hasExtUpdate ? "bg-[#8882] text-(--text-primary) cursor-default" : "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"}`}
 											>
 												{!installedExt && <ArrowDownTrayIcon className="size-3.5" />}
 												<HolyText text={isInstalling ? "Installing..." : hasExtUpdate ? "Update" : installedExt ? "Installed" : "Install"} />

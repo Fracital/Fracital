@@ -29,11 +29,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) &
  * Returns `{ status: "missing" }` when the file does not exist, `{ status: "ok", data }` when valid,
  * or `{ status: "invalid", raw, error }` when the file exists but could not be parsed.
  */
-export async function readSettingsFileRaw(): Promise<
-	| { status: "ok"; data: Record<string, unknown>; raw: string }
-	| { status: "missing" }
-	| { status: "invalid"; raw: string | null; error: unknown }
-> {
+export async function readSettingsFileRaw(): Promise<{ status: "ok"; data: Record<string, unknown>; raw: string } | { status: "missing" } | { status: "invalid"; raw: string | null; error: unknown }> {
 	if (!window.fr?.fs) return { status: "invalid", raw: null, error: new Error("Filesystem not ready") };
 	if (!(await fileExists(SettingsPath))) return { status: "missing" };
 	let raw: string | null = null;
@@ -61,9 +57,7 @@ export async function readSettingsFile(): Promise<Record<string, unknown> | null
  * Atomically reads `/settings.json`, lets `mutator` produce an updated object (or return `null` to skip writing),
  * and writes it back ONLY if the serialized JSON actually changed.
  */
-export async function updateSettingsFile(
-	mutator: (current: Record<string, unknown> | null, status: "ok" | "missing" | "invalid") => Record<string, unknown> | null | Promise<Record<string, unknown> | null>,
-): Promise<boolean> {
+export async function updateSettingsFile(mutator: (current: Record<string, unknown> | null, status: "ok" | "missing" | "invalid") => Record<string, unknown> | null | Promise<Record<string, unknown> | null>): Promise<boolean> {
 	if (!window.fr?.fs) return false;
 	return withSettingsLock(async () => {
 		const res = await readSettingsFileRaw();

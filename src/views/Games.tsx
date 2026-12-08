@@ -1,5 +1,36 @@
 import { ClipboardIcon, StarIcon as StarOutlineIcon } from "@heroicons/react/24/outline";
-import { AdjustmentsHorizontalIcon, ArchiveBoxIcon, ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, CameraIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloudArrowDownIcon, CloudArrowUpIcon, CloudIcon, ExclamationTriangleIcon, FolderIcon, InformationCircleIcon, MagnifyingGlassIcon, PencilIcon, PhotoIcon, PlayIcon, PlusIcon, SparklesIcon, SpeakerWaveIcon, SpeakerXMarkIcon, StarIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import {
+	AdjustmentsHorizontalIcon,
+	ArchiveBoxIcon,
+	ArrowDownTrayIcon,
+	ArrowLeftIcon,
+	ArrowPathIcon,
+	ArrowsPointingInIcon,
+	ArrowsPointingOutIcon,
+	CameraIcon,
+	CheckIcon,
+	ChevronDownIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	ClockIcon,
+	CloudArrowDownIcon,
+	CloudArrowUpIcon,
+	CloudIcon,
+	ExclamationTriangleIcon,
+	FolderIcon,
+	InformationCircleIcon,
+	MagnifyingGlassIcon,
+	PencilIcon,
+	PhotoIcon,
+	PlayIcon,
+	PlusIcon,
+	SparklesIcon,
+	SpeakerWaveIcon,
+	SpeakerXMarkIcon,
+	StarIcon,
+	TrashIcon,
+	XMarkIcon,
+} from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HolyText } from "../components/common/HolyText";
@@ -104,18 +135,13 @@ const GameSortDropdown = ({ value, dark, onChange }: { value: GameSort; dark: bo
 				aria-haspopup="listbox"
 				aria-expanded={open}
 				onClick={() => setOpen(v => !v)}
-				className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-					dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
-				} ${open ? "inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""}`}
+				className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"} ${open ? "inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""}`}
 			>
 				<HolyText text={selected.label} />
 				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-tertiary) duration-150 ${open ? "rotate-180" : ""}`} />
 			</button>
 			{open && (
-				<div
-					role="listbox"
-					className="absolute right-0 top-full mt-1.5 z-30 min-w-44 flex flex-col gap-0.5 p-1.5 rounded-xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl"
-				>
+				<div role="listbox" className="absolute right-0 top-full mt-1.5 z-30 min-w-44 flex flex-col gap-0.5 p-1.5 rounded-xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl">
 					{SORT_OPTIONS.map(opt => {
 						const on = opt.value === value;
 						return (
@@ -129,9 +155,7 @@ const GameSortDropdown = ({ value, dark, onChange }: { value: GameSort; dark: bo
 									setOpen(false);
 									triggerRef.current?.focus();
 								}}
-								className={`flex items-center justify-between gap-2 w-full px-3 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
-									on ? "bg-(--accent)/15 text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"
-								}`}
+								className={`flex items-center justify-between gap-2 w-full px-3 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${on ? "bg-(--accent)/15 text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"}`}
 							>
 								<HolyText text={opt.label} />
 								{on && <CheckIcon className="size-3.5 shrink-0 text-(--accent)" />}
@@ -450,9 +474,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 				const doc = htmlFrameRef.current?.contentDocument;
 				if (doc) canvases.push(...doc.querySelectorAll("canvas"));
 			}
-			const best = canvases
-				.filter(c => c.width > 0 && c.height > 0)
-				.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+			const best = canvases.filter(c => c.width > 0 && c.height > 0).sort((a, b) => b.width * b.height - a.width * a.height)[0];
 			if (!best) {
 				showStageToast("No canvas found to capture");
 				return;
@@ -785,13 +807,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 				{/* Inspector header */}
 				<div className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
 					<HolyText as="span" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Game Details" />
-					<button
-						ref={closeInspectorRef}
-						{...closeInspectorAttrs}
-						type="button"
-						onClick={onClose}
-						className={`flex items-center justify-center size-7 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-					>
+					<button ref={closeInspectorRef} {...closeInspectorAttrs} type="button" onClick={onClose} className={`flex items-center justify-center size-7 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 						<XMarkIcon className="size-4" />
 					</button>
 				</div>
@@ -844,11 +860,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 							type="button"
 							onClick={() => toggleFavorite(game)}
 							className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-								game.isFavorite
-									? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30"
-									: dark
-										? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1a]"
-										: "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001a]"
+								game.isFavorite ? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30" : dark ? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1a]" : "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001a]"
 							}`}
 						>
 							{game.isFavorite ? <StarIcon className="size-4.5" /> : <StarOutlineIcon className="size-4.5 stroke-2" />}
@@ -856,11 +868,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 					</div>
 
 					{/* Description */}
-					{game.description ? (
-						<p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap">{game.description}</p>
-					) : (
-						<HolyText as="p" className="text-xs italic text-(--text-tertiary)" text="No description added yet." />
-					)}
+					{game.description ? <p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap">{game.description}</p> : <HolyText as="p" className="text-xs italic text-(--text-tertiary)" text="No description added yet." />}
 
 					{/* Stats */}
 					<div className="grid grid-cols-2 gap-2">
@@ -890,11 +898,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 											setMobileInspectorOpen(false);
 										}}
 										className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-											selectedTag === tag
-												? "bg-(--accent) text-white"
-												: dark
-													? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1c]"
-													: "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001c]"
+											selectedTag === tag ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1c]" : "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001c]"
 										}`}
 									>
 										{tag}
@@ -908,11 +912,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 					<div className={`mt-auto pt-3 border-t flex flex-col gap-1.5 text-xs text-(--text-tertiary) ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
 						<div className="flex items-center justify-between gap-2">
 							<HolyText text="Game ID" />
-							<button
-								type="button"
-								onClick={() => copyGameId(game.folderName)}
-								className="flex items-center gap-1 font-mono text-[11px] text-(--text-secondary) hover:text-(--text-primary) cursor-pointer truncate max-w-[65%]"
-							>
+							<button type="button" onClick={() => copyGameId(game.folderName)} className="flex items-center gap-1 font-mono text-[11px] text-(--text-secondary) hover:text-(--text-primary) cursor-pointer truncate max-w-[65%]">
 								<span className="truncate">{copiedId === game.folderName ? <HolyText text="Copied!" /> : game.folderName}</span>
 								<ClipboardIcon className="size-3.5 shrink-0" />
 							</button>
@@ -931,9 +931,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 					<button
 						type="button"
 						onClick={() => openEditFor(game)}
-						className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-							dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-primary)"
-						}`}
+						className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-primary)"}`}
 					>
 						<PencilIcon className="size-3.5" />
 						<HolyText text="Edit" />
@@ -950,11 +948,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 							}
 						}}
 						className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-							isConfirming
-								? "bg-red-500 text-white hover:bg-red-600"
-								: dark
-									? "bg-red-500/15 hover:bg-red-500/25 text-red-400"
-									: "bg-red-500/15 hover:bg-red-500/25 text-red-600"
+							isConfirming ? "bg-red-500 text-white hover:bg-red-600" : dark ? "bg-red-500/15 hover:bg-red-500/25 text-red-400" : "bg-red-500/15 hover:bg-red-500/25 text-red-600"
 						}`}
 					>
 						<TrashIcon className="size-3.5" />
@@ -1005,11 +999,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 
 			<div className="flex items-center gap-2">
 				{activeTab !== "download" && (
-					<button
-						type="button"
-						onClick={() => setShowUploadTypeModal(true)}
-						className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-					>
+					<button type="button" onClick={() => setShowUploadTypeModal(true)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 						<PlusIcon className="size-4 stroke-1 stroke-current" />
 						<HolyText text="Add Game" />
 					</button>
@@ -1025,11 +1015,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 							else setInspectorOpen(v => !v);
 						}}
 						className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-							inspectorOpen
-								? "bg-(--accent)/15 text-(--accent)"
-								: dark
-									? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-secondary) hover:text-(--text-primary)"
-									: "bg-[#00000010] hover:bg-[#0000001a] text-(--text-secondary) hover:text-(--text-primary)"
+							inspectorOpen ? "bg-(--accent)/15 text-(--accent)" : dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-secondary) hover:text-(--text-primary)"
 						}`}
 					>
 						<InformationCircleIcon className="size-4" />
@@ -1057,21 +1043,17 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 						onPlayInstalled={title => void playInstalledByTitle(title)}
 					/>
 				) : (
-				<div className="relative flex flex-1 min-h-0 size-full overflow-hidden">
-					{/* Main Arcade Pane */}
-					<div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 @tab-sm/tab:p-6 pb-24">
-						<div className="flex flex-col gap-5 max-w-6xl mx-auto">
-							{/* Top Bar */}
-							<div className="flex flex-col gap-3">
-								{headerBar}
+					<div className="relative flex flex-1 min-h-0 size-full overflow-hidden">
+						{/* Main Arcade Pane */}
+						<div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 @tab-sm/tab:p-6 pb-24">
+							<div className="flex flex-col gap-5 max-w-6xl mx-auto">
+								{/* Top Bar */}
+								<div className="flex flex-col gap-3">
+									{headerBar}
 
-								{/* Search + Engine + Sort Toolbar */}
-								<div className="flex flex-wrap items-center justify-between gap-2.5">
-										<div
-											className={`flex items-center gap-2 flex-1 min-w-52 max-w-sm px-3 py-2 rounded-lg duration-150 ${
-												dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"
-											}`}
-										>
+									{/* Search + Engine + Sort Toolbar */}
+									<div className="flex flex-wrap items-center justify-between gap-2.5">
+										<div className={`flex items-center gap-2 flex-1 min-w-52 max-w-sm px-3 py-2 rounded-lg duration-150 ${dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
 											<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
 											{/* User's search query: a form value. */}
 											<input
@@ -1093,11 +1075,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 										</div>
 
 										<div className="flex flex-wrap items-center gap-2">
-											<SlidingPillGroup
-												value={engineFilter}
-												className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
-												thumbClassName="rounded-md bg-(--accent)"
-											>
+											<SlidingPillGroup value={engineFilter} className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`} thumbClassName="rounded-md bg-(--accent)">
 												{(
 													[
 														["all", "All"],
@@ -1110,9 +1088,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 														type="button"
 														data-pill-value={val}
 														onClick={() => setEngineFilter(val)}
-														className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-															engineFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-														}`}
+														className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${engineFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 													>
 														<HolyText text={label} />
 													</button>
@@ -1121,331 +1097,271 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 											<GameSortDropdown value={sortBy} dark={dark} onChange={setSortBy} />
 										</div>
 									</div>
-							</div>
-
-							{loading ? (
-								<div className="flex flex-col items-center justify-center py-24 gap-4">
-									<div className="size-11 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
-									<HolyText className="text-sm font-semibold text-(--text-secondary)" text="Loading games..." />
 								</div>
-							) : (
-								<>
-									{/* Arcade Hero Spotlight */}
-									{showHero && heroGame && (
-										<div className={`relative rounded-xl overflow-hidden border ${dark ? "bg-(--tertiary) border-[#ffffff1a]" : "bg-(--tertiary)/40 border-[#0000001a]"}`}>
-											{heroGame.thumbnail && (
-												<img
-													src={heroGame.thumbnail}
-													alt=""
-													aria-hidden="true"
-													className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-35 pointer-events-none select-none"
-												/>
-											)}
-											<div
-												aria-hidden="true"
-												className={`absolute inset-0 pointer-events-none ${
-													dark
-														? "bg-gradient-to-r from-(--primary)/95 via-(--primary)/80 to-(--primary)/40"
-														: "bg-gradient-to-r from-(--secondary)/95 via-(--secondary)/85 to-(--secondary)/50"
-												}`}
-											/>
-											<div className="relative z-10 p-5 @tab-sm/tab:p-6 flex flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center justify-between gap-5">
-												<div className="flex flex-col gap-2 min-w-0 max-w-xl">
-													<div className="flex flex-wrap items-center gap-2 text-xs">
-														<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-(--accent)/20 text-(--accent)">
-															{playMap.has(heroGame.id) ? <ClockIcon className="size-3.5" /> : <SparklesIcon className="size-3.5" />}
-															<HolyText text={playMap.has(heroGame.id) ? "Jump Back In" : "Featured"} />
-														</span>
-														<span className={`px-2 py-0.5 rounded-md font-semibold uppercase ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-															{heroGame.type === "html5" ? "HTML5" : "Flash"}
-														</span>
-														{playMap.get(heroGame.id) && (
-															<span className="text-(--text-secondary)">
-																{formatLastPlayed(playMap.get(heroGame.id)?.lastAt)} · {playMap.get(heroGame.id)?.count} <HolyText text={playMap.get(heroGame.id)?.count === 1 ? "play" : "plays"} />
+
+								{loading ? (
+									<div className="flex flex-col items-center justify-center py-24 gap-4">
+										<div className="size-11 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
+										<HolyText className="text-sm font-semibold text-(--text-secondary)" text="Loading games..." />
+									</div>
+								) : (
+									<>
+										{/* Arcade Hero Spotlight */}
+										{showHero && heroGame && (
+											<div className={`relative rounded-xl overflow-hidden border ${dark ? "bg-(--tertiary) border-[#ffffff1a]" : "bg-(--tertiary)/40 border-[#0000001a]"}`}>
+												{heroGame.thumbnail && <img src={heroGame.thumbnail} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-35 pointer-events-none select-none" />}
+												<div aria-hidden="true" className={`absolute inset-0 pointer-events-none ${dark ? "bg-gradient-to-r from-(--primary)/95 via-(--primary)/80 to-(--primary)/40" : "bg-gradient-to-r from-(--secondary)/95 via-(--secondary)/85 to-(--secondary)/50"}`} />
+												<div className="relative z-10 p-5 @tab-sm/tab:p-6 flex flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center justify-between gap-5">
+													<div className="flex flex-col gap-2 min-w-0 max-w-xl">
+														<div className="flex flex-wrap items-center gap-2 text-xs">
+															<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-(--accent)/20 text-(--accent)">
+																{playMap.has(heroGame.id) ? <ClockIcon className="size-3.5" /> : <SparklesIcon className="size-3.5" />}
+																<HolyText text={playMap.has(heroGame.id) ? "Jump Back In" : "Featured"} />
 															</span>
-														)}
-													</div>
-													<h2 className="text-2xl @tab-sm/tab:text-3xl font-bold tracking-tight text-(--text-primary) truncate">{heroGame.title}</h2>
-													{heroGame.description ? (
-														<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary) line-clamp-2 leading-relaxed">{heroGame.description}</p>
-													) : heroGame.author ? (
-														<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary)">
-															<HolyText text="by" /> {heroGame.author}
-														</p>
-													) : null}
-													<div className="flex flex-wrap items-center gap-2 pt-1.5">
-														<button
-															type="button"
-															onClick={() => selectGame(heroGame)}
-															className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-														>
-															<PlayIcon className="size-4" />
-															<HolyText text="Play Now" />
-														</button>
-														<button
-															type="button"
-															onClick={() => toggleFavorite(heroGame)}
-															className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-																heroGame.isFavorite
-																	? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30"
-																	: dark
-																		? "bg-[#ffffff14] hover:bg-[#ffffff20] text-(--text-primary)"
-																		: "bg-[#00000014] hover:bg-[#00000020] text-(--text-primary)"
-															}`}
-														>
-															{heroGame.isFavorite ? <StarIcon className="size-4" /> : <StarOutlineIcon className="size-4 stroke-2" />}
-															<HolyText text={heroGame.isFavorite ? "Favorited" : "Favorite"} />
-														</button>
-														<button
-															type="button"
-															onClick={() => inspectGame(heroGame, true)}
-															className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-																dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary) hover:text-(--text-primary)"
-															}`}
-														>
-															<InformationCircleIcon className="size-4" />
-															<HolyText text="Details" />
-														</button>
-													</div>
-												</div>
-												{heroGame.thumbnail && (
-													<div className="hidden @tab-md/tab:block w-56 aspect-video rounded-xl overflow-hidden shrink-0 shadow-xl border border-white/20">
-														<img src={heroGame.thumbnail} alt="" className="w-full h-full object-cover" />
-													</div>
-												)}
-											</div>
-										</div>
-									)}
-
-									{/* Recently Played Shelf */}
-									{showRecentShelf && (
-										<div className="flex flex-col gap-2">
-											<HolyText as="h2" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Recently Played" />
-											<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-4 gap-2.5">
-												{recentInstalled.map(game => {
-													const st = playMap.get(game.id);
-													return (
-														<div
-															key={game.id}
-															onClick={() => selectGame(game)}
-															className={`group flex items-center gap-2.5 p-2 rounded-xl cursor-pointer duration-150 border ${
-																dark
-																	? "bg-[#ffffff07] hover:bg-[#ffffff10] border-[#ffffff18] hover:border-[#ffffff2e]"
-																	: "bg-[#00000008] hover:bg-[#00000012] border-[#00000018] hover:border-[#0000002e]"
-															}`}
-														>
-															<div className="relative w-16 aspect-video rounded-lg overflow-hidden bg-(--primary) shrink-0">
-																{game.thumbnail ? (
-																	<img src={game.thumbnail} alt="" className="w-full h-full object-cover" />
-																) : (
-																	<div className="flex items-center justify-center w-full h-full">
-																		<PlayIcon className="size-5 text-(--text-tertiary)" />
-																	</div>
-																)}
-																<div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150">
-																	<PlayIcon className="size-4 text-white" />
-																</div>
-															</div>
-															<div className="min-w-0 flex-1">
-																<div className="text-xs font-bold text-(--text-primary) truncate">{game.title}</div>
-																<div className="text-[11px] text-(--text-tertiary) truncate">{formatLastPlayed(st?.lastAt)}</div>
-															</div>
-															<button
-																type="button"
-																onClick={e => {
-																	e.stopPropagation();
-																	inspectGame(game, true);
-																}}
-																className={`shrink-0 p-1.5 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-															>
-																<InformationCircleIcon className="size-4" />
-															</button>
-														</div>
-													);
-												})}
-											</div>
-										</div>
-									)}
-
-									{/* Tag Strip */}
-									{allTags.length > 0 && (
-										<div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-											<button
-												type="button"
-												onClick={() => setSelectedTag("all")}
-												className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-													selectedTag === "all"
-														? "bg-(--accent) text-white"
-														: dark
-															? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
-															: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
-												}`}
-											>
-												<HolyText text="All Tags" />
-											</button>
-											{allTags.map(tag => (
-												<button
-													key={tag}
-													type="button"
-													onClick={() => setSelectedTag(prev => (prev === tag ? "all" : tag))}
-													className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-														selectedTag === tag
-															? "bg-(--accent) text-white"
-															: dark
-																? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
-																: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
-													}`}
-												>
-													{tag}
-												</button>
-											))}
-										</div>
-									)}
-
-									{/* Poster-First Game Grid */}
-									{displayedGames.length > 0 ? (
-										<div
-											className={`grid gap-3.5 ${
-												inspectorOpen
-													? "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-3 @tab-2xl/tab:grid-cols-4"
-													: "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-md/tab:grid-cols-3 @tab-xl/tab:grid-cols-4 @tab-2xl/tab:grid-cols-5"
-											}`}
-										>
-											{displayedGames.map(game => {
-												const isInspected = inspectedGame?.id === game.id && inspectorOpen;
-												const stats = playMap.get(game.id);
-												return (
-													<div
-														key={game.id}
-														onClick={e => inspectGame(game, (e.currentTarget.closest("[data-tab-frame]")?.clientWidth ?? window.innerWidth) < 1024)}
-														onDoubleClick={() => selectGame(game)}
-														className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${
-															isInspected
-																? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)"
-																: dark
-																	? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]"
-																	: "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
-														}`}
-													>
-														<div className="relative aspect-video bg-(--primary) overflow-hidden shrink-0">
-															{game.thumbnail ? (
-																<img src={game.thumbnail} alt="" className="w-full h-full object-cover group-hover:scale-[1.03] duration-200" />
-															) : (
-																<div className="flex items-center justify-center w-full h-full">
-																	<PlayIcon className="size-10 text-(--text-tertiary)" />
-																</div>
+															<span className={`px-2 py-0.5 rounded-md font-semibold uppercase ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{heroGame.type === "html5" ? "HTML5" : "Flash"}</span>
+															{playMap.get(heroGame.id) && (
+																<span className="text-(--text-secondary)">
+																	{formatLastPlayed(playMap.get(heroGame.id)?.lastAt)} · {playMap.get(heroGame.id)?.count} <HolyText text={playMap.get(heroGame.id)?.count === 1 ? "play" : "plays"} />
+																</span>
 															)}
-															{/* Engine badge */}
-															<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">
-																{game.type === "html5" ? "HTML5" : "Flash"}
-															</span>
-															{/* Quick Favorite button */}
+														</div>
+														<h2 className="text-2xl @tab-sm/tab:text-3xl font-bold tracking-tight text-(--text-primary) truncate">{heroGame.title}</h2>
+														{heroGame.description ? (
+															<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary) line-clamp-2 leading-relaxed">{heroGame.description}</p>
+														) : heroGame.author ? (
+															<p className="text-xs @tab-sm/tab:text-sm text-(--text-secondary)">
+																<HolyText text="by" /> {heroGame.author}
+															</p>
+														) : null}
+														<div className="flex flex-wrap items-center gap-2 pt-1.5">
+															<button type="button" onClick={() => selectGame(heroGame)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
+																<PlayIcon className="size-4" />
+																<HolyText text="Play Now" />
+															</button>
 															<button
 																type="button"
-																onClick={e => {
-																	e.stopPropagation();
-																	toggleFavorite(game);
-																}}
-																className={`absolute top-2 right-2 z-20 flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
-																	game.isFavorite
-																		? "bg-black/75 text-amber-400"
-																		: "bg-black/65 text-white/80 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+																onClick={() => toggleFavorite(heroGame)}
+																className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
+																	heroGame.isFavorite ? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30" : dark ? "bg-[#ffffff14] hover:bg-[#ffffff20] text-(--text-primary)" : "bg-[#00000014] hover:bg-[#00000020] text-(--text-primary)"
 																}`}
 															>
-																{game.isFavorite ? <StarIcon className="size-3.5" /> : <StarOutlineIcon className="size-3.5 stroke-2" />}
+																{heroGame.isFavorite ? <StarIcon className="size-4" /> : <StarOutlineIcon className="size-4 stroke-2" />}
+																<HolyText text={heroGame.isFavorite ? "Favorited" : "Favorite"} />
 															</button>
-															{/* Hover Play overlay */}
-															<div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150 z-10">
+															<button
+																type="button"
+																onClick={() => inspectGame(heroGame, true)}
+																className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
+																	dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary) hover:text-(--text-primary)"
+																}`}
+															>
+																<InformationCircleIcon className="size-4" />
+																<HolyText text="Details" />
+															</button>
+														</div>
+													</div>
+													{heroGame.thumbnail && (
+														<div className="hidden @tab-md/tab:block w-56 aspect-video rounded-xl overflow-hidden shrink-0 shadow-xl border border-white/20">
+															<img src={heroGame.thumbnail} alt="" className="w-full h-full object-cover" />
+														</div>
+													)}
+												</div>
+											</div>
+										)}
+
+										{/* Recently Played Shelf */}
+										{showRecentShelf && (
+											<div className="flex flex-col gap-2">
+												<HolyText as="h2" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Recently Played" />
+												<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-4 gap-2.5">
+													{recentInstalled.map(game => {
+														const st = playMap.get(game.id);
+														return (
+															<div
+																key={game.id}
+																onClick={() => selectGame(game)}
+																className={`group flex items-center gap-2.5 p-2 rounded-xl cursor-pointer duration-150 border ${
+																	dark ? "bg-[#ffffff07] hover:bg-[#ffffff10] border-[#ffffff18] hover:border-[#ffffff2e]" : "bg-[#00000008] hover:bg-[#00000012] border-[#00000018] hover:border-[#0000002e]"
+																}`}
+															>
+																<div className="relative w-16 aspect-video rounded-lg overflow-hidden bg-(--primary) shrink-0">
+																	{game.thumbnail ? (
+																		<img src={game.thumbnail} alt="" className="w-full h-full object-cover" />
+																	) : (
+																		<div className="flex items-center justify-center w-full h-full">
+																			<PlayIcon className="size-5 text-(--text-tertiary)" />
+																		</div>
+																	)}
+																	<div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150">
+																		<PlayIcon className="size-4 text-white" />
+																	</div>
+																</div>
+																<div className="min-w-0 flex-1">
+																	<div className="text-xs font-bold text-(--text-primary) truncate">{game.title}</div>
+																	<div className="text-[11px] text-(--text-tertiary) truncate">{formatLastPlayed(st?.lastAt)}</div>
+																</div>
 																<button
 																	type="button"
 																	onClick={e => {
 																		e.stopPropagation();
-																		selectGame(game);
+																		inspectGame(game, true);
 																	}}
-																	className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white shadow-lg hover:brightness-110 cursor-pointer duration-150"
+																	className={`shrink-0 p-1.5 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
 																>
-																	<PlayIcon className="size-3.5" />
-																	<HolyText text="Play" />
+																	<InformationCircleIcon className="size-4" />
 																</button>
 															</div>
-														</div>
-														<div className="p-3 flex flex-col gap-0.5 min-w-0">
-															<h3 className="text-sm font-bold text-(--text-primary) truncate">{game.title}</h3>
-															<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
-																<span className="truncate">{game.author || game.tags?.[0] || (game.type === "html5" ? "HTML5" : "Flash")}</span>
-																{stats ? (
-																	<span className="shrink-0 text-[11px]">{formatLastPlayed(stats.lastAt)}</span>
-																) : game.tags?.[0] && game.author ? (
-																	<span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-(--tertiary) text-(--text-tertiary)">{game.tags[0]}</span>
-																) : null}
+														);
+													})}
+												</div>
+											</div>
+										)}
+
+										{/* Tag Strip */}
+										{allTags.length > 0 && (
+											<div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+												<button
+													type="button"
+													onClick={() => setSelectedTag("all")}
+													className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+														selectedTag === "all" ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+													}`}
+												>
+													<HolyText text="All Tags" />
+												</button>
+												{allTags.map(tag => (
+													<button
+														key={tag}
+														type="button"
+														onClick={() => setSelectedTag(prev => (prev === tag ? "all" : tag))}
+														className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
+															selectedTag === tag ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+														}`}
+													>
+														{tag}
+													</button>
+												))}
+											</div>
+										)}
+
+										{/* Poster-First Game Grid */}
+										{displayedGames.length > 0 ? (
+											<div className={`grid gap-3.5 ${inspectorOpen ? "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-3 @tab-2xl/tab:grid-cols-4" : "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-md/tab:grid-cols-3 @tab-xl/tab:grid-cols-4 @tab-2xl/tab:grid-cols-5"}`}>
+												{displayedGames.map(game => {
+													const isInspected = inspectedGame?.id === game.id && inspectorOpen;
+													const stats = playMap.get(game.id);
+													return (
+														<div
+															key={game.id}
+															onClick={e => inspectGame(game, (e.currentTarget.closest("[data-tab-frame]")?.clientWidth ?? window.innerWidth) < 1024)}
+															onDoubleClick={() => selectGame(game)}
+															className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${
+																isInspected ? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)" : dark ? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]" : "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
+															}`}
+														>
+															<div className="relative aspect-video bg-(--primary) overflow-hidden shrink-0">
+																{game.thumbnail ? (
+																	<img src={game.thumbnail} alt="" className="w-full h-full object-cover group-hover:scale-[1.03] duration-200" />
+																) : (
+																	<div className="flex items-center justify-center w-full h-full">
+																		<PlayIcon className="size-10 text-(--text-tertiary)" />
+																	</div>
+																)}
+																{/* Engine badge */}
+																<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">{game.type === "html5" ? "HTML5" : "Flash"}</span>
+																{/* Quick Favorite button */}
+																<button
+																	type="button"
+																	onClick={e => {
+																		e.stopPropagation();
+																		toggleFavorite(game);
+																	}}
+																	className={`absolute top-2 right-2 z-20 flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
+																		game.isFavorite ? "bg-black/75 text-amber-400" : "bg-black/65 text-white/80 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+																	}`}
+																>
+																	{game.isFavorite ? <StarIcon className="size-3.5" /> : <StarOutlineIcon className="size-3.5 stroke-2" />}
+																</button>
+																{/* Hover Play overlay */}
+																<div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150 z-10">
+																	<button
+																		type="button"
+																		onClick={e => {
+																			e.stopPropagation();
+																			selectGame(game);
+																		}}
+																		className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white shadow-lg hover:brightness-110 cursor-pointer duration-150"
+																	>
+																		<PlayIcon className="size-3.5" />
+																		<HolyText text="Play" />
+																	</button>
+																</div>
+															</div>
+															<div className="p-3 flex flex-col gap-0.5 min-w-0">
+																<h3 className="text-sm font-bold text-(--text-primary) truncate">{game.title}</h3>
+																<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
+																	<span className="truncate">{game.author || game.tags?.[0] || (game.type === "html5" ? "HTML5" : "Flash")}</span>
+																	{stats ? (
+																		<span className="shrink-0 text-[11px]">{formatLastPlayed(stats.lastAt)}</span>
+																	) : game.tags?.[0] && game.author ? (
+																		<span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-(--tertiary) text-(--text-tertiary)">{game.tags[0]}</span>
+																	) : null}
+																</div>
 															</div>
 														</div>
-													</div>
-												);
-											})}
-										</div>
-									) : (
-										<div className={`flex flex-col items-center justify-center py-16 px-6 rounded-xl text-center gap-3 border ${dark ? "bg-[#ffffff06] border-[#ffffff16]" : "bg-[#00000008] border-[#00000016]"}`}>
-											{hasActiveFilters ? (
-												<>
-													<MagnifyingGlassIcon className="size-10 text-(--text-tertiary)" />
-													<div className="flex flex-col gap-1">
-														<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No matching games" />
-														<HolyText as="p" className="text-xs text-(--text-secondary)" text="Try clearing your search or switching filters." />
-													</div>
-													<button
-														type="button"
-														onClick={() => {
-															setSearchQuery("");
-															setSelectedTag("all");
-															setEngineFilter("all");
-														}}
-														className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-(--accent) text-white cursor-pointer"
-													>
-														<HolyText text="Reset Filters" />
-													</button>
-												</>
-											) : activeTab === "favorites" ? (
-												<>
-													<StarIcon className="size-10 text-(--text-tertiary)" />
-													<div className="flex flex-col gap-1">
-														<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No favorites yet" />
-														<HolyText as="p" className="text-xs text-(--text-secondary)" text="Star games to keep them handy here." />
-													</div>
-												</>
-											) : (
-												<>
-													<PlayIcon className="size-10 text-(--text-tertiary)" />
-													<div className="flex flex-col gap-1">
-														<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No games yet" />
-														<HolyText as="p" className="text-xs text-(--text-secondary)" text="Add your own games or open the Download tab to install bundled games." />
-													</div>
-													<button
-														type="button"
-														onClick={() => setActiveTab("download")}
-														className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer"
-													>
-														<HolyText text="Browse Downloads" />
-													</button>
-												</>
-											)}
-										</div>
-									)}
-								</>
-							)}
+													);
+												})}
+											</div>
+										) : (
+											<div className={`flex flex-col items-center justify-center py-16 px-6 rounded-xl text-center gap-3 border ${dark ? "bg-[#ffffff06] border-[#ffffff16]" : "bg-[#00000008] border-[#00000016]"}`}>
+												{hasActiveFilters ? (
+													<>
+														<MagnifyingGlassIcon className="size-10 text-(--text-tertiary)" />
+														<div className="flex flex-col gap-1">
+															<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No matching games" />
+															<HolyText as="p" className="text-xs text-(--text-secondary)" text="Try clearing your search or switching filters." />
+														</div>
+														<button
+															type="button"
+															onClick={() => {
+																setSearchQuery("");
+																setSelectedTag("all");
+																setEngineFilter("all");
+															}}
+															className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-(--accent) text-white cursor-pointer"
+														>
+															<HolyText text="Reset Filters" />
+														</button>
+													</>
+												) : activeTab === "favorites" ? (
+													<>
+														<StarIcon className="size-10 text-(--text-tertiary)" />
+														<div className="flex flex-col gap-1">
+															<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No favorites yet" />
+															<HolyText as="p" className="text-xs text-(--text-secondary)" text="Star games to keep them handy here." />
+														</div>
+													</>
+												) : (
+													<>
+														<PlayIcon className="size-10 text-(--text-tertiary)" />
+														<div className="flex flex-col gap-1">
+															<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No games yet" />
+															<HolyText as="p" className="text-xs text-(--text-secondary)" text="Add your own games or open the Download tab to install bundled games." />
+														</div>
+														<button type="button" onClick={() => setActiveTab("download")} className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer">
+															<HolyText text="Browse Downloads" />
+														</button>
+													</>
+												)}
+											</div>
+										)}
+									</>
+								)}
+							</div>
 						</div>
-					</div>
 
-					<GameInspectorShell
-						item={inspectedGame}
-						desktopOpen={inspectorOpen}
-						onDesktopClose={() => setInspectorOpen(false)}
-						mobileOpen={mobileInspectorOpen}
-						onMobileClose={() => setMobileInspectorOpen(false)}
-						dark={dark}
-						renderBody={renderInspectorBody}
-					/>
-				</div>
+						<GameInspectorShell item={inspectedGame} desktopOpen={inspectorOpen} onDesktopClose={() => setInspectorOpen(false)} mobileOpen={mobileInspectorOpen} onMobileClose={() => setMobileInspectorOpen(false)} dark={dark} renderBody={renderInspectorBody} />
+					</div>
 				)
 			) : (
 				<>
@@ -1570,25 +1486,12 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 													<span className="font-semibold text-(--text-primary)">
 														<HolyText text="Game Audio" />
 													</span>
-													<button
-														type="button"
-														onClick={toggleGameMute}
-														className="font-semibold text-(--accent) hover:underline cursor-pointer"
-													>
+													<button type="button" onClick={toggleGameMute} className="font-semibold text-(--accent) hover:underline cursor-pointer">
 														<HolyText text={isMuted || effectiveVolume <= 0 ? "Unmute" : "Mute"} />
 													</button>
 												</div>
 												<div className="flex items-center gap-2.5">
-													<Slider
-														inputRef={volSliderRef}
-														inputProps={volSliderAttrs}
-														min={0}
-														max={100}
-														value={Math.round(effectiveVolume * 100)}
-														size="compact"
-														className="flex-1"
-														onChange={val => updateGameVolume(val / 100)}
-													/>
+													<Slider inputRef={volSliderRef} inputProps={volSliderAttrs} min={0} max={100} value={Math.round(effectiveVolume * 100)} size="compact" className="flex-1" onChange={val => updateGameVolume(val / 100)} />
 													<span className="w-8 text-right font-mono tabular-nums text-(--text-secondary)">{Math.round(effectiveVolume * 100)}%</span>
 												</div>
 											</div>
@@ -1618,11 +1521,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 													<span className="font-semibold text-(--text-primary)">
 														<HolyText text="Scaling" />
 													</span>
-													<SlidingPillGroup
-														value={playerScale}
-														className={`grid grid-cols-3 gap-0.5 p-0.5 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
-														thumbClassName="rounded-md bg-(--accent-opaque)"
-													>
+													<SlidingPillGroup value={playerScale} className={`grid grid-cols-3 gap-0.5 p-0.5 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`} thumbClassName="rounded-md bg-(--accent-opaque)">
 														{(
 															[
 																{ id: "fit", label: "Fit" },
@@ -1638,9 +1537,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 																	setPlayerScale(opt.id);
 																	writeLocal("gamesScale", opt.id);
 																}}
-																className={`relative z-10 px-2 py-1 rounded-md font-semibold cursor-pointer duration-150 ${
-																	playerScale === opt.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-																}`}
+																className={`relative z-10 px-2 py-1 rounded-md font-semibold cursor-pointer duration-150 ${playerScale === opt.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 															>
 																<HolyText text={opt.label} />
 															</button>
@@ -1652,11 +1549,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 														<span className="font-semibold text-(--text-primary)">
 															<HolyText text="Flash Quality" />
 														</span>
-														<SlidingPillGroup
-															value={flashQuality}
-															className={`grid grid-cols-4 gap-0.5 p-0.5 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`}
-															thumbClassName="rounded-md bg-(--accent-opaque)"
-														>
+														<SlidingPillGroup value={flashQuality} className={`grid grid-cols-4 gap-0.5 p-0.5 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`} thumbClassName="rounded-md bg-(--accent-opaque)">
 															{(
 																[
 																	{ id: "low", label: "Low" },
@@ -1673,9 +1566,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 																		setFlashQuality(opt.id);
 																		writeLocal("gamesFlashQuality", opt.id);
 																	}}
-																	className={`relative z-10 px-1.5 py-1 rounded-md font-semibold cursor-pointer duration-150 ${
-																		flashQuality === opt.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-																	}`}
+																	className={`relative z-10 px-1.5 py-1 rounded-md font-semibold cursor-pointer duration-150 ${flashQuality === opt.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 																>
 																	<HolyText text={opt.label} />
 																</button>
@@ -1781,15 +1672,9 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 							>
 								{!savesReady || (selectedGame.type === "flash" && !swf) ? (
 									<div className="absolute inset-0 flex items-center justify-center bg-(--primary) overflow-hidden">
-										{selectedGame.thumbnail && (
-											<img src={selectedGame.thumbnail} alt="" aria-hidden="true" className="absolute inset-0 size-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none select-none" />
-										)}
+										{selectedGame.thumbnail && <img src={selectedGame.thumbnail} alt="" aria-hidden="true" className="absolute inset-0 size-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none select-none" />}
 										<div className="relative z-10 flex flex-col items-center gap-3 px-6 text-center">
-											{selectedGame.thumbnail ? (
-												<img src={selectedGame.thumbnail} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" />
-											) : (
-												<div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />
-											)}
+											{selectedGame.thumbnail ? <img src={selectedGame.thumbnail} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" /> : <div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />}
 											<div className="flex flex-col items-center gap-1">
 												<span className="text-base font-bold text-(--text-primary)">{selectedGame.title}</span>
 												<HolyText className="text-xs font-medium text-(--text-secondary)" text={!savesReady ? "Syncing cloud saves…" : "Loading Flash game…"} />
@@ -1837,26 +1722,11 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 							</GameStage>
 						</div>
 
-						<SlidePanel
-							open={!detailsCollapsed && !isFullscreen}
-							side="right"
-							unmountOnClose={false}
-							stackBelowLg
-							collapsedClassName="-mt-3 @tab-lg/tab:mt-0 @tab-lg/tab:-ml-3"
-						>
-							<div
-								id="game-details-panel"
-								className={`w-full @tab-lg/tab:w-80 @tab-xl/tab:w-88 shrink-0 h-full p-4 flex flex-col gap-3.5 rounded-xl overflow-y-auto ${brightness === "dark" ? "bg-[#ffffff08] border border-[#ffffff10]" : "bg-[#00000008] border border-[#00000010]"}`}
-							>
+						<SlidePanel open={!detailsCollapsed && !isFullscreen} side="right" unmountOnClose={false} stackBelowLg collapsedClassName="-mt-3 @tab-lg/tab:mt-0 @tab-lg/tab:-ml-3">
+							<div id="game-details-panel" className={`w-full @tab-lg/tab:w-80 @tab-xl/tab:w-88 shrink-0 h-full p-4 flex flex-col gap-3.5 rounded-xl overflow-y-auto ${brightness === "dark" ? "bg-[#ffffff08] border border-[#ffffff10]" : "bg-[#00000008] border border-[#00000010]"}`}>
 								<div className="flex items-center justify-between gap-2">
 									<HolyText as="span" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" text="Game Inspector" />
-									<button
-										type="button"
-										ref={closeInspectorRef}
-										{...closeInspectorAttrs}
-										onClick={() => setDetailsCollapsed(true)}
-										className={`p-1 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-									>
+									<button type="button" ref={closeInspectorRef} {...closeInspectorAttrs} onClick={() => setDetailsCollapsed(true)} className={`p-1 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 										<XMarkIcon className="size-4" />
 									</button>
 								</div>

@@ -1,4 +1,24 @@
-import { ChatBubbleLeftRightIcon, CheckBadgeIcon, ClockIcon, CodeBracketIcon, Cog6ToothIcon, DocumentIcon, FolderIcon, GlobeAltIcon, LightBulbIcon, MusicalNoteIcon, NewspaperIcon, NoSymbolIcon, PlayCircleIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, ShoppingBagIcon, SignalIcon, UserCircleIcon } from "@heroicons/react/24/solid";
+import {
+	ChatBubbleLeftRightIcon,
+	CheckBadgeIcon,
+	ClockIcon,
+	CodeBracketIcon,
+	Cog6ToothIcon,
+	DocumentIcon,
+	FolderIcon,
+	GlobeAltIcon,
+	LightBulbIcon,
+	MusicalNoteIcon,
+	NewspaperIcon,
+	NoSymbolIcon,
+	PlayCircleIcon,
+	PlayIcon,
+	PuzzlePieceIcon,
+	ShieldCheckIcon,
+	ShoppingBagIcon,
+	SignalIcon,
+	UserCircleIcon,
+} from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { lazy, type ReactNode } from "react";
 import { NowPlayingTabIcon } from "../components/NowPlayingTabIcon";

@@ -80,10 +80,7 @@ const FallbackSidebarCard = ({ maxWidth = 300, className = "" }: { maxWidth?: nu
 		};
 	}, []);
 	return (
-		<div
-			className={`flex flex-col gap-2.5 w-full rounded-xl p-3 bg-(--tertiary) border border-[#ffffff14] text-left ${className}`}
-			style={{ maxWidth }}
-		>
+		<div className={`flex flex-col gap-2.5 w-full rounded-xl p-3 bg-(--tertiary) border border-[#ffffff14] text-left ${className}`} style={{ maxWidth }}>
 			<div className="text-[11px] font-medium uppercase tracking-wide text-(--text-secondary)">
 				<HolyText text={card.badge || "Sponsored"} />
 			</div>
@@ -316,11 +313,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		const src = `${frameOrigin}${AD_FRAME_PATH}?${params.toString()}`;
 		return (
 			<div key={`oopif-${activeName}`} className={`relative flex justify-center overflow-hidden ${className}`} style={{ inlineSize: dims.width, maxInlineSize: "100%", blockSize: dims.height }}>
-				<iframe
-					src={src}
-					className="border-0 block bg-transparent overflow-hidden"
-					style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }}
-				/>
+				<iframe src={src} className="border-0 block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}

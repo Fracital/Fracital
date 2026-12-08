@@ -182,18 +182,7 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 				}));
 
 			// Profile pictures come from Deezer (cached); iTunes has none.
-			const briefRawArtists = brief
-				? rankArtists(
-						query,
-						[
-							...new Map(
-								tracks
-									.filter(t => t.artistId && t.artist)
-									.map(t => [t.artist.trim().toLowerCase(), { id: t.artistId as string, name: t.artist, picture: "" }]),
-							).values(),
-						],
-					).slice(0, 3)
-				: [];
+			const briefRawArtists = brief ? rankArtists(query, [...new Map(tracks.filter(t => t.artistId && t.artist).map(t => [t.artist.trim().toLowerCase(), { id: t.artistId as string, name: t.artist, picture: "" }])).values()]).slice(0, 3) : [];
 			const artists = brief
 				? await Promise.all(
 						briefRawArtists.map(async a => {

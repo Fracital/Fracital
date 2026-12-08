@@ -68,8 +68,7 @@ export const feedbackApi = {
 			viewer: res.viewer ?? { signedIn: false, isAdmin: false },
 		};
 	},
-	create: (body: { type: RequestType; category: RequestCategory; title: string; body: string; env?: string | null }) =>
-		meFetch<{ request: FeatureRequest }>("/api/me/feedback", { method: "POST", body: JSON.stringify(body) }),
+	create: (body: { type: RequestType; category: RequestCategory; title: string; body: string; env?: string | null }) => meFetch<{ request: FeatureRequest }>("/api/me/feedback", { method: "POST", body: JSON.stringify(body) }),
 	vote: (id: number, voted: boolean) => meFetch<{ ok: true; votes: number; voted: boolean }>(`/api/me/feedback/${id}/vote`, { method: voted ? "POST" : "DELETE" }),
 	removeOwn: (id: number) => meFetch<{ ok: true }>(`/api/me/feedback/${id}`, { method: "DELETE" }),
 	adminList: async (): Promise<{ requests: FeatureRequest[] }> => {
@@ -79,7 +78,6 @@ export const feedbackApi = {
 		}
 		return { requests: res.requests };
 	},
-	adminUpdate: (id: number, patch: { status?: RequestStatus; isPublic?: boolean; adminReply?: string; type?: RequestType; category?: RequestCategory }) =>
-		meFetch<{ request: FeatureRequest }>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+	adminUpdate: (id: number, patch: { status?: RequestStatus; isPublic?: boolean; adminReply?: string; type?: RequestType; category?: RequestCategory }) => meFetch<{ request: FeatureRequest }>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
 	adminDelete: (id: number) => meFetch<{ ok: true }>(`/api/admin/feedback/${id}`, { method: "DELETE" }),
 };

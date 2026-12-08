@@ -1,18 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMusicStore, useSettingsStore, useTabsStore } from "../../store";
-import {
-	ArrowUpOnSquareIcon,
-	BarsArrowUpIcon,
-	DocumentTextIcon,
-	MagnifyingGlassIcon,
-	MusicalNoteIcon,
-	PhotoIcon,
-	PlayIcon,
-	QueueListIcon,
-	RectangleGroupIcon,
-	SignalIcon,
-	TrashIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowUpOnSquareIcon, BarsArrowUpIcon, DocumentTextIcon, MagnifyingGlassIcon, MusicalNoteIcon, PhotoIcon, PlayIcon, QueueListIcon, RectangleGroupIcon, SignalIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { MusicPath, type Track } from "../../types";
 import { createId } from "@paralleldrive/cuid2";
 import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
@@ -510,17 +498,11 @@ export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 	};
 
 	const dark = settings.brightness === "dark";
-	const pill = (active: boolean) =>
-		`relative z-10 flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold duration-150 cursor-pointer ${active ? (dark ? "text-black" : "text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`;
+	const pill = (active: boolean) => `relative z-10 flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold duration-150 cursor-pointer ${active ? (dark ? "text-black" : "text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`;
 
 	// One header for every section: section pills + the shared search box.
 	const nav = (
-		<SlidingPillGroup
-			value={page}
-			watchKey={`${page}-${currentTrack?.id ?? ""}`}
-			className="inline-flex shrink-0 items-center gap-1 max-w-full overflow-x-auto @3xl:max-w-none @3xl:overflow-visible [scrollbar-width:none]"
-			thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}
-		>
+		<SlidingPillGroup value={page} watchKey={`${page}-${currentTrack?.id ?? ""}`} className="inline-flex shrink-0 items-center gap-1 max-w-full overflow-x-auto @3xl:max-w-none @3xl:overflow-visible [scrollbar-width:none]" thumbClassName={dark ? "rounded-full bg-white" : "rounded-full bg-black"}>
 			<button
 				type="button"
 				data-pill-value="digilib"

@@ -91,7 +91,14 @@ const IconChoice = ({ icon, on, onPick }: { icon: ProfileIcon | null; on: boolea
 	const { ref, placeholder } = useHolyAttr({ "aria-label": label, title: label });
 	const Icon = icon ? ICONS[icon].Icon : null;
 	return (
-		<button ref={ref} {...placeholder} type="button" aria-pressed={on} className={`flex size-8 items-center justify-center rounded-lg cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"}`} onClick={onPick}>
+		<button
+			ref={ref}
+			{...placeholder}
+			type="button"
+			aria-pressed={on}
+			className={`flex size-8 items-center justify-center rounded-lg cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"}`}
+			onClick={onPick}
+		>
 			{Icon ? <Icon className="size-4.5" /> : <span className="size-2.5 rounded-full bg-current" />}
 		</button>
 	);
@@ -388,13 +395,7 @@ export const ProfileStrip = () => {
 				);
 			})}
 			{profiles.length < PROFILES_MAX && (
-				<button
-					ref={addRef}
-					{...addAttrs}
-					type="button"
-					className={`flex shrink-0 items-center justify-center size-9 rounded-lg text-(--text-secondary) ${inactiveRing} hover:text-(--text-primary) cursor-pointer duration-150`}
-					onClick={() => openModal(<CreateProfile onDone={closeModal} />)}
-				>
+				<button ref={addRef} {...addAttrs} type="button" className={`flex shrink-0 items-center justify-center size-9 rounded-lg text-(--text-secondary) ${inactiveRing} hover:text-(--text-primary) cursor-pointer duration-150`} onClick={() => openModal(<CreateProfile onDone={closeModal} />)}>
 					<PlusIcon className="size-4.5" />
 				</button>
 			)}

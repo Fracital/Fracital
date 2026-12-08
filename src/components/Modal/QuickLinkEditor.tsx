@@ -24,7 +24,14 @@ const Label = ({ text }: { text: string }) => <HolyText as="span" className="tex
 const Choice = ({ on, onClick, label, children, className = "" }: { on: boolean; onClick: () => void; label: string; children: React.ReactNode; className?: string }) => {
 	const { ref, placeholder } = useHolyAttr({ title: label, "aria-label": label });
 	return (
-		<button ref={ref} {...placeholder} type="button" aria-pressed={on} onClick={onClick} className={`flex items-center justify-center rounded-xl cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"} ${className}`}>
+		<button
+			ref={ref}
+			{...placeholder}
+			type="button"
+			aria-pressed={on}
+			onClick={onClick}
+			className={`flex items-center justify-center rounded-xl cursor-pointer duration-150 ${on ? "bg-(--accent) text-white" : "bg-(--text-primary)/8 text-(--text-secondary) hover:bg-(--text-primary)/15 hover:text-(--text-primary)"} ${className}`}
+		>
 			{children}
 		</button>
 	);

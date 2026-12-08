@@ -483,15 +483,10 @@ const listeningOf = async (pool: Pool, userId: string) => {
  */
 const playingOf = async (pool: Pool, userId: string) => {
 	const [statusRes, recentRes] = await Promise.all([
-		pool
-			.query<{ game: GamePresenceData | null; started_at: Date | null; updated_at: Date; fresh: boolean }>(
-				`select game, started_at, updated_at, updated_at > now() - interval '${PLAYING_FRESH_MINUTES} minutes' fresh from fracital_game_presence where user_id = $1`,
-				[userId],
-			)
-			.catch(err => {
-				if (isReadOnlySchemaMismatch(err)) return { rows: [] };
-				throw err;
-			}),
+		pool.query<{ game: GamePresenceData | null; started_at: Date | null; updated_at: Date; fresh: boolean }>(`select game, started_at, updated_at, updated_at > now() - interval '${PLAYING_FRESH_MINUTES} minutes' fresh from fracital_game_presence where user_id = $1`, [userId]).catch(err => {
+			if (isReadOnlySchemaMismatch(err)) return { rows: [] };
+			throw err;
+		}),
 		pool.query<{ key: string; title: string; plays: string; last: Date }>(
 			`select game_key key, min(title) title, count(*) plays, max(at) last from game_play_events
 			 where user_id = $1 and at > now() - interval '${RECENT_GAMES_DAYS} days' group by game_key order by last desc limit ${RECENT_GAMES_MAX}`,

@@ -91,13 +91,11 @@ export const GROUPS_ON_TOP_SETTING = "groups-on-top";
 /** How tiled split tabs are framed in the viewport: floating rounded islands (default) or edge-to-edge hairline panes. */
 export const SPLIT_TILE_STYLE_SETTING = "split-tile-style";
 export type SplitTileStyle = "islands" | "edge";
-export const splitTileStyle = (settings: Record<string, unknown>): SplitTileStyle =>
-	settings[SPLIT_TILE_STYLE_SETTING] === "edge" ? "edge" : "islands";
+export const splitTileStyle = (settings: Record<string, unknown>): SplitTileStyle => (settings[SPLIT_TILE_STYLE_SETTING] === "edge" ? "edge" : "islands");
 /** How tiled split tabs appear in the tab list: merged split row (default) or individual tabs with slot badges. */
 export const SPLIT_TAB_DISPLAY_SETTING = "split-tab-display";
 export type SplitTabDisplay = "merged" | "badges";
-export const splitTabDisplay = (settings: Record<string, unknown>): SplitTabDisplay =>
-	settings[SPLIT_TAB_DISPLAY_SETTING] === "badges" ? "badges" : "merged";
+export const splitTabDisplay = (settings: Record<string, unknown>): SplitTabDisplay => (settings[SPLIT_TAB_DISPLAY_SETTING] === "badges" ? "badges" : "merged");
 /** Minutes a web tab can stay in the background before it sleeps (its page unloads until it's opened again); 0 is off. */
 export const TAB_SLEEP_SETTING = "tab-sleep-minutes";
 export const TAB_SLEEP_DEFAULT_MINUTES = 30;

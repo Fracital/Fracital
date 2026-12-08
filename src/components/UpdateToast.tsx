@@ -31,32 +31,14 @@ export const UpdateToast = () => {
 	if (!showResultOnly && (pending.length === 0 || dismissed)) return null;
 
 	return (
-		<div
-			role="status"
-			aria-live="polite"
-			className={`fixed bottom-4 right-4 z-[60] w-[calc(100vw-2rem)] max-w-sm rounded-xl border shadow-2xl p-3.5 flex flex-col gap-3 bg-(--secondary) duration-200 ${
-				dark ? "border-[#ffffff1e]" : "border-[#00000020]"
-			}`}
-		>
+		<div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] w-[calc(100vw-2rem)] max-w-sm rounded-xl border shadow-2xl p-3.5 flex flex-col gap-3 bg-(--secondary) duration-200 ${dark ? "border-[#ffffff1e]" : "border-[#00000020]"}`}>
 			{showResultOnly && lastResult ? (
 				<div className="flex items-center justify-between gap-2.5">
 					<div className="flex items-center gap-2.5 min-w-0">
-						{lastResult.ok ? (
-							<CheckCircleIcon className="size-5 text-emerald-400 shrink-0" />
-						) : (
-							<ExclamationTriangleIcon className="size-5 text-red-400 shrink-0" />
-						)}
+						{lastResult.ok ? <CheckCircleIcon className="size-5 text-emerald-400 shrink-0" /> : <ExclamationTriangleIcon className="size-5 text-red-400 shrink-0" />}
 						<HolyText as="span" className="text-xs font-semibold text-(--text-primary)" text={lastResult.message} />
 					</div>
-					<button
-						ref={closeRef}
-						{...closeAttrs}
-						type="button"
-						onClick={clearResult}
-						className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${
-							dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"
-						}`}
-					>
+					<button ref={closeRef} {...closeAttrs} type="button" onClick={clearResult} className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 						<XMarkIcon className="size-4" />
 					</button>
 				</div>
@@ -65,33 +47,17 @@ export const UpdateToast = () => {
 					{/* Header */}
 					<div className="flex items-start justify-between gap-2.5">
 						<div className="flex items-start gap-2.5 min-w-0">
-							<div className="flex items-center justify-center size-9 rounded-lg bg-(--accent)/18 text-(--accent) border border-(--accent)/35 shrink-0 mt-0.5">
-								{applying ? <ArrowPathIcon className="size-4.5 animate-spin" /> : <SparklesIcon className="size-4.5" />}
-							</div>
+							<div className="flex items-center justify-center size-9 rounded-lg bg-(--accent)/18 text-(--accent) border border-(--accent)/35 shrink-0 mt-0.5">{applying ? <ArrowPathIcon className="size-4.5 animate-spin" /> : <SparklesIcon className="size-4.5" />}</div>
 							<div className="min-w-0">
 								<div className="flex items-center gap-1.5">
 									<HolyText as="h2" className="text-sm font-bold text-(--text-primary)" text="Local Files Update" />
-									<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-										{pending.length}
-									</span>
+									<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{pending.length}</span>
 								</div>
-								<HolyText
-									as="p"
-									className="mt-0.5 text-xs text-(--text-secondary) leading-snug"
-									text={applying ? progressText || "Updating local files..." : "New files and folder updates are ready. Nothing changes until you accept."}
-								/>
+								<HolyText as="p" className="mt-0.5 text-xs text-(--text-secondary) leading-snug" text={applying ? progressText || "Updating local files..." : "New files and folder updates are ready. Nothing changes until you accept."} />
 							</div>
 						</div>
 						{!applying && (
-							<button
-								ref={closeRef}
-								{...closeAttrs}
-								type="button"
-								onClick={dismiss}
-								className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${
-									dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"
-								}`}
-							>
+							<button ref={closeRef} {...closeAttrs} type="button" onClick={dismiss} className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 								<XMarkIcon className="size-4" />
 							</button>
 						)}
@@ -107,21 +73,13 @@ export const UpdateToast = () => {
 
 					{/* Expandable change details */}
 					<div className="flex flex-col gap-2">
-						<button
-							type="button"
-							onClick={() => setDetailsOpen(v => !v)}
-							className="inline-flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer self-start"
-						>
+						<button type="button" onClick={() => setDetailsOpen(v => !v)} className="inline-flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer self-start">
 							<HolyText text={detailsOpen ? "Hide details" : "What's changing"} />
 							<ChevronDownIcon className={`size-3.5 stroke-current stroke-[1.5] duration-150 ${detailsOpen ? "rotate-180" : ""}`} />
 						</button>
 
 						{detailsOpen && (
-							<div
-								className={`flex flex-col divide-y rounded-lg border overflow-hidden max-h-44 overflow-y-auto ${
-									dark ? "bg-(--primary)/70 border-[#ffffff14] divide-[#ffffff10]" : "bg-(--primary)/70 border-[#00000014] divide-[#00000010]"
-								}`}
-							>
+							<div className={`flex flex-col divide-y rounded-lg border overflow-hidden max-h-44 overflow-y-auto ${dark ? "bg-(--primary)/70 border-[#ffffff14] divide-[#ffffff10]" : "bg-(--primary)/70 border-[#00000014] divide-[#00000010]"}`}>
 								{pending.map(item => (
 									<div key={item.id} className="px-2.5 py-2 flex flex-col gap-0.5">
 										<HolyText as="div" className="text-xs font-bold text-(--text-primary)" text={item.title} />
@@ -148,9 +106,7 @@ export const UpdateToast = () => {
 							disabled={applying}
 							onClick={dismiss}
 							className={`px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border disabled:opacity-40 ${
-								dark
-									? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)"
-									: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+								dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
 							}`}
 						>
 							<HolyText text="Later" />

@@ -122,18 +122,15 @@ export const social = {
 			posts: Array.isArray(r?.posts) ? r.posts : [],
 			more: !!r?.more,
 		})),
-	createPost: (body: string, tag: SocialPostTag, song?: SocialSong | null) =>
-		meFetch<{ post: SocialPost }>("/api/me/social/posts", { method: "POST", body: JSON.stringify({ body, tag, song: song ?? null }) }).then(r => r.post),
+	createPost: (body: string, tag: SocialPostTag, song?: SocialSong | null) => meFetch<{ post: SocialPost }>("/api/me/social/posts", { method: "POST", body: JSON.stringify({ body, tag, song: song ?? null }) }).then(r => r.post),
 	deletePost: (id: number) => meFetch(`/api/me/social/posts/${id}`, { method: "DELETE" }),
 	likePost: (id: number, liked: boolean) => meFetch<{ ok: true; likes: number; liked: boolean }>(`/api/me/social/posts/${id}/like`, { method: liked ? "POST" : "DELETE" }),
-	replies: (postId: number) =>
-		meFetch<{ replies?: SocialPostReply[] }>(`/api/me/social/posts/${postId}/replies`).then(r => (Array.isArray(r?.replies) ? r.replies : [])),
+	replies: (postId: number) => meFetch<{ replies?: SocialPostReply[] }>(`/api/me/social/posts/${postId}/replies`).then(r => (Array.isArray(r?.replies) ? r.replies : [])),
 	reply: (postId: number, body: string) => meFetch<{ reply: SocialPostReply }>(`/api/me/social/posts/${postId}/replies`, { method: "POST", body: JSON.stringify({ body }) }).then(r => r.reply),
 	deleteReply: (postId: number, replyId: number) => meFetch(`/api/me/social/posts/${postId}/replies/${replyId}`, { method: "DELETE" }),
 
 	// People & Streaks
-	people: (q = "") =>
-		meFetch<{ people?: SocialPerson[] }>(`/api/me/social/people${q ? `?q=${encodeURIComponent(q)}` : ""}`).then(r => (Array.isArray(r?.people) ? r.people : [])),
+	people: (q = "") => meFetch<{ people?: SocialPerson[] }>(`/api/me/social/people${q ? `?q=${encodeURIComponent(q)}` : ""}`).then(r => (Array.isArray(r?.people) ? r.people : [])),
 
 	// Direct Messages (7d free, up to 30d Premium)
 	dmThreads: () =>
@@ -144,9 +141,7 @@ export const social = {
 			premium: !!r?.premium,
 		})),
 	dmThread: (peerId: string, after?: number) =>
-		meFetch<{ peer: SocialUser; messages?: SocialDmMessage[]; retentionDays?: number; myRetentionDays?: DmRetentionDays; maxRetentionDays?: number; premium?: boolean }>(
-			`/api/me/social/dms/${encodeURIComponent(peerId)}${after ? `?after=${after}` : ""}`,
-		).then(r => ({
+		meFetch<{ peer: SocialUser; messages?: SocialDmMessage[]; retentionDays?: number; myRetentionDays?: DmRetentionDays; maxRetentionDays?: number; premium?: boolean }>(`/api/me/social/dms/${encodeURIComponent(peerId)}${after ? `?after=${after}` : ""}`).then(r => ({
 			peer: r.peer,
 			messages: Array.isArray(r?.messages) ? r.messages : [],
 			retentionDays: r?.retentionDays ?? 7,
@@ -159,10 +154,8 @@ export const social = {
 			method: "POST",
 			body: JSON.stringify({ body, song: song ?? null }),
 		}),
-	editDm: (id: number, body: string) =>
-		meFetch<{ message: SocialDmMessage }>(`/api/me/social/dms/${id}`, { method: "PATCH", body: JSON.stringify({ body }) }).then(r => r.message),
-	reactDm: (id: number, emoji: string) =>
-		meFetch<{ reactions: SocialReaction[] }>(`/api/me/social/dms/${id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }).then(r => r.reactions),
+	editDm: (id: number, body: string) => meFetch<{ message: SocialDmMessage }>(`/api/me/social/dms/${id}`, { method: "PATCH", body: JSON.stringify({ body }) }).then(r => r.message),
+	reactDm: (id: number, emoji: string) => meFetch<{ reactions: SocialReaction[] }>(`/api/me/social/dms/${id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }).then(r => r.reactions),
 	deleteDm: (id: number) => meFetch(`/api/me/social/dms/${id}`, { method: "DELETE" }),
 	setDmRetention: (days: DmRetentionDays) =>
 		meFetch<{ ok: true; retentionDays: DmRetentionDays; maxRetentionDays: number; premium: boolean }>("/api/me/social/dms/retention", {
@@ -171,14 +164,10 @@ export const social = {
 		}),
 
 	// Live Lounge chat
-	messages: (after?: number) =>
-		meFetch<{ messages?: SocialMessage[] }>(`/api/me/social/messages${after ? `?after=${after}` : ""}`).then(r => (Array.isArray(r?.messages) ? r.messages : [])),
-	send: (body: string, song?: SocialSong | null) =>
-		meFetch<{ message: SocialMessage }>("/api/me/social/messages", { method: "POST", body: JSON.stringify({ body, song: song ?? null }) }).then(r => r.message),
-	editMessage: (id: number, body: string) =>
-		meFetch<{ message: SocialMessage }>(`/api/me/social/messages/${id}`, { method: "PATCH", body: JSON.stringify({ body }) }).then(r => r.message),
-	reactMessage: (id: number, emoji: string) =>
-		meFetch<{ reactions: SocialReaction[] }>(`/api/me/social/messages/${id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }).then(r => r.reactions),
+	messages: (after?: number) => meFetch<{ messages?: SocialMessage[] }>(`/api/me/social/messages${after ? `?after=${after}` : ""}`).then(r => (Array.isArray(r?.messages) ? r.messages : [])),
+	send: (body: string, song?: SocialSong | null) => meFetch<{ message: SocialMessage }>("/api/me/social/messages", { method: "POST", body: JSON.stringify({ body, song: song ?? null }) }).then(r => r.message),
+	editMessage: (id: number, body: string) => meFetch<{ message: SocialMessage }>(`/api/me/social/messages/${id}`, { method: "PATCH", body: JSON.stringify({ body }) }).then(r => r.message),
+	reactMessage: (id: number, emoji: string) => meFetch<{ reactions: SocialReaction[] }>(`/api/me/social/messages/${id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }).then(r => r.reactions),
 	remove: (id: number) => meFetch(`/api/me/social/messages/${id}`, { method: "DELETE" }),
 
 	// Listening Now

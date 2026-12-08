@@ -40,20 +40,7 @@ export interface StudioMonacoEditorProps {
 	onEditorReady?: (editor: MonacoEditor.editor.IStandaloneCodeEditor | null) => void;
 }
 
-export const StudioMonacoEditor = ({
-	modelPath,
-	language,
-	value,
-	dark,
-	themeKey,
-	fontSize,
-	wordWrap,
-	minimap,
-	jumpTarget,
-	onChange,
-	onCursorChange,
-	onEditorReady,
-}: StudioMonacoEditorProps) => {
+export const StudioMonacoEditor = ({ modelPath, language, value, dark, themeKey, fontSize, wordWrap, minimap, jumpTarget, onChange, onCursorChange, onEditorReady }: StudioMonacoEditorProps) => {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const monacoRef = useRef<Monaco | null>(null);
 	const editorRef = useRef<MonacoEditor.editor.IStandaloneCodeEditor | null>(null);

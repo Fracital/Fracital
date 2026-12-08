@@ -32,11 +32,7 @@ export const ModalProvider = ({ children }: { children: ReactNode }) => {
 	const fsTarget = fsEl && fsEl.tagName !== "IFRAME" && fsEl.tagName !== "VIDEO" ? fsEl : null;
 
 	const modalNode = isOpen ? (
-		<div
-			onClick={e => e.stopPropagation()}
-			onDoubleClick={e => e.stopPropagation()}
-			className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur z-50"
-		>
+		<div onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} className="fixed inset-0 flex items-center justify-center bg-black/50 backdrop-blur z-50">
 			<div className="relative p-3 w-md bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl rounded-xl">{content}</div>
 		</div>
 	) : null;

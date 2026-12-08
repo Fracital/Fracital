@@ -1,31 +1,9 @@
-import {
-	Bars3BottomLeftIcon,
-	CheckIcon,
-	CodeBracketIcon,
-	DocumentIcon,
-	FolderIcon,
-	MagnifyingGlassIcon,
-	MinusIcon,
-	PaintBrushIcon,
-	PlusIcon,
-	PuzzlePieceIcon,
-	ShieldExclamationIcon,
-	SparklesIcon,
-	ViewColumnsIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { Bars3BottomLeftIcon, CheckIcon, CodeBracketIcon, DocumentIcon, FolderIcon, MagnifyingGlassIcon, MinusIcon, PaintBrushIcon, PlusIcon, PuzzlePieceIcon, ShieldExclamationIcon, SparklesIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import type * as MonacoEditor from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HolyText } from "../components/common/HolyText";
-import {
-	exportExtensionJson,
-	initUserExtensions,
-	listUserExtensions,
-	saveUserExtension,
-	useUserExtensionsStore,
-	type UserExtensionRecord,
-} from "../extensions/userExtensions";
+import { exportExtensionJson, initUserExtensions, listUserExtensions, saveUserExtension, useUserExtensionsStore, type UserExtensionRecord } from "../extensions/userExtensions";
 import { getMe } from "../libs/auth";
 import { useHolyAttr } from "../libs/holy-attr";
 import { publishStoreExtension } from "../libs/storeApi";
@@ -40,17 +18,7 @@ import { disposeStudioModel, StudioMonacoEditor } from "./studio/StudioMonacoEdi
 import { StudioInspector } from "./studio/StudioInspector";
 import { SlidePanel } from "../components/common/SlidePanel";
 import { StudioSidebar } from "./studio/StudioSidebar";
-import {
-	applyExtFileEdit,
-	EXT_VIRTUAL_FILES,
-	extDraftFromRecord,
-	getExtFileContent,
-	parseBlockRulesText,
-	type ExtVirtualFile,
-	type StudioActivity,
-	type StudioExtensionDraft,
-	type StudioTab,
-} from "./studio/types";
+import { applyExtFileEdit, EXT_VIRTUAL_FILES, extDraftFromRecord, getExtFileContent, parseBlockRulesText, type ExtVirtualFile, type StudioActivity, type StudioExtensionDraft, type StudioTab } from "./studio/types";
 import { getLanguageFromPath, parseStudioQuery } from "./textEditorUtils";
 
 interface TextEditorProps {
@@ -128,47 +96,41 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 		}
 	}, []);
 
-	const ensureExtDraft = useCallback(
-		(extKey: string, list: UserExtensionRecord[]): StudioExtensionDraft | null => {
-			let found: StudioExtensionDraft | null = null;
-			setExtDrafts(prev => {
-				if (prev[extKey]) {
-					found = prev[extKey];
-					return prev;
-				}
-				const record = list.find(e => e.id === extKey);
-				if (!record) return prev;
-				const nextDraft = extDraftFromRecord(record);
-				found = nextDraft;
-				return { ...prev, [extKey]: nextDraft };
-			});
-			return found;
-		},
-		[],
-	);
+	const ensureExtDraft = useCallback((extKey: string, list: UserExtensionRecord[]): StudioExtensionDraft | null => {
+		let found: StudioExtensionDraft | null = null;
+		setExtDrafts(prev => {
+			if (prev[extKey]) {
+				found = prev[extKey];
+				return prev;
+			}
+			const record = list.find(e => e.id === extKey);
+			if (!record) return prev;
+			const nextDraft = extDraftFromRecord(record);
+			found = nextDraft;
+			return { ...prev, [extKey]: nextDraft };
+		});
+		return found;
+	}, []);
 
-	const openExtFile = useCallback(
-		async (extKey: string, file: ExtVirtualFile = "script.js") => {
-			let list = useUserExtensionsStore.getState().extensions;
-			if (!useUserExtensionsStore.getState().loaded) list = await initUserExtensions();
+	const openExtFile = useCallback(async (extKey: string, file: ExtVirtualFile = "script.js") => {
+		let list = useUserExtensionsStore.getState().extensions;
+		if (!useUserExtensionsStore.getState().loaded) list = await initUserExtensions();
 
-			setExtDrafts(prev => {
-				if (prev[extKey]) return prev;
-				const rec = list.find(e => e.id === extKey);
-				if (!rec) return prev;
-				return { ...prev, [extKey]: extDraftFromRecord(rec) };
-			});
+		setExtDrafts(prev => {
+			if (prev[extKey]) return prev;
+			const rec = list.find(e => e.id === extKey);
+			if (!rec) return prev;
+			return { ...prev, [extKey]: extDraftFromRecord(rec) };
+		});
 
-			const tabId = `ext:${extKey}:${file}`;
-			setTabs(prev => {
-				if (prev.some(t => t.id === tabId)) return prev;
-				return [...prev, { kind: "ext", id: tabId, extKey, file, language: langForExtFile(file) }];
-			});
-			setActiveTabId(tabId);
-			setActivity("extensions");
-		},
-		[],
-	);
+		const tabId = `ext:${extKey}:${file}`;
+		setTabs(prev => {
+			if (prev.some(t => t.id === tabId)) return prev;
+			return [...prev, { kind: "ext", id: tabId, extKey, file, language: langForExtFile(file) }];
+		});
+		setActiveTabId(tabId);
+		setActivity("extensions");
+	}, []);
 
 	const createNewExtension = useCallback((template?: ExtensionTemplate) => {
 		const key = `new-${createId().slice(0, 8)}`;
@@ -275,9 +237,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 				if (themeFileMatch) {
 					const editedDir = themeFileMatch[1];
 					const activeRaw = String(useSettingsStore.getState().settings.theme ?? "");
-					const isActiveTheme =
-						activeRaw.toLowerCase() === editedDir.toLowerCase() ||
-						resolveBundledThemeId(activeRaw).toLowerCase() === resolveBundledThemeId(editedDir).toLowerCase();
+					const isActiveTheme = activeRaw.toLowerCase() === editedDir.toLowerCase() || resolveBundledThemeId(activeRaw).toLowerCase() === resolveBundledThemeId(editedDir).toLowerCase();
 					window.dispatchEvent(new CustomEvent("themes-upd"));
 					if (isActiveTheme) {
 						await loadTheme(editedDir, { animate: false, persist: false, force: true }).catch(() => undefined);
@@ -508,11 +468,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 		handleUpdateExtDraft({
 			css: tpl.css ? (activeExtDraft.css.trim() ? `${activeExtDraft.css.trimEnd()}\n\n${tpl.css}` : tpl.css) : activeExtDraft.css,
 			js: tpl.js ? (activeExtDraft.js.trim() ? `${activeExtDraft.js.trimEnd()}\n\n${tpl.js}` : tpl.js) : activeExtDraft.js,
-			blockText: tpl.blockRules?.length
-				? activeExtDraft.blockText.trim()
-					? `${activeExtDraft.blockText.trimEnd()}\n${tpl.blockRules.join("\n")}`
-					: tpl.blockRules.join("\n")
-				: activeExtDraft.blockText,
+			blockText: tpl.blockRules?.length ? (activeExtDraft.blockText.trim() ? `${activeExtDraft.blockText.trimEnd()}\n${tpl.blockRules.join("\n")}` : tpl.blockRules.join("\n")) : activeExtDraft.blockText,
 			dirty: true,
 		});
 		showToast(`Inserted "${tpl.name}" template`);
@@ -527,10 +483,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 	const { ref: formatBtnRef, placeholder: formatBtnAttrs } = useHolyAttr({ title: "Format document", "aria-label": "Format document" });
 
 	const border = dark ? "border-[#ffffff12]" : "border-[#00000014]";
-	const railBtn = (on: boolean) =>
-		`flex items-center justify-center size-9 rounded-xl cursor-pointer duration-150 ${
-			on ? "bg-(--accent)/20 text-(--accent)" : `text-(--text-tertiary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000010]"}`
-		}`;
+	const railBtn = (on: boolean) => `flex items-center justify-center size-9 rounded-xl cursor-pointer duration-150 ${on ? "bg-(--accent)/20 text-(--accent)" : `text-(--text-tertiary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000010]"}`}`;
 
 	const tabIcon = (tab: StudioTab) => {
 		if (tab.kind === "file") return <DocumentIcon className="size-3.5 shrink-0 opacity-75" />;
@@ -611,13 +564,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 					</button>
 				</div>
 
-				<button
-					ref={toggleInspRef}
-					{...toggleInspAttrs}
-					type="button"
-					onClick={() => setInspectorOpen(v => !v)}
-					className={railBtn(inspectorOpen)}
-				>
+				<button ref={toggleInspRef} {...toggleInspAttrs} type="button" onClick={() => setInspectorOpen(v => !v)} className={railBtn(inspectorOpen)}>
 					<ViewColumnsIcon className="size-4.5" />
 				</button>
 			</div>
@@ -647,13 +594,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 				{/* Editor Tabs + Top Actions */}
 				<div className={`flex items-center justify-between gap-2 px-2 py-1.5 border-b ${border} bg-(--secondary) shrink-0`}>
 					<div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-						<button
-							ref={toggleSideRef}
-							{...toggleSideAttrs}
-							type="button"
-							onClick={() => setSidebarOpen(v => !v)}
-							className={`p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000010]"}`}
-						>
+						<button ref={toggleSideRef} {...toggleSideAttrs} type="button" onClick={() => setSidebarOpen(v => !v)} className={`p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#00000010]"}`}>
 							<Bars3BottomLeftIcon className="size-4" />
 						</button>
 						{tabs.map(tab => {
@@ -671,9 +612,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 										}
 									}}
 									className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-mono cursor-pointer shrink-0 max-w-56 duration-100 ${
-										selected
-											? "bg-(--primary) text-(--text-primary) font-bold inset-shadow-(--inset-shadow-secondary)"
-											: `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff0c]" : "hover:bg-[#0000000c]"}`
+										selected ? "bg-(--primary) text-(--text-primary) font-bold inset-shadow-(--inset-shadow-secondary)" : `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff0c]" : "hover:bg-[#0000000c]"}`
 									}`}
 								>
 									{tabIcon(tab)}
@@ -695,11 +634,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 					</div>
 
 					<div className="flex items-center gap-1.5 shrink-0">
-						{toast && (
-							<span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${toast.kind === "err" ? "bg-red-500/20 text-red-300" : "bg-(--accent)/18 text-(--accent)"}`}>
-								{toast.text}
-							</span>
-						)}
+						{toast && <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${toast.kind === "err" ? "bg-red-500/20 text-red-300" : "bg-(--accent)/18 text-(--accent)"}`}>{toast.text}</span>}
 						{activeTab && (
 							<>
 								<button
@@ -707,18 +642,11 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 									{...formatBtnAttrs}
 									type="button"
 									onClick={() => void editorRef.current?.getAction("editor.action.formatDocument")?.run()}
-									className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
+									className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-secondary) hover:text-(--text-primary)"}`}
 								>
 									<HolyText text="Format" />
 								</button>
-								<button
-									type="button"
-									disabled={saving || !activeDirty}
-									onClick={handleSaveActive}
-									className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 duration-150"
-								>
+								<button type="button" disabled={saving || !activeDirty} onClick={handleSaveActive} className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 duration-150">
 									<CheckIcon className="size-3.5" />
 									<HolyText text={saving ? "Saving…" : "Save"} />
 								</button>
@@ -740,18 +668,14 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 										key={vf.file}
 										type="button"
 										onClick={() => void openExtFile(activeExtDraft.key, vf.file)}
-										className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold cursor-pointer duration-100 ${
-											on ? "bg-(--accent)/20 text-(--accent)" : `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff0c]" : "hover:bg-[#0000000c]"}`
-										}`}
+										className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold cursor-pointer duration-100 ${on ? "bg-(--accent)/20 text-(--accent)" : `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "hover:bg-[#ffffff0c]" : "hover:bg-[#0000000c]"}`}`}
 									>
 										{vf.label}
 									</button>
 								);
 							})}
 						</div>
-						<span className="text-[11px] font-mono text-(--text-tertiary) hidden @tab-sm/tab:inline">
-							{activeExtDraft.savedId ? `/extensions/${activeExtDraft.savedId}.json` : "Unsaved draft"}
-						</span>
+						<span className="text-[11px] font-mono text-(--text-tertiary) hidden @tab-sm/tab:inline">{activeExtDraft.savedId ? `/extensions/${activeExtDraft.savedId}.json` : "Unsaved draft"}</span>
 					</div>
 				)}
 
@@ -769,11 +693,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 								</div>
 
 								<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-2.5 text-left">
-									<button
-										type="button"
-										onClick={() => createNewExtension()}
-										className={`p-3.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) cursor-pointer duration-150 space-y-1`}
-									>
+									<button type="button" onClick={() => createNewExtension()} className={`p-3.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) cursor-pointer duration-150 space-y-1`}>
 										<div className="flex items-center gap-2 text-sm font-bold text-(--text-primary)">
 											<PlusIcon className="size-4 text-(--accent)" />
 											<HolyText text="New Extension" />
@@ -781,11 +701,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 										<HolyText as="p" text="Write custom site CSS, userscripts, and block rules with live URL testing." className="text-xs text-(--text-secondary)" />
 									</button>
 
-									<button
-										type="button"
-										onClick={() => void openVfsFile(SettingsPath)}
-										className={`p-3.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) cursor-pointer duration-150 space-y-1`}
-									>
+									<button type="button" onClick={() => void openVfsFile(SettingsPath)} className={`p-3.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) cursor-pointer duration-150 space-y-1`}>
 										<div className="flex items-center gap-2 text-sm font-bold text-(--text-primary)">
 											<DocumentIcon className="size-4 text-(--accent)" />
 											<HolyText text="Open settings.json" />
@@ -798,12 +714,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 									<HolyText as="div" text="Quick Extension Templates" className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)" />
 									<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-2">
 										{EXTENSION_TEMPLATES.map(tpl => (
-											<button
-												key={tpl.id}
-												type="button"
-												onClick={() => createNewExtension(tpl)}
-												className={`flex items-center gap-2.5 p-2.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) text-left cursor-pointer duration-150`}
-											>
+											<button key={tpl.id} type="button" onClick={() => createNewExtension(tpl)} className={`flex items-center gap-2.5 p-2.5 rounded-xl border ${border} bg-(--secondary) hover:border-(--accent) text-left cursor-pointer duration-150`}>
 												<span className="flex size-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: tpl.accentColor }}>
 													<SparklesIcon className="size-4" />
 												</span>
@@ -852,11 +763,7 @@ export const TextEditor = ({ path, query }: TextEditorProps) => {
 						<span className="font-semibold text-(--accent)">
 							<HolyText text="Studio" />
 						</span>
-						{activeTab && (
-							<span className="truncate text-(--text-secondary)">
-								{activeTab.kind === "file" ? activeTab.path : `${activeExtDraft?.name || activeTab.extKey} → ${activeTab.file}`}
-							</span>
-						)}
+						{activeTab && <span className="truncate text-(--text-secondary)">{activeTab.kind === "file" ? activeTab.path : `${activeExtDraft?.name || activeTab.extKey} → ${activeTab.file}`}</span>}
 					</div>
 					<div className="flex items-center gap-3 shrink-0">
 						{activeTab && (

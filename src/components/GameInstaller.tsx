@@ -206,23 +206,14 @@ const StoreSortDropdown = ({ value, dark, onChange }: { value: StoreSort; dark: 
 				aria-expanded={open}
 				onClick={() => setOpen(v => !v)}
 				className={`flex items-center justify-between gap-2 min-w-36 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-					open
-						? "bg-(--accent)/15 text-(--text-primary) inset-shadow-[0_0_0_1.5px_var(--accent)]"
-						: dark
-							? "bg-[#ffffff0e] hover:bg-[#ffffff16] text-(--text-primary)"
-							: "bg-[#00000010] hover:bg-[#00000018] text-(--text-primary)"
+					open ? "bg-(--accent)/15 text-(--text-primary) inset-shadow-[0_0_0_1.5px_var(--accent)]" : dark ? "bg-[#ffffff0e] hover:bg-[#ffffff16] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#00000018] text-(--text-primary)"
 				}`}
 			>
 				<HolyText text={active.label} />
 				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-secondary) duration-150 ${open ? "rotate-180 text-(--accent)" : ""}`} />
 			</button>
 			{open && (
-				<div
-					role="listbox"
-					className={`absolute right-0 mt-1.5 z-30 min-w-44 p-1 rounded-xl shadow-xl border ${
-						dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"
-					}`}
-				>
+				<div role="listbox" className={`absolute right-0 mt-1.5 z-30 min-w-44 p-1 rounded-xl shadow-xl border ${dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"}`}>
 					{SORT_OPTIONS.map(opt => {
 						const selected = opt.value === value;
 						return (
@@ -236,11 +227,7 @@ const StoreSortDropdown = ({ value, dark, onChange }: { value: StoreSort; dark: 
 									setOpen(false);
 								}}
 								className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
-									selected
-										? "bg-(--accent)/18 text-(--accent)"
-										: dark
-											? "text-(--text-primary) hover:bg-[#ffffff10]"
-											: "text-(--text-primary) hover:bg-[#00000010]"
+									selected ? "bg-(--accent)/18 text-(--accent)" : dark ? "text-(--text-primary) hover:bg-[#ffffff10]" : "text-(--text-primary) hover:bg-[#00000010]"
 								}`}
 							>
 								<HolyText text={opt.label} />
@@ -287,11 +274,7 @@ const PageSizeDropdown = ({ value, dark, onChange }: { value: number; dark: bool
 				aria-expanded={open}
 				onClick={() => setOpen(v => !v)}
 				className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-					open
-						? "bg-(--accent)/15 text-(--text-primary) border-(--accent)"
-						: dark
-							? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)"
-							: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+					open ? "bg-(--accent)/15 text-(--text-primary) border-(--accent)" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
 				}`}
 			>
 				<span className="tabular-nums">
@@ -300,12 +283,7 @@ const PageSizeDropdown = ({ value, dark, onChange }: { value: number; dark: bool
 				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-secondary) duration-150 ${open ? "rotate-180 text-(--accent)" : ""}`} />
 			</button>
 			{open && (
-				<div
-					role="listbox"
-					className={`absolute right-0 bottom-full mb-1.5 z-30 min-w-36 p-1 rounded-xl shadow-xl border ${
-						dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"
-					}`}
-				>
+				<div role="listbox" className={`absolute right-0 bottom-full mb-1.5 z-30 min-w-36 p-1 rounded-xl shadow-xl border ${dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#0000001a]"}`}>
 					{PAGE_SIZE_OPTIONS.map(size => {
 						const selected = size === value;
 						return (
@@ -319,11 +297,7 @@ const PageSizeDropdown = ({ value, dark, onChange }: { value: number; dark: bool
 									setOpen(false);
 								}}
 								className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
-									selected
-										? "bg-(--accent)/18 text-(--accent)"
-										: dark
-											? "text-(--text-primary) hover:bg-[#ffffff10]"
-											: "text-(--text-primary) hover:bg-[#00000010]"
+									selected ? "bg-(--accent)/18 text-(--accent)" : dark ? "text-(--text-primary) hover:bg-[#ffffff10]" : "text-(--text-primary) hover:bg-[#00000010]"
 								}`}
 							>
 								<span className="tabular-nums">
@@ -339,16 +313,7 @@ const PageSizeDropdown = ({ value, dark, onChange }: { value: number; dark: bool
 	);
 };
 
-export const GameInstaller = ({
-	header,
-	inspectorOpen: controlledInspectorOpen,
-	onInspectorOpenChange,
-	mobileInspectorOpen: controlledMobileOpen,
-	onMobileInspectorOpenChange,
-	installedTitles,
-	onComplete,
-	onPlayInstalled,
-}: GameInstallerProps) => {
+export const GameInstaller = ({ header, inspectorOpen: controlledInspectorOpen, onInspectorOpenChange, mobileInspectorOpen: controlledMobileOpen, onMobileInspectorOpenChange, installedTitles, onComplete, onPlayInstalled }: GameInstallerProps) => {
 	const settings = useSettingsStore(state => state.settings);
 	const dark = settings.brightness === "dark";
 
@@ -454,10 +419,7 @@ export const GameInstaller = ({
 		void loadCatalog();
 	}, [loadCatalog]);
 
-	const isGameInstalled = useCallback(
-		(game: StoreGame) => completed.has(game.id) || (installedTitles ? installedTitles.has(game.title) : diskInstalledTitles.has(game.title)),
-		[completed, installedTitles, diskInstalledTitles]
-	);
+	const isGameInstalled = useCallback((game: StoreGame) => completed.has(game.id) || (installedTitles ? installedTitles.has(game.title) : diskInstalledTitles.has(game.title)), [completed, installedTitles, diskInstalledTitles]);
 
 	const installGame = async (game: StoreGame) => {
 		if (installingIds.has(game.id)) return;
@@ -585,13 +547,7 @@ export const GameInstaller = ({
 	const totalInstalledCount = useMemo(() => availableGames.filter(g => isGameInstalled(g)).length, [availableGames, isGameInstalled]);
 
 	// Games scoped to current source (for tag strip)
-	const sourceScopedGames = useMemo(
-		() =>
-			availableGames.filter(
-				game => selectedStore === "all" || (selectedStore === "base" && game.source === "base") || game.storeName === selectedStore
-			),
-		[availableGames, selectedStore]
-	);
+	const sourceScopedGames = useMemo(() => availableGames.filter(game => selectedStore === "all" || (selectedStore === "base" && game.source === "base") || game.storeName === selectedStore), [availableGames, selectedStore]);
 
 	const allTags = useMemo(() => {
 		const set = new Set<string>();
@@ -623,11 +579,7 @@ export const GameInstaller = ({
 			if (statusFilter === "installed" && !inst) return false;
 			if (selectedTag !== "all" && !game.tags?.includes(selectedTag)) return false;
 			if (q) {
-				const hit =
-					game.title.toLowerCase().includes(q) ||
-					game.description?.toLowerCase().includes(q) ||
-					game.author?.toLowerCase().includes(q) ||
-					game.tags?.some(tag => tag.toLowerCase().includes(q));
+				const hit = game.title.toLowerCase().includes(q) || game.description?.toLowerCase().includes(q) || game.author?.toLowerCase().includes(q) || game.tags?.some(tag => tag.toLowerCase().includes(q));
 				if (!hit) return false;
 			}
 			return true;
@@ -646,12 +598,7 @@ export const GameInstaller = ({
 	// Pick a featured game when browsing unfiltered All Sources (prefer an uninstalled Base/Official game with cover art)
 	const featuredGame = useMemo(() => {
 		if (hasActiveFilters || availableGames.length === 0) return null;
-		return (
-			availableGames.find(g => !isGameInstalled(g) && g.thumbnail && (g.source === "base" || g.storeName === "Official Store")) ??
-			availableGames.find(g => !isGameInstalled(g) && g.thumbnail) ??
-			availableGames.find(g => g.thumbnail) ??
-			availableGames[0]
-		);
+		return availableGames.find(g => !isGameInstalled(g) && g.thumbnail && (g.source === "base" || g.storeName === "Official Store")) ?? availableGames.find(g => !isGameInstalled(g) && g.thumbnail) ?? availableGames.find(g => g.thumbnail) ?? availableGames[0];
 	}, [hasActiveFilters, availableGames, isGameInstalled]);
 
 	// Keep inspected game synced
@@ -687,13 +634,7 @@ export const GameInstaller = ({
 				{/* Inspector header */}
 				<div className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
 					<HolyText as="span" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Store Details" />
-					<button
-						ref={closeInspectorRef}
-						{...closeInspectorAttrs}
-						type="button"
-						onClick={onClose}
-						className={`flex items-center justify-center size-7 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-					>
+					<button ref={closeInspectorRef} {...closeInspectorAttrs} type="button" onClick={onClose} className={`flex items-center justify-center size-7 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 						<XMarkIcon className="size-4" />
 					</button>
 				</div>
@@ -776,9 +717,7 @@ export const GameInstaller = ({
 							<button
 								type="button"
 								onClick={() => void installGame(game)}
-								className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${
-									errorMsg ? "bg-red-500 text-white hover:bg-red-600" : "bg-(--accent) text-white hover:brightness-110"
-								}`}
+								className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold cursor-pointer duration-150 ${errorMsg ? "bg-red-500 text-white hover:bg-red-600" : "bg-(--accent) text-white hover:brightness-110"}`}
 							>
 								<ArrowDownTrayIcon className="size-4" />
 								<HolyText text={errorMsg ? "Retry Download" : "Download Game"} />
@@ -787,11 +726,7 @@ export const GameInstaller = ({
 					)}
 
 					{/* Description */}
-					{game.description ? (
-						<p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap">{game.description}</p>
-					) : (
-						<HolyText as="p" className="text-xs italic text-(--text-tertiary)" text="No description provided by this catalog." />
-					)}
+					{game.description ? <p className="text-xs leading-relaxed text-(--text-secondary) whitespace-pre-wrap">{game.description}</p> : <HolyText as="p" className="text-xs italic text-(--text-tertiary)" text="No description provided by this catalog." />}
 
 					{/* Info grid */}
 					<div className="grid grid-cols-2 gap-2">
@@ -820,11 +755,7 @@ export const GameInstaller = ({
 											setMobileInspectorOpen(false);
 										}}
 										className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-											selectedTag === tag
-												? "bg-(--accent) text-white"
-												: dark
-													? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1c]"
-													: "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001c]"
+											selectedTag === tag ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff10] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff1c]" : "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001c]"
 										}`}
 									>
 										{tag}
@@ -874,13 +805,7 @@ export const GameInstaller = ({
 											}`}
 										>
 											{src.key === "all" || src.key === "base" ? <HolyText text={src.label} /> : <span>{src.label}</span>}
-											<span
-												className={`px-1.5 py-0.5 rounded-md text-[11px] leading-none tabular-nums ${
-													active ? "bg-white/20 text-white" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"
-												}`}
-											>
-												{src.count}
-											</span>
+											<span className={`px-1.5 py-0.5 rounded-md text-[11px] leading-none tabular-nums ${active ? "bg-white/20 text-white" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"}`}>{src.count}</span>
 										</button>
 									);
 								})}
@@ -917,11 +842,7 @@ export const GameInstaller = ({
 
 						{/* Search + Engine + Status + Sort Toolbar */}
 						<div className="flex flex-wrap items-center justify-between gap-2.5">
-							<div
-								className={`flex items-center gap-2 flex-1 min-w-52 max-w-sm px-3 py-2 rounded-lg duration-150 ${
-									dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"
-								}`}
-							>
+							<div className={`flex items-center gap-2 flex-1 min-w-52 max-w-sm px-3 py-2 rounded-lg duration-150 ${dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
 								<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
 								{/* User's search query: a form value. */}
 								<input
@@ -944,11 +865,7 @@ export const GameInstaller = ({
 
 							<div className="flex flex-wrap items-center gap-2">
 								{/* Engine filter */}
-								<SlidingPillGroup
-									value={engineFilter}
-									className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
-									thumbClassName="rounded-md bg-(--accent)"
-								>
+								<SlidingPillGroup value={engineFilter} className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`} thumbClassName="rounded-md bg-(--accent)">
 									{(
 										[
 											["all", "All"],
@@ -961,9 +878,7 @@ export const GameInstaller = ({
 											type="button"
 											data-pill-value={val}
 											onClick={() => setEngineFilter(val)}
-											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-												engineFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-											}`}
+											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${engineFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 										>
 											<HolyText text={label} />
 										</button>
@@ -971,11 +886,7 @@ export const GameInstaller = ({
 								</SlidingPillGroup>
 
 								{/* Install status filter */}
-								<SlidingPillGroup
-									value={statusFilter}
-									className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
-									thumbClassName="rounded-md bg-(--accent)"
-								>
+								<SlidingPillGroup value={statusFilter} className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`} thumbClassName="rounded-md bg-(--accent)">
 									{(
 										[
 											["all", "All"],
@@ -988,9 +899,7 @@ export const GameInstaller = ({
 											type="button"
 											data-pill-value={val}
 											onClick={() => setStatusFilter(val)}
-											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-												statusFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-											}`}
+											className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${statusFilter === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 										>
 											<HolyText text={label} />
 										</button>
@@ -1011,11 +920,7 @@ export const GameInstaller = ({
 									<HolyText text="Could not reach catalog:" /> {failedStores.join(", ")}
 								</span>
 							</div>
-							<button
-								type="button"
-								onClick={() => void loadCatalog()}
-								className="px-2.5 py-1 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => void loadCatalog()} className="px-2.5 py-1 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 cursor-pointer duration-150">
 								<HolyText text="Retry" />
 							</button>
 						</div>
@@ -1031,22 +936,8 @@ export const GameInstaller = ({
 							{/* Featured Store Spotlight */}
 							{featuredGame && (
 								<div className={`relative rounded-xl overflow-hidden border ${dark ? "bg-(--tertiary) border-[#ffffff1a]" : "bg-(--tertiary)/40 border-[#0000001a]"}`}>
-									{featuredGame.thumbnail && (
-										<img
-											src={featuredGame.thumbnail}
-											alt=""
-											aria-hidden="true"
-											className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-35 pointer-events-none select-none"
-										/>
-									)}
-									<div
-										aria-hidden="true"
-										className={`absolute inset-0 pointer-events-none ${
-											dark
-												? "bg-gradient-to-r from-(--primary)/95 via-(--primary)/80 to-(--primary)/40"
-												: "bg-gradient-to-r from-(--secondary)/95 via-(--secondary)/85 to-(--secondary)/50"
-										}`}
-									/>
+									{featuredGame.thumbnail && <img src={featuredGame.thumbnail} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-35 pointer-events-none select-none" />}
+									<div aria-hidden="true" className={`absolute inset-0 pointer-events-none ${dark ? "bg-gradient-to-r from-(--primary)/95 via-(--primary)/80 to-(--primary)/40" : "bg-gradient-to-r from-(--secondary)/95 via-(--secondary)/85 to-(--secondary)/50"}`} />
 									<div className="relative z-10 p-5 @tab-sm/tab:p-6 flex flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center justify-between gap-5">
 										<div className="flex flex-col gap-2 min-w-0 max-w-xl">
 											<div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1054,12 +945,8 @@ export const GameInstaller = ({
 													<SparklesIcon className="size-3.5" />
 													<HolyText text="Featured Pick" />
 												</span>
-												<span className={`px-2 py-0.5 rounded-md font-semibold uppercase ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-													{featuredGame.type === "html5" ? "HTML5" : "Flash"}
-												</span>
-												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-													{sourceLabel(featuredGame)}
-												</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold uppercase ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{featuredGame.type === "html5" ? "HTML5" : "Flash"}</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{sourceLabel(featuredGame)}</span>
 											</div>
 											<h2 className="text-2xl @tab-sm/tab:text-3xl font-bold tracking-tight text-(--text-primary) truncate">{featuredGame.title}</h2>
 											{featuredGame.description ? (
@@ -1076,20 +963,12 @@ export const GameInstaller = ({
 														<span className="tabular-nums">{featuredPct}%</span>
 													</div>
 												) : featuredInstalled ? (
-													<button
-														type="button"
-														onClick={() => onPlayInstalled?.(featuredGame.title)}
-														className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-emerald-500 text-white hover:brightness-110 cursor-pointer duration-150"
-													>
+													<button type="button" onClick={() => onPlayInstalled?.(featuredGame.title)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-emerald-500 text-white hover:brightness-110 cursor-pointer duration-150">
 														<PlayIcon className="size-4" />
 														<HolyText text="Play Now" />
 													</button>
 												) : (
-													<button
-														type="button"
-														onClick={() => void installGame(featuredGame)}
-														className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-													>
+													<button type="button" onClick={() => void installGame(featuredGame)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 														<ArrowDownTrayIcon className="size-4" />
 														<HolyText text="Download" />
 													</button>
@@ -1122,11 +1001,7 @@ export const GameInstaller = ({
 										type="button"
 										onClick={() => setSelectedTag("all")}
 										className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-											selectedTag === "all"
-												? "bg-(--accent) text-white"
-												: dark
-													? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
-													: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+											selectedTag === "all" ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
 										}`}
 									>
 										<HolyText text="All Tags" />
@@ -1137,11 +1012,7 @@ export const GameInstaller = ({
 											type="button"
 											onClick={() => setSelectedTag(prev => (prev === tag ? "all" : tag))}
 											className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-												selectedTag === tag
-													? "bg-(--accent) text-white"
-													: dark
-														? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)"
-														: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+												selectedTag === tag ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
 											}`}
 										>
 											{tag}
@@ -1153,13 +1024,7 @@ export const GameInstaller = ({
 							{/* Catalog Grid */}
 							{visibleGames.length > 0 ? (
 								<>
-									<div
-										className={`grid gap-3.5 ${
-											inspectorOpen
-												? "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-3 @tab-2xl/tab:grid-cols-4"
-												: "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-md/tab:grid-cols-3 @tab-xl/tab:grid-cols-4 @tab-2xl/tab:grid-cols-5"
-										}`}
-									>
+									<div className={`grid gap-3.5 ${inspectorOpen ? "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-xl/tab:grid-cols-3 @tab-2xl/tab:grid-cols-4" : "grid-cols-1 @tab-sm/tab:grid-cols-2 @tab-md/tab:grid-cols-3 @tab-xl/tab:grid-cols-4 @tab-2xl/tab:grid-cols-5"}`}>
 										{visibleGames.map(game => {
 											const isInspected = inspectedGame?.id === game.id && inspectorOpen;
 											const isInstalling = installingIds.has(game.id);
@@ -1175,11 +1040,7 @@ export const GameInstaller = ({
 														inspectStoreGame(game, w < 1024, e.currentTarget);
 													}}
 													className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${
-														isInspected
-															? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)"
-															: dark
-																? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]"
-																: "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
+														isInspected ? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)" : dark ? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]" : "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
 													}`}
 												>
 													{/* Thumbnail */}
@@ -1193,9 +1054,7 @@ export const GameInstaller = ({
 														)}
 
 														{/* Engine pill */}
-														<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">
-															{game.type === "html5" ? "HTML5" : "Flash"}
-														</span>
+														<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">{game.type === "html5" ? "HTML5" : "Flash"}</span>
 
 														{/* Installed or Source pill */}
 														{isInstalled ? (
@@ -1204,9 +1063,7 @@ export const GameInstaller = ({
 																<HolyText text="Installed" />
 															</span>
 														) : (
-															<span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[11px] font-semibold leading-none bg-black/70 text-white/90 backdrop-blur-sm z-10">
-																{sourceLabel(game)}
-															</span>
+															<span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[11px] font-semibold leading-none bg-black/70 text-white/90 backdrop-blur-sm z-10">{sourceLabel(game)}</span>
 														)}
 
 														{/* Installing live overlay OR Hover quick action */}
@@ -1291,20 +1148,14 @@ export const GameInstaller = ({
 											</span>
 											{remainingCount > 0 && (
 												<>
-													<button
-														type="button"
-														onClick={() => setVisibleCount(c => c + pageSize)}
-														className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 border border-(--accent)"
-													>
+													<button type="button" onClick={() => setVisibleCount(c => c + pageSize)} className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150 border border-(--accent)">
 														<HolyText text="Show More" /> ({Math.min(pageSize, remainingCount)})
 													</button>
 													<button
 														type="button"
 														onClick={() => setVisibleCount(filteredGames.length)}
 														className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-															dark
-																? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)"
-																: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
+															dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-secondary) hover:text-(--text-primary)"
 														}`}
 													>
 														<HolyText text="Show All" />
@@ -1345,11 +1196,7 @@ export const GameInstaller = ({
 												<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text="No catalog games available" />
 												<HolyText as="p" className="text-xs text-(--text-secondary)" text="Try refreshing to fetch the latest catalogs." />
 											</div>
-											<button
-												type="button"
-												onClick={() => void loadCatalog()}
-												className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer"
-											>
+											<button type="button" onClick={() => void loadCatalog()} className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer">
 												<HolyText text="Refresh" />
 											</button>
 										</>
@@ -1361,15 +1208,7 @@ export const GameInstaller = ({
 				</div>
 			</div>
 
-			<GameInspectorShell
-				item={inspectedGame}
-				desktopOpen={inspectorOpen}
-				onDesktopClose={() => setInspectorOpen(false)}
-				mobileOpen={mobileInspectorOpen}
-				onMobileClose={() => setMobileInspectorOpen(false)}
-				dark={dark}
-				renderBody={renderInspectorBody}
-			/>
+			<GameInspectorShell item={inspectedGame} desktopOpen={inspectorOpen} onDesktopClose={() => setInspectorOpen(false)} mobileOpen={mobileInspectorOpen} onMobileClose={() => setMobileInspectorOpen(false)} dark={dark} renderBody={renderInspectorBody} />
 		</div>
 	);
 };

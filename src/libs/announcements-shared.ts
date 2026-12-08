@@ -39,11 +39,9 @@ export const ANNOUNCEMENT_TARGET_VIEW_META: Record<AnnouncementTargetView, { lab
 	web: { label: "Websites" },
 };
 
-export const isAnnouncementPlacement = (value: unknown): value is AnnouncementPlacement =>
-	typeof value === "string" && (ANNOUNCEMENT_PLACEMENTS as readonly string[]).includes(value);
+export const isAnnouncementPlacement = (value: unknown): value is AnnouncementPlacement => typeof value === "string" && (ANNOUNCEMENT_PLACEMENTS as readonly string[]).includes(value);
 
-export const isAnnouncementTargetView = (value: unknown): value is AnnouncementTargetView =>
-	typeof value === "string" && (ANNOUNCEMENT_TARGET_VIEWS as readonly string[]).includes(value);
+export const isAnnouncementTargetView = (value: unknown): value is AnnouncementTargetView => typeof value === "string" && (ANNOUNCEMENT_TARGET_VIEWS as readonly string[]).includes(value);
 
 export const defaultPlacementForKind = (kind: AnnouncementKind): AnnouncementPlacement => (kind === "banner" ? "top_bar" : "bottom_right");
 

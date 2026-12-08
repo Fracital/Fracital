@@ -6,10 +6,7 @@ import { type HolyAttrName, type HolyAttrValues, type UseHolyAttrOptions, type U
 export type { HolyInputProps, HolyAttrName, HolyAttrValues, UseHolyAttrOptions, UseHolyAttrResult };
 
 /** Input and textarea with cloaked placeholder, title, aria-label, aria-description, and alt. */
-export const HolyInput = forwardRef<HTMLInputElement | HTMLTextAreaElement, HolyInputProps>(function HolyInput(
-	{ as = "input", placeholder, title, "aria-label": ariaLabel, "aria-description": ariaDescription, alt, ...rest },
-	forwardedRef,
-) {
+export const HolyInput = forwardRef<HTMLInputElement | HTMLTextAreaElement, HolyInputProps>(function HolyInput({ as = "input", placeholder, title, "aria-label": ariaLabel, "aria-description": ariaDescription, alt, ...rest }, forwardedRef) {
 	const values: HolyAttrValues = {};
 	if (typeof placeholder === "string") values.placeholder = placeholder;
 	if (typeof title === "string") values.title = title;

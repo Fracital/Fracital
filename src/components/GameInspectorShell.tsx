@@ -45,11 +45,7 @@ export function GameInspectorShell<T>({ item, desktopOpen, onDesktopClose, mobil
 		<>
 			{/* Desktop Flush Split-Detail Inspector (rigid full-size slide from right edge) */}
 			<SlidePanel open={desktopActive} side="right" className="hidden @tab-lg/tab:flex">
-				{activeItem && (
-					<aside className={`flex flex-col w-80 @tab-xl/tab:w-96 shrink-0 h-full min-h-0 bg-(--tertiary) border-l ${borderTone}`}>
-						{renderBody(activeItem, onDesktopClose)}
-					</aside>
-				)}
+				{activeItem && <aside className={`flex flex-col w-80 @tab-xl/tab:w-96 shrink-0 h-full min-h-0 bg-(--tertiary) border-l ${borderTone}`}>{renderBody(activeItem, onDesktopClose)}</aside>}
 			</SlidePanel>
 
 			{/* Mobile / Narrow Slide-Over Inspector Drawer */}
@@ -57,17 +53,10 @@ export function GameInspectorShell<T>({ item, desktopOpen, onDesktopClose, mobil
 				<div
 					aria-hidden={!mobile.shown}
 					inert={!mobile.shown}
-					className={`@tab-lg/tab:hidden absolute inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-						mobile.shown ? "opacity-100" : "opacity-0 pointer-events-none"
-					}`}
+					className={`@tab-lg/tab:hidden absolute inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobile.shown ? "opacity-100" : "opacity-0 pointer-events-none"}`}
 					onClick={onMobileClose}
 				>
-					<aside
-						className={`w-full max-w-sm h-full bg-(--secondary) border-l shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${borderTone} ${
-							mobile.shown ? "translate-x-0" : "translate-x-full"
-						}`}
-						onClick={e => e.stopPropagation()}
-					>
+					<aside className={`w-full max-w-sm h-full bg-(--secondary) border-l shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${borderTone} ${mobile.shown ? "translate-x-0" : "translate-x-full"}`} onClick={e => e.stopPropagation()}>
 						{renderBody(activeItem, onMobileClose)}
 					</aside>
 				</div>

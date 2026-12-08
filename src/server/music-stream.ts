@@ -703,15 +703,7 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 	/** Tier 2: yt-dlp fallback with visionos client first, then default client (with optional cookies/proxy). */
 	const resolveViaYtDlp = async (videoId: string): Promise<ResolvedStream | null> => {
 		const url = `https://www.youtube.com/watch?v=${videoId}`;
-		const baseArgs = [
-			"-j",
-			"--no-playlist",
-			"--no-warnings",
-			"--force-ipv4",
-			"--format",
-			"bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio",
-			...(proxyUrl ? ["--proxy", proxyUrl] : []),
-		];
+		const baseArgs = ["-j", "--no-playlist", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio", ...(proxyUrl ? ["--proxy", proxyUrl] : [])];
 		const attempts: string[][] = [
 			[...baseArgs, "--extractor-args", "youtube:player_client=visionos", url],
 			[...baseArgs, ...(cookiesFile ? ["--cookies", cookiesFile] : []), url],
@@ -743,15 +735,7 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 	const resolveViaSoundCloud = async (title: string, artist: string, duration?: number): Promise<ResolvedStream | null> => {
 		const query = `${artist} ${title}`.trim();
 		if (!query) return null;
-		const args = [
-			"-j",
-			"--no-warnings",
-			"--force-ipv4",
-			"--format",
-			"bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]",
-			...(proxyUrl ? ["--proxy", proxyUrl] : []),
-			`scsearch3:${query}`,
-		];
+		const args = ["-j", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]", ...(proxyUrl ? ["--proxy", proxyUrl] : []), `scsearch3:${query}`];
 		try {
 			const stdout = await ytDlpSlot(async () => {
 				const { stdout: out } = await execFileAsync(ytDlpPath, args, { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });

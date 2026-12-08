@@ -744,13 +744,7 @@ const Shell = () => {
 	const { ref: tabViewRef, placeholder: tabViewAttrs } = useHolyAttr({ title: tabViewOpen ? "Close tabs" : "Show tabs", "aria-label": tabViewOpen ? "Close tabs" : "Show tabs" });
 	const tabBarToggleLabel = horizontalTabs ? (horizontalTabsOpen ? "Hide tab bar" : "Show tab bar") : sideTabsOpen ? "Hide tab panel" : "Show tab panel";
 	const { ref: horizontalTabsRef, placeholder: horizontalTabsAttrs } = useHolyAttr({ title: tabBarToggleLabel, "aria-label": tabBarToggleLabel });
-	const tabBarChevronClass = horizontalTabs
-		? (tabsPos === "top" && horizontalTabsOpen) || (tabsPos === "bottom" && !horizontalTabsOpen)
-			? "rotate-180"
-			: ""
-		: (tabsPos === "left" && sideTabsOpen) || (tabsPos === "right" && !sideTabsOpen)
-			? "rotate-90"
-			: "-rotate-90";
+	const tabBarChevronClass = horizontalTabs ? ((tabsPos === "top" && horizontalTabsOpen) || (tabsPos === "bottom" && !horizontalTabsOpen) ? "rotate-180" : "") : (tabsPos === "left" && sideTabsOpen) || (tabsPos === "right" && !sideTabsOpen) ? "rotate-90" : "-rotate-90";
 	const openSplitMenu = (e: React.MouseEvent<HTMLElement>) => {
 		const store = useTabsStore.getState();
 		const cur = store.tabs.find(t => t.current);
@@ -759,10 +753,7 @@ const Shell = () => {
 		const split = store.splits.find(g => g.tabIds.includes(cur.id));
 		const items: MenuItem[] = [];
 		if (!split) {
-			items.push(
-				{ title: <HolyText text="Split side by side" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("cols2") },
-				{ title: <HolyText text="Split top & bottom" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("rows2") },
-			);
+			items.push({ title: <HolyText text="Split side by side" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("cols2") }, { title: <HolyText text="Split top & bottom" />, icon: <Squares2X2Icon className="size-4.5" />, onClick: () => store.openSplitSlot("rows2") });
 			const others = store.tabs.filter(t => t.id !== cur.id).slice(0, 10);
 			if (others.length > 0) {
 				items.push({
@@ -840,24 +831,14 @@ const Shell = () => {
 				e.preventDefault();
 				openSplitMenu(e);
 			}}
-			className={`group flex shrink-0 items-center justify-center gap-1 rounded-full cursor-pointer duration-200 ${
-				activeSplit
-					? "h-9 px-2.5 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-accent)"
-					: "p-0.5 text-(--text-secondary) hover:text-(--text-primary)"
-			}`}
+			className={`group flex shrink-0 items-center justify-center gap-1 rounded-full cursor-pointer duration-200 ${activeSplit ? "h-9 px-2.5 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-accent)" : "p-0.5 text-(--text-secondary) hover:text-(--text-primary)"}`}
 		>
 			<Squares2X2Icon className={activeSplit ? "size-4.5 text-(--accent)" : "size-6"} />
 			{activeSplit && <span className="text-xs font-bold tabular-nums leading-none">{activeSplitCount}</span>}
 		</button>
 	) : null;
 	const tabViewButton = (
-		<div
-			aria-hidden={!tabView}
-			inert={!tabView}
-			className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-				tabView ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"
-			}`}
-		>
+		<div aria-hidden={!tabView} inert={!tabView} className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${tabView ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"}`}>
 			<div className="min-w-0 overflow-hidden">
 				<ShellButton
 					ref={tabViewRef}
@@ -875,9 +856,7 @@ const Shell = () => {
 		<div
 			aria-hidden={!showTabBarToggle}
 			inert={!showTabBarToggle}
-			className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-				showTabBarToggle ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"
-			}`}
+			className={`grid shrink-0 transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${showTabBarToggle ? "grid-cols-[1fr] mr-0 opacity-100 scale-100" : "grid-cols-[0fr] -mr-2.5 opacity-0 scale-75 pointer-events-none"}`}
 		>
 			<div className="min-w-0 overflow-hidden">
 				<button

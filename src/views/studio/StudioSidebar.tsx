@@ -1,20 +1,4 @@
-import {
-	ArrowPathIcon,
-	ChevronDownIcon,
-	ChevronRightIcon,
-	CodeBracketIcon,
-	DocumentIcon,
-	DocumentPlusIcon,
-	FolderIcon,
-	FolderPlusIcon,
-	MagnifyingGlassIcon,
-	PaintBrushIcon,
-	PlusIcon,
-	PuzzlePieceIcon,
-	ShieldExclamationIcon,
-	SparklesIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowPathIcon, ChevronDownIcon, ChevronRightIcon, CodeBracketIcon, DocumentIcon, DocumentPlusIcon, FolderIcon, FolderPlusIcon, MagnifyingGlassIcon, PaintBrushIcon, PlusIcon, PuzzlePieceIcon, ShieldExclamationIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { useCallback, useEffect, useState } from "react";
 import { HolyText } from "../../components/common/HolyText";
 import type { UserExtensionRecord } from "../../extensions/userExtensions";
@@ -58,7 +42,7 @@ interface StudioSidebarProps {
 }
 
 const isTextPath = (name: string) => {
-	const ext = name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
+	const ext = name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "";
 	return !BINARY_EXTS.has(ext);
 };
 
@@ -85,22 +69,7 @@ const readDirNodes = async (dirPath: string): Promise<StudioVfsNode[]> => {
 	return nodes.sort((a, b) => (a.isDirectory === b.isDirectory ? a.name.localeCompare(b.name) : a.isDirectory ? -1 : 1));
 };
 
-export const StudioSidebar = ({
-	dark,
-	activity,
-	activeFilePath,
-	activeExtKey,
-	activeExtFile,
-	extensions,
-	extDrafts,
-	dirtyFilePaths,
-	onOpenFile,
-	onOpenExtFile,
-	onCreateExtension,
-	onApplyTemplateToActive,
-	canApplyTemplateToActive,
-	onFileCreated,
-}: StudioSidebarProps) => {
+export const StudioSidebar = ({ dark, activity, activeFilePath, activeExtKey, activeExtFile, extensions, extDrafts, dirtyFilePaths, onOpenFile, onOpenExtFile, onCreateExtension, onApplyTemplateToActive, canApplyTemplateToActive, onFileCreated }: StudioSidebarProps) => {
 	const [rootDir, setRootDir] = useState("/");
 	const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set(["/", "/extensions", "/themes"]));
 	const [treeCache, setTreeCache] = useState<Record<string, StudioVfsNode[]>>({});
@@ -238,9 +207,7 @@ export const StudioSidebar = ({
 
 	const border = dark ? "border-[#ffffff12]" : "border-[#00000014]";
 	const hoverRow = dark ? "hover:bg-[#ffffff0d]" : "hover:bg-[#0000000c]";
-	const inputCls = `w-full min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${
-		dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"
-	}`;
+	const inputCls = `w-full min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"}`;
 
 	const renderTreeNodes = (dirPath: string, depth: number): React.ReactNode => {
 		const norm = normalizePath(dirPath);
@@ -280,11 +247,7 @@ export const StudioSidebar = ({
 					onClick={() => !binary && onOpenFile(node.path)}
 					style={{ paddingLeft: `${20 + depth * 12}px` }}
 					className={`w-full flex items-center justify-between gap-1.5 pr-2 py-1 rounded-lg text-left text-xs font-mono duration-100 ${
-						binary
-							? "opacity-40 cursor-default"
-							: active
-								? "bg-(--accent)/18 text-(--accent) font-bold cursor-pointer"
-								: `text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${hoverRow}`
+						binary ? "opacity-40 cursor-default" : active ? "bg-(--accent)/18 text-(--accent) font-bold cursor-pointer" : `text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${hoverRow}`
 					}`}
 				>
 					<span className="flex items-center gap-1.5 min-w-0 truncate">
@@ -366,13 +329,7 @@ export const StudioSidebar = ({
 							>
 								<FolderPlusIcon className="size-3.5" />
 							</button>
-							<button
-								ref={refreshRef}
-								{...refreshAttrs}
-								type="button"
-								onClick={() => void refreshTree()}
-								className={`p-1 rounded-md text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${hoverRow}`}
-							>
+							<button ref={refreshRef} {...refreshAttrs} type="button" onClick={() => void refreshTree()} className={`p-1 rounded-md text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${hoverRow}`}>
 								<ArrowPathIcon className={`size-3.5 ${treeLoading ? "animate-spin" : ""}`} />
 							</button>
 						</div>
@@ -388,9 +345,7 @@ export const StudioSidebar = ({
 									setRootDir(r.path);
 									setExpandedDirs(prev => new Set([...prev, r.path]));
 								}}
-								className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${
-									rootDir === r.path ? "bg-(--accent) text-white" : `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"}`
-								}`}
+								className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${rootDir === r.path ? "bg-(--accent) text-white" : `text-(--text-secondary) hover:text-(--text-primary) ${dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"}`}`}
 							>
 								<HolyText text={r.label} />
 							</button>
@@ -409,15 +364,7 @@ export const StudioSidebar = ({
 									<XMarkIcon className="size-3.5" />
 								</button>
 							</div>
-							<input
-								ref={createInputRef}
-								{...createInputAttrs}
-								autoFocus
-								type="text"
-								value={creating.name}
-								onChange={e => setCreating({ ...creating, name: e.target.value })}
-								className={`${inputCls} font-mono`}
-							/>
+							<input ref={createInputRef} {...createInputAttrs} autoFocus type="text" value={creating.name} onChange={e => setCreating({ ...creating, name: e.target.value })} className={`${inputCls} font-mono`} />
 							{createError && <p className="text-[11px] text-red-400">{createError}</p>}
 							<button type="submit" className="w-full py-1 rounded-md text-[11px] font-bold bg-(--accent) text-white cursor-pointer">
 								<HolyText text="Create" />
@@ -433,11 +380,7 @@ export const StudioSidebar = ({
 				<>
 					<div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b ${border} shrink-0`}>
 						<HolyText as="span" text="Extensions Studio" className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)" />
-						<button
-							type="button"
-							onClick={() => onCreateExtension()}
-							className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer"
-						>
+						<button type="button" onClick={() => onCreateExtension()} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer">
 							<PlusIcon className="size-3" />
 							<HolyText text="New" />
 						</button>
@@ -448,11 +391,7 @@ export const StudioSidebar = ({
 							<div className={`p-3 rounded-xl border border-dashed ${border} space-y-2 text-center`}>
 								<PuzzlePieceIcon className="size-6 mx-auto text-(--accent) opacity-75" />
 								<HolyText as="p" text="No custom extensions yet." className="text-xs font-semibold text-(--text-secondary)" />
-								<button
-									type="button"
-									onClick={() => onCreateExtension()}
-									className="px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer"
-								>
+								<button type="button" onClick={() => onCreateExtension()} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer">
 									<HolyText text="Create First Extension" />
 								</button>
 							</div>
@@ -498,9 +437,7 @@ export const StudioSidebar = ({
 															key={vf.file}
 															type="button"
 															onClick={() => onOpenExtFile(item.key, vf.file)}
-															className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-xs font-mono cursor-pointer duration-100 ${
-																selected ? "bg-(--accent)/18 text-(--accent) font-bold" : `text-(--text-secondary) hover:text-(--text-primary) ${hoverRow}`
-															}`}
+															className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-xs font-mono cursor-pointer duration-100 ${selected ? "bg-(--accent)/18 text-(--accent) font-bold" : `text-(--text-secondary) hover:text-(--text-primary) ${hoverRow}`}`}
 														>
 															{extFileIcon(vf.file)}
 															<span>{vf.label}</span>
@@ -540,12 +477,7 @@ export const StudioSidebar = ({
 							<HolyText as="p" text={searchTerm.trim() ? "No matching lines." : "Search across text, theme, config, and extension files."} className="px-2 py-2 text-xs text-(--text-tertiary)" />
 						) : (
 							searchHits.map((hit, i) => (
-								<button
-									key={`${hit.path}:${hit.line}:${i}`}
-									type="button"
-									onClick={() => onOpenFile(hit.path, hit.line)}
-									className={`w-full flex flex-col gap-0.5 px-2 py-1.5 rounded-lg text-left cursor-pointer ${hoverRow}`}
-								>
+								<button key={`${hit.path}:${hit.line}:${i}`} type="button" onClick={() => onOpenFile(hit.path, hit.line)} className={`w-full flex flex-col gap-0.5 px-2 py-1.5 rounded-lg text-left cursor-pointer ${hoverRow}`}>
 									<div className="flex items-center justify-between gap-1 text-[11px] font-mono">
 										<span className="font-bold text-(--text-primary) truncate">{hit.name}</span>
 										<span className="text-(--accent) shrink-0">:{hit.line}</span>
@@ -575,19 +507,11 @@ export const StudioSidebar = ({
 								</div>
 								<HolyText as="p" text={tpl.tagline} className="text-[11px] text-(--text-secondary) leading-relaxed" />
 								<div className="flex items-center gap-1.5">
-									<button
-										type="button"
-										onClick={() => onCreateExtension(tpl)}
-										className="flex-1 py-1 rounded-lg text-[11px] font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer"
-									>
+									<button type="button" onClick={() => onCreateExtension(tpl)} className="flex-1 py-1 rounded-lg text-[11px] font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer">
 										<HolyText text="New Project" />
 									</button>
 									{canApplyTemplateToActive && onApplyTemplateToActive && (
-										<button
-											type="button"
-											onClick={() => onApplyTemplateToActive(tpl)}
-											className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${dark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"}`}
-										>
+										<button type="button" onClick={() => onApplyTemplateToActive(tpl)} className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${dark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"}`}>
 											<HolyText text="Insert" />
 										</button>
 									)}

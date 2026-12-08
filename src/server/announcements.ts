@@ -133,11 +133,9 @@ interface AnnouncementRow {
 	updated_at: Date;
 }
 
-const rowPlacement = (r: AnnouncementRow): AnnouncementPlacement =>
-	isAnnouncementPlacement(r.placement) ? r.placement : r.kind === "banner" ? "top_float" : "bottom_right";
+const rowPlacement = (r: AnnouncementRow): AnnouncementPlacement => (isAnnouncementPlacement(r.placement) ? r.placement : r.kind === "banner" ? "top_float" : "bottom_right");
 
-const rowTargetViews = (r: AnnouncementRow): AnnouncementTargetView[] =>
-	Array.isArray(r.target_views) ? r.target_views.filter(isAnnouncementTargetView) : [];
+const rowTargetViews = (r: AnnouncementRow): AnnouncementTargetView[] => (Array.isArray(r.target_views) ? r.target_views.filter(isAnnouncementTargetView) : []);
 
 const effectiveStatus = (r: AnnouncementRow, nowMs = Date.now()): AnnouncementStatus => {
 	if (r.status === "live" && r.expires_at && r.expires_at.getTime() <= nowMs) return "ended";
@@ -279,24 +277,7 @@ export function registerAnnouncementRoutes(app: Hono<Env>, { init }: Deps) {
 				$1, $2, $3, $4, $5, $6, $7, $8,
 				$9, $10, $11, $12, $13, $14, case when $14 = 'live' then now() else null end, $15, $16
 			) returning *`,
-			[
-				id,
-				d.title,
-				d.message,
-				d.kind,
-				d.tone,
-				d.accent,
-				d.actionLabel,
-				d.actionUrl,
-				d.dismissible,
-				d.autoHideSeconds,
-				d.audience,
-				placement,
-				d.targetViews,
-				status,
-				d.expiresAt,
-				c.get("user").id,
-			],
+			[id, d.title, d.message, d.kind, d.tone, d.accent, d.actionLabel, d.actionUrl, d.dismissible, d.autoHideSeconds, d.audience, placement, d.targetViews, status, d.expiresAt, c.get("user").id],
 		);
 		invalidateLiveCache();
 		return c.json({ announcement: toAdminJson(rows[0]) }, 201);
@@ -336,24 +317,7 @@ export function registerAnnouncementRoutes(app: Hono<Env>, { init }: Deps) {
 				updated_at = now()
 			 where id = $1
 			 returning *`,
-			[
-				id,
-				d.title,
-				d.message,
-				d.kind,
-				d.tone,
-				d.accent,
-				d.actionLabel,
-				d.actionUrl,
-				d.dismissible,
-				d.autoHideSeconds,
-				d.audience,
-				placement,
-				d.targetViews,
-				nextStatus,
-				becomingLive,
-				d.expiresAt,
-			],
+			[id, d.title, d.message, d.kind, d.tone, d.accent, d.actionLabel, d.actionUrl, d.dismissible, d.autoHideSeconds, d.audience, placement, d.targetViews, nextStatus, becomingLive, d.expiresAt],
 		);
 		invalidateLiveCache();
 		return c.json({ announcement: toAdminJson(rows[0]) });

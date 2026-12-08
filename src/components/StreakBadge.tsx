@@ -146,12 +146,8 @@ export const StreakCard = () => {
 					{p.subtitle && <p className="text-xs text-(--text-secondary)">{p.subtitle}</p>}
 					{p.won ? (
 						<div className="flex flex-col gap-1">
-							<HolyRich className="text-xs font-semibold text-emerald-400">
-								You won! {p.rewardType === "custom" ? (p.fulfilled ? "Prize delivered." : "Prize pending delivery.") : "Reward applied to your account."}
-							</HolyRich>
-							{p.rewardType === "custom" && (
-								<PromoContactForm promo={p} onSaved={next => setPromos(list => list.map(item => (item.id === p.id ? next : item)))} />
-							)}
+							<HolyRich className="text-xs font-semibold text-emerald-400">You won! {p.rewardType === "custom" ? (p.fulfilled ? "Prize delivered." : "Prize pending delivery.") : "Reward applied to your account."}</HolyRich>
+							{p.rewardType === "custom" && <PromoContactForm promo={p} onSaved={next => setPromos(list => list.map(item => (item.id === p.id ? next : item)))} />}
 						</div>
 					) : (
 						<>
@@ -176,13 +172,7 @@ export const StreakCard = () => {
 							<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
 								<span>{p.unlimitedSlots ? "Unlimited spots" : `${p.slotsLeft ?? 0} of ${p.slots} spots left`}</span>
 								{p.canClaim && (
-									<button
-										type="button"
-										disabled={claimingId === p.id}
-										onClick={() => void claim(p.id)}
-										className="px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50"
-										style={{ background: p.accent, color: "#120f17" }}
-									>
+									<button type="button" disabled={claimingId === p.id} onClick={() => void claim(p.id)} className="px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50" style={{ background: p.accent, color: "#120f17" }}>
 										<HolyText text={claimingId === p.id ? "Claiming…" : "Claim reward"} />
 									</button>
 								)}
@@ -285,11 +275,7 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 
 	return (
 		// One row on a wide page; on a narrow one (a phone) the button moves under the text so the text keeps its width.
-		<div
-			role="status"
-			className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] @xl:grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 rounded-2xl px-4 py-3 ${className}`}
-			style={{ background: `${accent}1e`, boxShadow: `inset 0 0 0 1.5px ${accent}48` }}
-		>
+		<div role="status" className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] @xl:grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 rounded-2xl px-4 py-3 ${className}`} style={{ background: `${accent}1e`, boxShadow: `inset 0 0 0 1.5px ${accent}48` }}>
 			<Icon className="size-9 shrink-0 self-start @xl:self-center" style={{ color: accent }} />
 			<div className="flex min-w-0 flex-col gap-1">
 				<div className="flex items-center gap-2 flex-wrap">
@@ -298,9 +284,7 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 						{promo.unlimitedSlots ? "Unlimited spots" : `${promo.slotsLeft ?? promo.slots} spots left`}
 					</span>
 				</div>
-				<p className="text-sm text-(--text-secondary)">
-					{promo.subtitle || `${promo.ruleSummary} → ${promo.rewardLabel}`}
-				</p>
+				<p className="text-sm text-(--text-secondary)">{promo.subtitle || `${promo.ruleSummary} → ${promo.rewardLabel}`}</p>
 			</div>
 			<button
 				type="button"

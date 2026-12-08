@@ -153,98 +153,96 @@ const Home = memo(function Home({ className, active, query }: HomeProps) {
 				<div className="flex flex-1 min-h-0 w-full flex-col items-center justify-center overflow-hidden py-4">
 					<div className="flex max-h-full min-h-0 w-full flex-col items-center gap-3.5">
 						<div className="flex shrink-0 flex-col w-full items-center gap-3.5">
-				<span className="text-5xl @lg:text-6xl @2xl:text-7xl font-black text-center text-accent text-stroke">
-					<HolyText text="FRACITAL" className={festive ? (dark ? "candy-cane-text" : "candy-cane-text candy-cane-text-light") : undefined} />
-				</span>
-				<form
-					ref={formRef}
-					data-snow-surface="pill"
-					className="relative flex w-full max-w-3xl items-center gap-2 px-4 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary) focus-within:inset-shadow-(--inset-shadow-accent) duration-200"
-					onSubmit={e => {
-						e.preventDefault();
-						go(q);
-					}}
-				>
-					<MagnifyingGlassIcon className="size-5 shrink-0 text-(--text-tertiary)" />
-					<div className="relative flex flex-1 min-w-0 items-center overflow-hidden">
-						{omni.ghost && (
-							<div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre font-semibold">
-								<span className="invisible">{q}</span>
-								<span className="text-(--text-tertiary)/70">{omni.ghost.suffix}</span>
+							<span className="text-5xl @lg:text-6xl @2xl:text-7xl font-black text-center text-accent text-stroke">
+								<HolyText text="FRACITAL" className={festive ? (dark ? "candy-cane-text" : "candy-cane-text candy-cane-text-light") : undefined} />
+							</span>
+							<form
+								ref={formRef}
+								data-snow-surface="pill"
+								className="relative flex w-full max-w-3xl items-center gap-2 px-4 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary) focus-within:inset-shadow-(--inset-shadow-accent) duration-200"
+								onSubmit={e => {
+									e.preventDefault();
+									go(q);
+								}}
+							>
+								<MagnifyingGlassIcon className="size-5 shrink-0 text-(--text-tertiary)" />
+								<div className="relative flex flex-1 min-w-0 items-center overflow-hidden">
+									{omni.ghost && (
+										<div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre font-semibold">
+											<span className="invisible">{q}</span>
+											<span className="text-(--text-tertiary)/70">{omni.ghost.suffix}</span>
+										</div>
+									)}
+									<input
+										ref={mergedInputRef}
+										{...searchAttrs}
+										{...omni.inputProps}
+										name="q"
+										type="text"
+										value={q}
+										onChange={e => {
+											setQ(e.target.value);
+											clearSearchSnowRef.current?.();
+										}}
+										onFocus={() => setFocused(true)}
+										onBlur={() => setFocused(false)}
+										onKeyDown={omni.onKeyDown}
+										className="relative z-10 w-full min-w-0 py-3 bg-transparent outline-none text-(--text-primary) font-semibold placeholder:text-(--text-tertiary)"
+									/>
+								</div>
+								{omni.ghost && (
+									<button
+										type="button"
+										ref={acceptHintAttr.ref}
+										{...acceptHintAttr.placeholder}
+										onMouseDown={e => e.preventDefault()}
+										onClick={() => omni.acceptGhost()}
+										className="shrink-0 px-1.5 py-0.5 rounded-md border border-(--border-primary)/60 bg-(--tertiary)/70 text-[10px] font-semibold text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150"
+									>
+										<HolyText text="Tab" />
+									</button>
+								)}
+							</form>
+							{omni.dropdown}
+							<div ref={modeGroupRef} className="relative flex items-center gap-1 p-1 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary)">
+								{modeThumb && (
+									<span
+										aria-hidden="true"
+										className="pointer-events-none absolute top-0 left-0 rounded-full bg-(--accent) transition-[transform,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+										style={{
+											width: modeThumb.width,
+											height: modeThumb.height,
+											transform: `translate3d(${modeThumb.left}px, ${modeThumb.top}px, 0)`,
+										}}
+									/>
+								)}
+								{(
+									[
+										[false, "newtab", "New tab"],
+										[true, "fyp", "For you"],
+									] as const
+								).map(([forYou, key, label]) => (
+									<button
+										key={key}
+										type="button"
+										data-mode={key}
+										aria-pressed={forYou === fyp}
+										onClick={() => setMode(forYou)}
+										className={`relative z-10 px-3.5 py-1 rounded-full text-sm font-semibold transition-colors duration-200 cursor-pointer ${forYou === fyp ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+									>
+										<HolyText text={label} />
+									</button>
+								))}
 							</div>
-						)}
-						<input
-							ref={mergedInputRef}
-							{...searchAttrs}
-							{...omni.inputProps}
-							name="q"
-							type="text"
-							value={q}
-							onChange={e => {
-								setQ(e.target.value);
-								clearSearchSnowRef.current?.();
-							}}
-							onFocus={() => setFocused(true)}
-							onBlur={() => setFocused(false)}
-							onKeyDown={omni.onKeyDown}
-							className="relative z-10 w-full min-w-0 py-3 bg-transparent outline-none text-(--text-primary) font-semibold placeholder:text-(--text-tertiary)"
-						/>
-					</div>
-					{omni.ghost && (
-						<button
-							type="button"
-							ref={acceptHintAttr.ref}
-							{...acceptHintAttr.placeholder}
-							onMouseDown={e => e.preventDefault()}
-							onClick={() => omni.acceptGhost()}
-							className="shrink-0 px-1.5 py-0.5 rounded-md border border-(--border-primary)/60 bg-(--tertiary)/70 text-[10px] font-semibold text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150"
-						>
-							<HolyText text="Tab" />
-						</button>
-					)}
-				</form>
-				{omni.dropdown}
-				<div ref={modeGroupRef} className="relative flex items-center gap-1 p-1 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary)">
-					{modeThumb && (
-						<span
-							aria-hidden="true"
-							className="pointer-events-none absolute top-0 left-0 rounded-full bg-(--accent) transition-[transform,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
-							style={{
-								width: modeThumb.width,
-								height: modeThumb.height,
-								transform: `translate3d(${modeThumb.left}px, ${modeThumb.top}px, 0)`,
-							}}
-						/>
-					)}
-					{(
-						[
-							[false, "newtab", "New tab"],
-							[true, "fyp", "For you"],
-						] as const
-					).map(([forYou, key, label]) => (
-						<button
-							key={key}
-							type="button"
-							data-mode={key}
-							aria-pressed={forYou === fyp}
-							onClick={() => setMode(forYou)}
-							className={`relative z-10 px-3.5 py-1 rounded-full text-sm font-semibold transition-colors duration-200 cursor-pointer ${
-								forYou === fyp ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-							}`}
-						>
-							<HolyText text={label} />
-						</button>
-					))}
-				</div>
-				<InlineAnnouncements view="newtab" className="max-w-3xl" />
-				<PromoNotice className="max-w-3xl" />
-				<PolicyNotice className="max-w-3xl" />
-						{chatOn && (
-							<button type="button" onClick={openChat} className="flex items-center gap-2 px-4 py-2 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary) hover:inset-shadow-(--inset-shadow-accent) text-(--text-secondary) hover:text-(--text-primary) font-semibold duration-200">
-								<ChatBubbleLeftRightIcon className="size-5 shrink-0 text-accent" />
-								<HolyText text="Chat with the community" />
-							</button>
-						)}
+							<InlineAnnouncements view="newtab" className="max-w-3xl" />
+							<PromoNotice className="max-w-3xl" />
+							<PolicyNotice className="max-w-3xl" />
+							{chatOn && (
+								<button type="button" onClick={openChat} className="flex items-center gap-2 px-4 py-2 rounded-full bg-(--secondary) inset-shadow-(--inset-shadow-secondary) hover:inset-shadow-(--inset-shadow-accent) text-(--text-secondary) hover:text-(--text-primary) font-semibold duration-200">
+									<ChatBubbleLeftRightIcon className="size-5 shrink-0 text-accent" />
+									<HolyText text="Chat with the community" />
+								</button>
+							)}
 						</div>
 
 						{/* Shared fixed-height bounded viewport for New tab & For you so switching views swaps in-place without moving the centered header. */}
@@ -267,29 +265,29 @@ const Home = memo(function Home({ className, active, query }: HomeProps) {
 					</div>
 				</div>
 				<div className="flex shrink-0 flex-wrap items-center w-full overflow-hidden pb-1">
-				<a
-					target="_blank"
-					rel="noopener noreferrer"
-					href="/LICENSE"
-					className={
-						"flex items-center h-full p-2 rounded-md leading-none text-(--text-quaternary) font-bold text-lg duration-150" +
-						" " +
-						`
+					<a
+						target="_blank"
+						rel="noopener noreferrer"
+						href="/LICENSE"
+						className={
+							"flex items-center h-full p-2 rounded-md leading-none text-(--text-quaternary) font-bold text-lg duration-150" +
+							" " +
+							`
                     ${brightness === "dark" ? "hover:bg-[#ffffff18] hover:text-(--text-secondary)" : "hover:bg-[#00000025] hover:text-(--text-secondary)"}
                 `
-					}
-				>
-					<HolyText text="© Fracital 2026" />
-				</a>
-				<div className="flex gap-1.5 p-1.5">
-					<HolyLink href="https://discord.gg/fracital" target="_blank" className="flex items-center gap-1.5 text-(--text-quaternary) hover:text-(--text-tertiary) font-bold text-lg">
-						<FontAwesomeIcon icon={faDiscord} className="text-current duration-150" />
-						<span className="text-current duration-150">
-							<HolyText text="Discord" />
-						</span>
-					</HolyLink>
+						}
+					>
+						<HolyText text="© Fracital 2026" />
+					</a>
+					<div className="flex gap-1.5 p-1.5">
+						<HolyLink href="https://discord.gg/fracital" target="_blank" className="flex items-center gap-1.5 text-(--text-quaternary) hover:text-(--text-tertiary) font-bold text-lg">
+							<FontAwesomeIcon icon={faDiscord} className="text-current duration-150" />
+							<span className="text-current duration-150">
+								<HolyText text="Discord" />
+							</span>
+						</HolyLink>
+					</div>
 				</div>
-			</div>
 			</div>
 			{showSnow && <canvas ref={snowPileRef} aria-hidden="true" className="pointer-events-none absolute inset-0 size-full z-20" />}
 		</div>

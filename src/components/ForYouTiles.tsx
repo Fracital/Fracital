@@ -34,7 +34,9 @@ const isCrispDirectIcon = (icon?: string): boolean => {
 };
 
 const buildSiteIconCandidates = (url: string, icon?: string): string[] => {
-	const host = hostOf(url).toLowerCase().replace(/^www\./, "");
+	const host = hostOf(url)
+		.toLowerCase()
+		.replace(/^www\./, "");
 	const list: string[] = [];
 	const local = LOCAL_SITE_ICONS[host];
 	if (local) list.push(local);
@@ -63,21 +65,7 @@ const Name = ({ title, subtitle }: { title: string; subtitle?: string }) => (
 
 const currentTabId = () => useTabsStore.getState().tabs.find(t => t.current)?.id;
 
-export const SiteTile = ({
-	url,
-	title,
-	icon,
-	subtitle,
-	because,
-	color,
-}: {
-	url: string;
-	title: string;
-	icon?: string;
-	subtitle?: string;
-	because?: string;
-	color?: string;
-}) => {
+export const SiteTile = ({ url, title, icon, subtitle, because, color }: { url: string; title: string; icon?: string; subtitle?: string; because?: string; color?: string }) => {
 	const host = hostOf(url);
 	const accent = color || brandColorForHost(host);
 	const candidates = buildSiteIconCandidates(url, icon);

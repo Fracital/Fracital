@@ -282,11 +282,7 @@ const App = () => {
 	const frameClass = (id: string) => {
 		if (tileById.has(id)) {
 			const entering = newlyTiledIds.has(id) || fadingTileIds.has(id);
-			const motion = entering
-				? " animate-[split-tile-in_240ms_cubic-bezier(0.22,1,0.36,1)_both]"
-				: resizingSplit
-					? ""
-					: " transition-[left,top,width,height] duration-150 ease-out";
+			const motion = entering ? " animate-[split-tile-in_240ms_cubic-bezier(0.22,1,0.36,1)_both]" : resizingSplit ? "" : " transition-[left,top,width,height] duration-150 ease-out";
 			return islandsMode ? `absolute rounded-2xl bg-(--secondary) overflow-hidden${motion}` : `absolute overflow-hidden${motion}`;
 		}
 		if (previewCandidateIds.has(id)) {
@@ -335,13 +331,7 @@ const App = () => {
 						setCurrentTab(item.id);
 					}}
 				/>
-				<FilledTileDropOverlay
-					splitId={activeSplit.id}
-					slotIndex={tile.index}
-					tabId={item.id}
-					islands={islandsMode}
-					isSwap={Boolean(draggingTabId && activeSplit.tabIds.includes(draggingTabId))}
-				/>
+				<FilledTileDropOverlay splitId={activeSplit.id} slotIndex={tile.index} tabId={item.id} islands={islandsMode} isSwap={Boolean(draggingTabId && activeSplit.tabIds.includes(draggingTabId))} />
 				{islandsMode ? (
 					<div aria-hidden="true" className={`pointer-events-none absolute inset-0 z-20 rounded-2xl ${isFocusedTile ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-primary)"}`} />
 				) : (
@@ -373,9 +363,7 @@ const App = () => {
 	const playerView = useMusicStore(state => state.playerView);
 	// The side player stays mounted (it owns the <audio> element) but is hidden while any visible full player tab
 	// (current tab or an active split tile) is open, and while there's no song and nothing queued.
-	const playerTabOpen =
-		isPlayerUrl(currentTab?.url) ||
-		(tilingActive && !!activeSplit && activeSplit.tabIds.some(id => !isEmptySplitSlot(id) && isPlayerUrl(tabs.find(t => t.id === id)?.url)));
+	const playerTabOpen = isPlayerUrl(currentTab?.url) || (tilingActive && !!activeSplit && activeSplit.tabIds.some(id => !isEmptySplitSlot(id) && isPlayerUrl(tabs.find(t => t.id === id)?.url)));
 	const hasMusic = useMusicStore(state => !!state.currentTrack || state.queue.length > 0);
 	const [smallScreen, setSmallScreen] = useState(() => (typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false));
 	useEffect(() => {
@@ -436,12 +424,7 @@ const App = () => {
 		};
 	}, [sideFlipPhase]);
 	const sideColumnVisible = sideColumnShown && sideFlipPhase === "idle";
-	const sideColumnTransition =
-		sideFlipPhase === "reposition"
-			? "transition-none"
-			: sideFlipPhase === "out"
-				? "transition-[width,margin,opacity,transform] duration-200 ease-[cubic-bezier(0.4,0,1,1)]"
-				: "transition-[width,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]";
+	const sideColumnTransition = sideFlipPhase === "reposition" ? "transition-none" : sideFlipPhase === "out" ? "transition-[width,margin,opacity,transform] duration-200 ease-[cubic-bezier(0.4,0,1,1)]" : "transition-[width,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]";
 	const [sidePlayerHost, setSidePlayerHost] = useState<HTMLDivElement | null>(null);
 	const [topPlayerHost, setTopPlayerHost] = useState<HTMLDivElement | null>(null);
 	const [bottomPlayerHost, setBottomPlayerHost] = useState<HTMLDivElement | null>(null);
@@ -1003,9 +986,7 @@ const App = () => {
 		const ToggleChevron = edge === "top" ? (horizontalCompact ? ChevronDownIcon : ChevronUpIcon) : horizontalCompact ? ChevronUpIcon : ChevronDownIcon;
 		return (
 			<div
-				className={`flex w-full items-center bg-(--secondary) inset-shadow-(--inset-shadow-primary) transition-[border-radius,padding] duration-200 ${
-					horizontalCompact ? "gap-1.5 rounded-3xl px-1.5 py-1" : "gap-2 rounded-2xl px-2 py-1.5"
-				}`}
+				className={`flex w-full items-center bg-(--secondary) inset-shadow-(--inset-shadow-primary) transition-[border-radius,padding] duration-200 ${horizontalCompact ? "gap-1.5 rounded-3xl px-1.5 py-1" : "gap-2 rounded-2xl px-2 py-1.5"}`}
 				onClickCapture={e => {
 					if (!horizontalCompact || panelClickOpen === "off") return;
 					if (!e.currentTarget.contains(e.target as Node)) return;
@@ -1021,9 +1002,7 @@ const App = () => {
 						type="button"
 						data-compact-toggle
 						onClick={() => setHorizontalExpanded(prev => !prev)}
-						className={`flex shrink-0 items-center justify-center text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${
-							horizontalCompact ? "size-8 rounded-full" : "size-9 rounded-xl"
-						} ${isDark ? "bg-[#ffffff10] hover:bg-[#ffffff1a]" : "bg-[#00000018] hover:bg-[#00000026]"}`}
+						className={`flex shrink-0 items-center justify-center text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${horizontalCompact ? "size-8 rounded-full" : "size-9 rounded-xl"} ${isDark ? "bg-[#ffffff10] hover:bg-[#ffffff1a]" : "bg-[#00000018] hover:bg-[#00000026]"}`}
 					>
 						<ToggleChevron className="size-4.5 stroke-current stroke-1" />
 					</button>
@@ -1133,326 +1112,276 @@ const App = () => {
 				<TopBarAnnouncements />
 				<div className="relative flex flex-col flex-1 min-h-0 w-full gap-2.5 p-3 overflow-clip">
 					<Shell />
-				<StreakWinNotice />
-				<ProfileCardHost />
-				<div className="flex flex-col flex-1 min-h-0">
-					<div
-						aria-hidden={!(quickPlayerDock === "top" && quickPlayerShown)}
-						inert={!(quickPlayerDock === "top" && quickPlayerShown)}
-						className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							quickPlayerDock !== "top"
-								? "hidden"
-								: quickPlayerShown
-									? "grid-rows-[1fr] pb-2.5 opacity-100"
-									: "grid-rows-[0fr] pb-0 opacity-0 pointer-events-none"
-						}`}
-					>
-						<div className="min-h-0 overflow-hidden">
-							<div
-								ref={setTopPlayerHost}
-								className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerShown ? "translate-y-0" : "-translate-y-3"}`}
-							/>
-						</div>
-					</div>
-					<div
-						aria-hidden={!(layoutReady && tabsTop && horizontalTabsOpen)}
-						inert={!(layoutReady && tabsTop && horizontalTabsOpen)}
-						className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							layoutReady && tabsTop && horizontalTabsOpen ? "grid-rows-[1fr] pb-2.5 opacity-100" : "grid-rows-[0fr] pb-0 opacity-0 pointer-events-none"
-						}`}
-					>
-						<div className="min-h-0 overflow-hidden">
-							<div className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${tabsTop && horizontalTabsOpen ? "translate-y-0" : "-translate-y-3"}`}>
-								{layoutReady && tabsTop && renderHorizontalTabBar("top")}
+					<StreakWinNotice />
+					<ProfileCardHost />
+					<div className="flex flex-col flex-1 min-h-0">
+						<div
+							aria-hidden={!(quickPlayerDock === "top" && quickPlayerShown)}
+							inert={!(quickPlayerDock === "top" && quickPlayerShown)}
+							className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerDock !== "top" ? "hidden" : quickPlayerShown ? "grid-rows-[1fr] pb-2.5 opacity-100" : "grid-rows-[0fr] pb-0 opacity-0 pointer-events-none"}`}
+						>
+							<div className="min-h-0 overflow-hidden">
+								<div ref={setTopPlayerHost} className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerShown ? "translate-y-0" : "-translate-y-3"}`} />
 							</div>
-						</div>
-					</div>
-					<div id="main" className={`relative flex flex-1 min-h-0 gap-2.5 ${renderedTabsLeft ? "flex-row-reverse" : ""}`}>
-						{/* Ad panel (hidden for premium accounts and on narrow windows) */}
-						<SideAd flipPhase={sideFlipPhase} tabsLeft={renderedTabsLeft} />
-						{/* isolate: what's layered inside the page area (the tab view over the pages) stays inside it, under the
-						    top bar's dropdowns and anything else stacked over the app. */}
-						<div className={`relative isolate flex flex-col flex-1 min-h-0 h-[calc(100%+2px)] ${islandsMode ? "bg-transparent" : "bg-(--secondary) rounded-2xl overflow-hidden"}`}>
-							<InlineAnnouncements excludeNewtab className={`shrink-0 z-20 ${islandsMode ? "pb-2" : "p-2.5 pb-0"}`} />
-							<div ref={viewportRef} className="relative flex-1 min-h-0">
-							<Suspense fallback={<ViewSkeleton page={currentTab?.url.startsWith("about:") ? getPageFromUrl(currentTab.url) : undefined} />}>
-								{tabs.length > 0 ? (
-									tabs.map(item => {
-										const onTilePointerDown = tileById.has(item.id)
-											? () => {
-													if (activeEmptySlotId) setActiveEmptySlotId(null);
-													if (currentTab?.id !== item.id) setCurrentTab(item.id);
-												}
-											: undefined;
-										if (item.url.includes("about:")) {
-											return (
-												<div key={item.id} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
-													<AboutTabPage id={item.id} url={item.url} refreshKey={item.refreshKey ?? 0} hidden={hidden(item.id)} active={currentTab?.id === item.id || tileById.has(item.id)} hasCurrent={!!currentTab} />
-													{renderTileChrome(item)}
-												</div>
-											);
-										}
-										if (asleep[item.id]) {
-											// The same box as the engine's (same key), so waking swaps only what's inside it and the page loads fresh.
-											return (
-												<div key={stompActive ? `st-${item.id}` : effectiveEngine === "uv" ? `uv-${item.id}` : effectiveEngine === "sj3" ? `sj3-${item.id}` : item.id} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
-													<SleepingTab hidden={hidden(item.id)} />
-													{renderTileChrome(item)}
-												</div>
-											);
-										}
-										if (stompActive) {
-											// The engine's view waits for its own controller; no url gate needed.
-											return (
-												<div key={`st-${item.id}`} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
-													<StompSite
-														id={item.id}
-														current={!hidden(item.id)}
-														url={item.url}
-														navNonce={item.navNonce}
-														className={
-															"absolute inset-0" +
-															" " +
-															`
-													${hidden(item.id) ? "opacity-0 pointer-events-none" : ""}
-	                                            `
-														}
-													/>
-													{renderTileChrome(item)}
-												</div>
-											);
-										}
-										return (
-											<div key={effectiveEngine === "uv" ? `uv-${item.id}` : effectiveEngine === "sj3" ? `sj3-${item.id}` : item.id} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
-												<ExternalSite
-													id={item.id}
-													current={!hidden(item.id)}
-													engine={effectiveEngine === "uv" ? "uv" : effectiveEngine === "sj3" ? "sj3" : "sj"}
-													url={externalReady ? item.url : undefined}
-													navNonce={item.navNonce}
-													className={
-														"absolute inset-0" +
-														" " +
-														`
-													${hidden(item.id) ? "opacity-0 pointer-events-none" : ""}
-	                                            `
-													}
-												/>
-												{renderTileChrome(item)}
-											</div>
-										);
-									})
-								) : (
-									<Home />
-								)}
-							</Suspense>
-							{tilingActive &&
-								activeSplit &&
-								activeSplit.tabIds.filter(isEmptySplitSlot).map(slotId => {
-									const tile = tileById.get(slotId);
-									if (!tile) return null;
-									return (
-										<div key={slotId} className={frameClass(slotId)} style={frameStyle(slotId)}>
-											<EmptySplitSlot
-												split={activeSplit}
-												slotId={slotId}
-												index={tile.index}
-												tabs={tabs}
-												asleep={asleep}
-												islands={islandsMode}
-												rect={tile.rect}
-												expanded={activeEmptySlotId === slotId}
-												viewportRef={viewportRef}
-												onActivate={() => setActiveEmptySlotId(slotId)}
-											/>
-										</div>
-									);
-								})}
-							{tilingActive && activeSplit && splitGeom && (
-								<SplitDividers split={activeSplit} dividers={splitGeom.dividers} islands={islandsMode} containerRef={viewportRef} onDraggingChange={setResizingSplit} />
-							)}
-							{tilingActive &&
-								activeSplit &&
-								splitGeom &&
-								pendingSplitPlacement &&
-								pendingSplitPlacement.splitId === activeSplit.id &&
-								(() => {
-									const pendingTab = tabs.find(t => t.id === pendingSplitPlacement.tabId);
-									if (!pendingTab || activeSplit.tabIds.includes(pendingTab.id)) return null;
-									return (
-										<SplitPlacementOverlay
-											split={activeSplit}
-											tab={pendingTab}
-											tabs={tabs}
-											rects={splitGeom.rects}
-											islands={islandsMode}
-											onClose={() => setPendingSplitPlacement(null)}
-										/>
-									);
-								})()}
-							{narrowSplit && activeSplit && !previewing && <NarrowSplitSwitcher split={activeSplit} tabs={tabs} currentTabId={currentTab?.id} />}
-							{layoutReady && tabView && (
-								<Suspense fallback={null}>
-									<TabView />
-								</Suspense>
-							)}
-							</div>
-							{/* Painted above child views so full-bleed pages (e.g. artist banners) never cover the view's inset border. */}
-							{!islandsMode && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-40 rounded-2xl inset-shadow-(--inset-shadow-primary)" />}
 						</div>
 						<div
-							aria-hidden={!sideColumnVisible}
-							inert={!sideColumnVisible}
-							className={
-								`flex flex-col shrink-0 gap-2.5 ${sideColumnTransition}` +
-								" " +
-								`
+							aria-hidden={!(layoutReady && tabsTop && horizontalTabsOpen)}
+							inert={!(layoutReady && tabsTop && horizontalTabsOpen)}
+							className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${layoutReady && tabsTop && horizontalTabsOpen ? "grid-rows-[1fr] pb-2.5 opacity-100" : "grid-rows-[0fr] pb-0 opacity-0 pointer-events-none"}`}
+						>
+							<div className="min-h-0 overflow-hidden">
+								<div className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${tabsTop && horizontalTabsOpen ? "translate-y-0" : "-translate-y-3"}`}>{layoutReady && tabsTop && renderHorizontalTabBar("top")}</div>
+							</div>
+						</div>
+						<div id="main" className={`relative flex flex-1 min-h-0 gap-2.5 ${renderedTabsLeft ? "flex-row-reverse" : ""}`}>
+							{/* Ad panel (hidden for premium accounts and on narrow windows) */}
+							<SideAd flipPhase={sideFlipPhase} tabsLeft={renderedTabsLeft} />
+							{/* isolate: what's layered inside the page area (the tab view over the pages) stays inside it, under the
+						    top bar's dropdowns and anything else stacked over the app. */}
+							<div className={`relative isolate flex flex-col flex-1 min-h-0 h-[calc(100%+2px)] ${islandsMode ? "bg-transparent" : "bg-(--secondary) rounded-2xl overflow-hidden"}`}>
+								<InlineAnnouncements excludeNewtab className={`shrink-0 z-20 ${islandsMode ? "pb-2" : "p-2.5 pb-0"}`} />
+								<div ref={viewportRef} className="relative flex-1 min-h-0">
+									<Suspense fallback={<ViewSkeleton page={currentTab?.url.startsWith("about:") ? getPageFromUrl(currentTab.url) : undefined} />}>
+										{tabs.length > 0 ? (
+											tabs.map(item => {
+												const onTilePointerDown = tileById.has(item.id)
+													? () => {
+															if (activeEmptySlotId) setActiveEmptySlotId(null);
+															if (currentTab?.id !== item.id) setCurrentTab(item.id);
+														}
+													: undefined;
+												if (item.url.includes("about:")) {
+													return (
+														<div key={item.id} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
+															<AboutTabPage id={item.id} url={item.url} refreshKey={item.refreshKey ?? 0} hidden={hidden(item.id)} active={currentTab?.id === item.id || tileById.has(item.id)} hasCurrent={!!currentTab} />
+															{renderTileChrome(item)}
+														</div>
+													);
+												}
+												if (asleep[item.id]) {
+													// The same box as the engine's (same key), so waking swaps only what's inside it and the page loads fresh.
+													return (
+														<div
+															key={stompActive ? `st-${item.id}` : effectiveEngine === "uv" ? `uv-${item.id}` : effectiveEngine === "sj3" ? `sj3-${item.id}` : item.id}
+															data-tab-frame={item.id}
+															className={frameClass(item.id)}
+															style={frameStyle(item.id)}
+															onPointerDownCapture={onTilePointerDown}
+														>
+															<SleepingTab hidden={hidden(item.id)} />
+															{renderTileChrome(item)}
+														</div>
+													);
+												}
+												if (stompActive) {
+													// The engine's view waits for its own controller; no url gate needed.
+													return (
+														<div key={`st-${item.id}`} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
+															<StompSite
+																id={item.id}
+																current={!hidden(item.id)}
+																url={item.url}
+																navNonce={item.navNonce}
+																className={
+																	"absolute inset-0" +
+																	" " +
+																	`
+													${hidden(item.id) ? "opacity-0 pointer-events-none" : ""}
+	                                            `
+																}
+															/>
+															{renderTileChrome(item)}
+														</div>
+													);
+												}
+												return (
+													<div key={effectiveEngine === "uv" ? `uv-${item.id}` : effectiveEngine === "sj3" ? `sj3-${item.id}` : item.id} data-tab-frame={item.id} className={frameClass(item.id)} style={frameStyle(item.id)} onPointerDownCapture={onTilePointerDown}>
+														<ExternalSite
+															id={item.id}
+															current={!hidden(item.id)}
+															engine={effectiveEngine === "uv" ? "uv" : effectiveEngine === "sj3" ? "sj3" : "sj"}
+															url={externalReady ? item.url : undefined}
+															navNonce={item.navNonce}
+															className={
+																"absolute inset-0" +
+																" " +
+																`
+													${hidden(item.id) ? "opacity-0 pointer-events-none" : ""}
+	                                            `
+															}
+														/>
+														{renderTileChrome(item)}
+													</div>
+												);
+											})
+										) : (
+											<Home />
+										)}
+									</Suspense>
+									{tilingActive &&
+										activeSplit &&
+										activeSplit.tabIds.filter(isEmptySplitSlot).map(slotId => {
+											const tile = tileById.get(slotId);
+											if (!tile) return null;
+											return (
+												<div key={slotId} className={frameClass(slotId)} style={frameStyle(slotId)}>
+													<EmptySplitSlot split={activeSplit} slotId={slotId} index={tile.index} tabs={tabs} asleep={asleep} islands={islandsMode} rect={tile.rect} expanded={activeEmptySlotId === slotId} viewportRef={viewportRef} onActivate={() => setActiveEmptySlotId(slotId)} />
+												</div>
+											);
+										})}
+									{tilingActive && activeSplit && splitGeom && <SplitDividers split={activeSplit} dividers={splitGeom.dividers} islands={islandsMode} containerRef={viewportRef} onDraggingChange={setResizingSplit} />}
+									{tilingActive &&
+										activeSplit &&
+										splitGeom &&
+										pendingSplitPlacement &&
+										pendingSplitPlacement.splitId === activeSplit.id &&
+										(() => {
+											const pendingTab = tabs.find(t => t.id === pendingSplitPlacement.tabId);
+											if (!pendingTab || activeSplit.tabIds.includes(pendingTab.id)) return null;
+											return <SplitPlacementOverlay split={activeSplit} tab={pendingTab} tabs={tabs} rects={splitGeom.rects} islands={islandsMode} onClose={() => setPendingSplitPlacement(null)} />;
+										})()}
+									{narrowSplit && activeSplit && !previewing && <NarrowSplitSwitcher split={activeSplit} tabs={tabs} currentTabId={currentTab?.id} />}
+									{layoutReady && tabView && (
+										<Suspense fallback={null}>
+											<TabView />
+										</Suspense>
+									)}
+								</div>
+								{/* Painted above child views so full-bleed pages (e.g. artist banners) never cover the view's inset border. */}
+								{!islandsMode && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-40 rounded-2xl inset-shadow-(--inset-shadow-primary)" />}
+							</div>
+							<div
+								aria-hidden={!sideColumnVisible}
+								inert={!sideColumnVisible}
+								className={
+									`flex flex-col shrink-0 gap-2.5 ${sideColumnTransition}` +
+									" " +
+									`
                             ${!sideColumnVisible ? `w-0 ${renderedTabsLeft ? "-mr-2.5 -translate-x-4" : "-ml-2.5 translate-x-4"} opacity-0 pointer-events-none overflow-hidden` : `${panelsOpen ? "w-78" : rail ? "w-11" : "w-10"} opacity-100 translate-x-0`}
                             ${renderedTabsLeft ? "items-end" : ""}
                             ${!layoutReady ? "hidden" : ""}
 						`
-							}
-						>
-							<div
-								className={
-									"flex shrink-0 w-full gap-2 items-center bg-(--secondary) hover:bg-(--tertiary) inset-shadow-(--inset-shadow-primary) *:pointer-events-none cursor-pointer transition-[height,border-radius,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" +
-									" " +
-									`
+								}
+							>
+								<div
+									className={
+										"flex shrink-0 w-full gap-2 items-center bg-(--secondary) hover:bg-(--tertiary) inset-shadow-(--inset-shadow-primary) *:pointer-events-none cursor-pointer transition-[height,border-radius,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" +
+										" " +
+										`
                                 ${rail ? "h-11 justify-center rounded-3xl" : panelsOpen ? "h-10 px-2.5 justify-between rounded-xl" : "h-10 justify-center rounded-xl"}
                             `
-								}
-								title={panelsOpen ? "Close Panels" : "Open Panels"}
-								onMouseDown={() => {
-									panelsOpen ? setPanelsOpen(false) : setPanelsOpen(true);
-								}}
-							>
-								{renderedTabsLeft ? (
-									<>
-										{panelsOpen ? <ChevronLeftIcon className="size-6 stroke-2 stroke-current" /> : <ChevronRightIcon className={`size-6 stroke-2 stroke-current ${rail ? "translate-x-px" : ""}`} />}
-										{panelsOpen && <span className="font-semibold">Close Panels</span>}
-										{panelsOpen && <span className="size-6" />}
-									</>
-								) : (
-									<>
-										<ChevronLeftIcon
-											className={
-												"size-6 stroke-2 stroke-current" +
-												" " +
-												`
+									}
+									title={panelsOpen ? "Close Panels" : "Open Panels"}
+									onMouseDown={() => {
+										panelsOpen ? setPanelsOpen(false) : setPanelsOpen(true);
+									}}
+								>
+									{renderedTabsLeft ? (
+										<>
+											{panelsOpen ? <ChevronLeftIcon className="size-6 stroke-2 stroke-current" /> : <ChevronRightIcon className={`size-6 stroke-2 stroke-current ${rail ? "translate-x-px" : ""}`} />}
+											{panelsOpen && <span className="font-semibold">Close Panels</span>}
+											{panelsOpen && <span className="size-6" />}
+										</>
+									) : (
+										<>
+											<ChevronLeftIcon
+												className={
+													"size-6 stroke-2 stroke-current" +
+													" " +
+													`
                                     ${panelsOpen ? "opacity-0" : "opacity-100"}
                                     ${rail ? "-translate-x-px" : ""}
                                 `
-											}
-										/>
-										{panelsOpen && (
-											<>
-												<span className="font-semibold">Close Panels</span>
-												<ChevronRightIcon className="size-6 stroke-2 stroke-current" />
-											</>
-										)}
-									</>
-								)}
-							</div>
-							{/* tabs panel (the tab view shows the tabs instead while the tab view setting is on). Neither renders
+												}
+											/>
+											{panelsOpen && (
+												<>
+													<span className="font-semibold">Close Panels</span>
+													<ChevronRightIcon className="size-6 stroke-2 stroke-current" />
+												</>
+											)}
+										</>
+									)}
+								</div>
+								{/* tabs panel (the tab view shows the tabs instead while the tab view setting is on). Neither renders
 							    before the layout is known: with no settings yet the tab view reads as off, and the floating list flashed. */}
-							{layoutReady && (
-								<div
-									ref={tabsRef}
-									aria-hidden={!tabsPanelExpanded}
-									inert={!tabsPanelExpanded}
-									className={
-										"flex flex-col basis-0 min-h-0 bg-(--secondary) inset-shadow-(--inset-shadow-primary) overflow-hidden transition-[flex-grow,margin,width,border-radius,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" +
-										" " +
-										`
+								{layoutReady && (
+									<div
+										ref={tabsRef}
+										aria-hidden={!tabsPanelExpanded}
+										inert={!tabsPanelExpanded}
+										className={
+											"flex flex-col basis-0 min-h-0 bg-(--secondary) inset-shadow-(--inset-shadow-primary) overflow-hidden transition-[flex-grow,margin,width,border-radius,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" +
+											" " +
+											`
 	                                ${peek ? "w-50" : "w-full"}
 	                                ${rail ? "rounded-3xl" : "rounded-2xl"}
 	                                ${tabsPanelExpanded ? "grow mb-0 opacity-100 translate-y-0 scale-100" : "grow-0 -mb-2.5 opacity-0 -translate-y-3 scale-[0.97] pointer-events-none"}
 	                            `
+										}
+										// Open on click (capture), not mousedown: widening on mousedown moved the button out from
+										// under the cursor before mouseup, so collapsed items never got their click.
+										onClickCapture={e => {
+											if (panelsOpen || panelClickOpen === "off") return;
+											// Clicks in a menu opened from the panel arrive here too (React passes portal events up its own
+											// tree), but they're not in the panel. The profile switcher opens its own menu.
+											if (!e.currentTarget.contains(e.target as Node)) return;
+											if ((e.target as Element).closest?.("[data-profile-switcher]")) return;
+											if (panelClickOpen === "except-tabs" && (e.target as Element).closest?.("[data-url][id], [data-split-tab]")) return;
+											setPanelsOpen(true);
+										}}
+									>
+										{showTabListContent && renderTabList(rail, peek, panelsOpen)}
+									</div>
+								)}
+								<div
+									aria-hidden={!sidePlayerActive}
+									inert={!sidePlayerActive}
+									className={
+										quickPlayerDock !== "side"
+											? "hidden!"
+											: `flex flex-col w-full min-h-0 transition-[flex-grow,flex-basis,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+													sidePlayerExpanded
+														? rail
+															? `${railVolumeOpen ? "basis-[18.25rem]" : "basis-[11.75rem]"} grow-0 mt-0 opacity-100 translate-y-0 scale-100`
+															: `${playerView === "bigplayer" ? "grow-[1.3]" : "grow"} basis-0 mt-0 opacity-100 translate-y-0 scale-100`
+														: "grow-0 basis-0 -mt-2.5 opacity-0 translate-y-3 scale-[0.97] overflow-hidden pointer-events-none"
+												}`
 									}
-									// Open on click (capture), not mousedown: widening on mousedown moved the button out from
-									// under the cursor before mouseup, so collapsed items never got their click.
-									onClickCapture={e => {
-										if (panelsOpen || panelClickOpen === "off") return;
-										// Clicks in a menu opened from the panel arrive here too (React passes portal events up its own
-										// tree), but they're not in the panel. The profile switcher opens its own menu.
-										if (!e.currentTarget.contains(e.target as Node)) return;
-										if ((e.target as Element).closest?.("[data-profile-switcher]")) return;
-										if (panelClickOpen === "except-tabs" && (e.target as Element).closest?.("[data-url][id], [data-split-tab]")) return;
-										setPanelsOpen(true);
-									}}
 								>
-									{showTabListContent && renderTabList(rail, peek, panelsOpen)}
+									<div ref={setSidePlayerHost} className="flex-1 min-h-0 w-full h-full" />
 								</div>
-							)}
-							<div
-								aria-hidden={!sidePlayerActive}
-								inert={!sidePlayerActive}
-								className={
-									quickPlayerDock !== "side"
-										? "hidden!"
-										: `flex flex-col w-full min-h-0 transition-[flex-grow,flex-basis,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-												sidePlayerExpanded
-													? rail
-														? `${railVolumeOpen ? "basis-[18.25rem]" : "basis-[11.75rem]"} grow-0 mt-0 opacity-100 translate-y-0 scale-100`
-														: `${playerView === "bigplayer" ? "grow-[1.3]" : "grow"} basis-0 mt-0 opacity-100 translate-y-0 scale-100`
-													: "grow-0 basis-0 -mt-2.5 opacity-0 translate-y-3 scale-[0.97] overflow-hidden pointer-events-none"
-											}`
-								}
-							>
-								<div ref={setSidePlayerHost} className="flex-1 min-h-0 w-full h-full" />
 							</div>
 						</div>
-					</div>
-					<div
-						aria-hidden={!(layoutReady && tabsBottom && horizontalTabsOpen)}
-						inert={!(layoutReady && tabsBottom && horizontalTabsOpen)}
-						className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							layoutReady && tabsBottom && horizontalTabsOpen ? "grid-rows-[1fr] pt-2.5 opacity-100" : "grid-rows-[0fr] pt-0 opacity-0 pointer-events-none"
-						}`}
-					>
-						<div className="min-h-0 overflow-hidden">
-							<div className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${tabsBottom && horizontalTabsOpen ? "translate-y-0" : "translate-y-3"}`}>
-								{layoutReady && tabsBottom && renderHorizontalTabBar("bottom")}
+						<div
+							aria-hidden={!(layoutReady && tabsBottom && horizontalTabsOpen)}
+							inert={!(layoutReady && tabsBottom && horizontalTabsOpen)}
+							className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${layoutReady && tabsBottom && horizontalTabsOpen ? "grid-rows-[1fr] pt-2.5 opacity-100" : "grid-rows-[0fr] pt-0 opacity-0 pointer-events-none"}`}
+						>
+							<div className="min-h-0 overflow-hidden">
+								<div className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${tabsBottom && horizontalTabsOpen ? "translate-y-0" : "translate-y-3"}`}>{layoutReady && tabsBottom && renderHorizontalTabBar("bottom")}</div>
 							</div>
 						</div>
-					</div>
-					<div
-						aria-hidden={!(quickPlayerDock === "bottom" && quickPlayerShown)}
-						inert={!(quickPlayerDock === "bottom" && quickPlayerShown)}
-						className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							quickPlayerDock !== "bottom"
-								? "hidden"
-								: quickPlayerShown
-									? "grid-rows-[1fr] pt-2.5 opacity-100"
-									: "grid-rows-[0fr] pt-0 opacity-0 pointer-events-none"
-						}`}
-					>
-						<div className="min-h-0 overflow-hidden">
-							<div
-								ref={setBottomPlayerHost}
-								className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerShown ? "translate-y-0" : "translate-y-3"}`}
-							/>
+						<div
+							aria-hidden={!(quickPlayerDock === "bottom" && quickPlayerShown)}
+							inert={!(quickPlayerDock === "bottom" && quickPlayerShown)}
+							className={`grid shrink-0 w-full transition-[grid-template-rows,padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerDock !== "bottom" ? "hidden" : quickPlayerShown ? "grid-rows-[1fr] pt-2.5 opacity-100" : "grid-rows-[0fr] pt-0 opacity-0 pointer-events-none"}`}
+						>
+							<div className="min-h-0 overflow-hidden">
+								<div ref={setBottomPlayerHost} className={`w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${quickPlayerShown ? "translate-y-0" : "translate-y-3"}`} />
+							</div>
 						</div>
+						{hasMusic && (
+							<Suspense fallback={null}>
+								<QuickPlayer dock={quickPlayerDock} portalHost={quickPlayerHost} panelsOpen={panelsOpen} visible={quickPlayerShown} tabsLeft={renderedTabsLeft} onRailVolumeOpenChange={setRailVolumeOpen} onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)} />
+							</Suspense>
+						)}
+						<MusicAdBreak bottomBar={(quickPlayerDock === "bottom" && quickPlayerShown) || (layoutReady && tabsBottom && horizontalTabsOpen)} />
+						<CornerAdPlayer />
+						<RewardedAdOverlay />
+						<AnnouncementHost />
+						<UpdateToast />
 					</div>
-					{hasMusic && (
-						<Suspense fallback={null}>
-							<QuickPlayer
-								dock={quickPlayerDock}
-								portalHost={quickPlayerHost}
-								panelsOpen={panelsOpen}
-								visible={quickPlayerShown}
-								tabsLeft={renderedTabsLeft}
-								onRailVolumeOpenChange={setRailVolumeOpen}
-								onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)}
-							/>
-						</Suspense>
-					)}
-					<MusicAdBreak bottomBar={(quickPlayerDock === "bottom" && quickPlayerShown) || (layoutReady && tabsBottom && horizontalTabsOpen)} />
-					<CornerAdPlayer />
-					<RewardedAdOverlay />
-					<AnnouncementHost />
-					<UpdateToast />
-				</div>
 				</div>
 			</div>
 		</ModalProvider>
@@ -1595,24 +1524,11 @@ const SideAd = memo(function SideAd({ flipPhase, tabsLeft }: { flipPhase: "idle"
 	// SideAd always sits opposite the sidebar (left edge when tabs are on the right, right edge when tabs are on the left).
 	const adOnRight = tabsLeft;
 	const adVisible = adShown && flipPhase === "idle";
-	const adTransition =
-		flipPhase === "reposition"
-			? "transition-none"
-			: flipPhase === "out"
-				? "transition-[grid-template-columns,margin,opacity,transform] duration-200 ease-[cubic-bezier(0.4,0,1,1)]"
-				: "transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]";
+	const adTransition = flipPhase === "reposition" ? "transition-none" : flipPhase === "out" ? "transition-[grid-template-columns,margin,opacity,transform] duration-200 ease-[cubic-bezier(0.4,0,1,1)]" : "transition-[grid-template-columns,margin,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]";
 
 	return (
 		// As wide as its ad, up to 300px: single responsive banner, no scrolling stack.
-		<div
-			aria-hidden={!adVisible}
-			inert={!adVisible}
-			className={`hidden lg:grid shrink-0 h-full ${adTransition} ${
-				adVisible
-					? "grid-cols-[1fr] opacity-100 translate-x-0"
-					: `grid-cols-[0fr] ${adOnRight ? "-ml-2.5 translate-x-4" : "-mr-2.5 -translate-x-4"} opacity-0 pointer-events-none`
-			}`}
-		>
+		<div aria-hidden={!adVisible} inert={!adVisible} className={`hidden lg:grid shrink-0 h-full ${adTransition} ${adVisible ? "grid-cols-[1fr] opacity-100 translate-x-0" : `grid-cols-[0fr] ${adOnRight ? "-ml-2.5 translate-x-4" : "-mr-2.5 -translate-x-4"} opacity-0 pointer-events-none`}`}>
 			<div className="min-w-0 h-full overflow-hidden">
 				<div ref={panelRef} className="flex flex-col h-full min-w-44 max-w-79 rounded-2xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) overflow-hidden">
 					<div className="shrink-0 m-2 p-2 pb-1.5 bg-(--secondary)">

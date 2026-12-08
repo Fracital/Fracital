@@ -357,27 +357,15 @@ export const BarSettingsMenu = ({ bar, dark, title, trigger }: { bar: Collapsibl
 
 /** The settings card itself, with a live preview of the hover zone along the top of the window. */
 export const BarSettingsPanel = ({ bar, dark, title, className = "" }: { bar: CollapsibleBar; dark: boolean; title: string; className?: string }) => {
-	const option = (on: boolean) =>
-		`relative z-10 flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer duration-150 ${
-			on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-		}`;
+	const option = (on: boolean) => `relative z-10 flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer duration-150 ${on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`;
 
 	return (
-		<div
-			role="dialog"
-			className={`qp-box-down flex w-72 flex-col gap-3.5 rounded-2xl p-4 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) ${
-				dark ? "shadow-[0_12px_32px_-8px_#000000b0]" : "shadow-[0_12px_32px_-8px_#00000035]"
-			} ${className}`}
-		>
+		<div role="dialog" className={`qp-box-down flex w-72 flex-col gap-3.5 rounded-2xl p-4 bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) ${dark ? "shadow-[0_12px_32px_-8px_#000000b0]" : "shadow-[0_12px_32px_-8px_#00000035]"} ${className}`}>
 			<div className="flex flex-col gap-2">
 				<span className="text-sm font-bold tracking-tight">
 					<HolyText text={title} />
 				</span>
-				<SlidingPillGroup
-					value={bar.mode}
-					className="flex gap-1 p-1 rounded-xl bg-(--primary) inset-shadow-(--inset-shadow-secondary)"
-					thumbClassName="rounded-lg bg-(--accent) shadow-sm"
-				>
+				<SlidingPillGroup value={bar.mode} className="flex gap-1 p-1 rounded-xl bg-(--primary) inset-shadow-(--inset-shadow-secondary)" thumbClassName="rounded-lg bg-(--accent) shadow-sm">
 					<button type="button" data-pill-value="hover" className={option(bar.mode === "hover")} onClick={() => bar.setMode("hover")}>
 						<HolyText text="Show on hover" />
 					</button>
@@ -394,13 +382,7 @@ export const BarSettingsPanel = ({ bar, dark, title, className = "" }: { bar: Co
 							<HolyText text="Hover zone" className="font-semibold text-(--text-primary)" />
 							<span className="px-2 py-0.5 rounded-full bg-(--tertiary) text-[11px] font-semibold font-mono tabular-nums text-(--text-secondary)">{bar.threshold}px</span>
 						</span>
-						<Slider
-							min={THRESHOLD_MIN}
-							max={THRESHOLD_MAX}
-							step={2}
-							value={bar.threshold}
-							onChange={next => bar.setThreshold(next)}
-						/>
+						<Slider min={THRESHOLD_MIN} max={THRESHOLD_MAX} step={2} value={bar.threshold} onChange={next => bar.setThreshold(next)} />
 					</label>
 					<p className="text-xs leading-snug text-(--text-tertiary)">
 						<HolyText text="When the bar isn't kept open, it hides and comes back when the pointer is this close to the top." />

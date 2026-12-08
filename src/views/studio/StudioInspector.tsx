@@ -1,30 +1,11 @@
-import {
-	ArrowDownTrayIcon,
-	ArrowUturnLeftIcon,
-	CheckCircleIcon,
-	CloudArrowUpIcon,
-	ClipboardDocumentIcon,
-	ExclamationTriangleIcon,
-	FolderOpenIcon,
-	GlobeAltIcon,
-	PlusIcon,
-	PuzzlePieceIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowUturnLeftIcon, CheckCircleIcon, CloudArrowUpIcon, ClipboardDocumentIcon, ExclamationTriangleIcon, FolderOpenIcon, GlobeAltIcon, PlusIcon, PuzzlePieceIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { useState } from "react";
 import { HolyDynamic, HolyRich } from "../../components/common/HolyRich";
 import { HolyText } from "../../components/common/HolyText";
 import { SlidingPillGroup } from "../../components/common/SlidingPillGroup";
 import { matchesAnySite, matchesBlockRule } from "../../extensions/userExtensions";
 import { useHolyAttr } from "../../libs/holy-attr";
-import {
-	EXT_ACCENT_SWATCHES,
-	EXT_QUICK_SITES,
-	formatFileSize,
-	parseBlockRulesText,
-	type StudioExtensionDraft,
-	type StudioTab,
-} from "./types";
+import { EXT_ACCENT_SWATCHES, EXT_QUICK_SITES, formatFileSize, parseBlockRulesText, type StudioExtensionDraft, type StudioTab } from "./types";
 
 interface StudioInspectorProps {
 	dark: boolean;
@@ -42,21 +23,7 @@ interface StudioInspectorProps {
 	onDownloadFile: (tab: Extract<StudioTab, { kind: "file" }>) => void;
 }
 
-export const StudioInspector = ({
-	dark,
-	activeTab,
-	activeExtDraft,
-	saving,
-	sharing,
-	onUpdateExtDraft,
-	onSaveExt,
-	onExportExt,
-	onShareExt,
-	onOpenFileAsExt,
-	onRevealInFiles,
-	onRevertFile,
-	onDownloadFile,
-}: StudioInspectorProps) => {
+export const StudioInspector = ({ dark, activeTab, activeExtDraft, saving, sharing, onUpdateExtDraft, onSaveExt, onExportExt, onShareExt, onOpenFileAsExt, onRevealInFiles, onRevertFile, onDownloadFile }: StudioInspectorProps) => {
 	const [siteInput, setSiteInput] = useState("");
 	const [testUrl, setTestUrl] = useState("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 	const [copiedPath, setCopiedPath] = useState(false);
@@ -70,12 +37,8 @@ export const StudioInspector = ({
 
 	const border = dark ? "border-[#ffffff12]" : "border-[#00000014]";
 	const card = dark ? "bg-[#ffffff07] border-[#ffffff10]" : "bg-[#00000006] border-[#00000012]";
-	const inputCls = `w-full min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${
-		dark ? "bg-[#ffffff0d]" : "bg-[#0000000d]"
-	}`;
-	const ghostBtn = `w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-		dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-primary)"
-	}`;
+	const inputCls = `w-full min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${dark ? "bg-[#ffffff0d]" : "bg-[#0000000d]"}`;
+	const ghostBtn = `w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001c] text-(--text-primary)"}`;
 
 	if (!activeTab) {
 		return (
@@ -125,9 +88,7 @@ export const StudioInspector = ({
 					<button
 						type="button"
 						onClick={() => onUpdateExtDraft({ enabled: !activeExtDraft.enabled, manifestRaw: undefined, dirty: true })}
-						className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
-							activeExtDraft.enabled ? "bg-emerald-500/20 text-emerald-400" : "bg-(--tertiary) text-(--text-tertiary)"
-						}`}
+						className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${activeExtDraft.enabled ? "bg-emerald-500/20 text-emerald-400" : "bg-(--tertiary) text-(--text-tertiary)"}`}
 					>
 						<HolyText text={activeExtDraft.enabled ? "Enabled" : "Disabled"} />
 					</button>
@@ -158,11 +119,7 @@ export const StudioInspector = ({
 					{/* Run At */}
 					<div className="space-y-1.5">
 						<HolyText as="div" text="Run Timing" className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)" />
-						<SlidingPillGroup
-							value={activeExtDraft.runAt}
-							className={`grid grid-cols-2 gap-1 p-1 rounded-lg ${dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"}`}
-							thumbClassName="rounded-md bg-(--accent)"
-						>
+						<SlidingPillGroup value={activeExtDraft.runAt} className={`grid grid-cols-2 gap-1 p-1 rounded-lg ${dark ? "bg-[#ffffff0c]" : "bg-[#0000000c]"}`} thumbClassName="rounded-md bg-(--accent)">
 							{(
 								[
 									["document-end", "Doc End"],
@@ -174,9 +131,7 @@ export const StudioInspector = ({
 									type="button"
 									data-pill-value={val}
 									onClick={() => onUpdateExtDraft({ runAt: val, manifestRaw: undefined, dirty: true })}
-									className={`relative z-10 py-1 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${
-										activeExtDraft.runAt === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
+									className={`relative z-10 py-1 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${activeExtDraft.runAt === val ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 								>
 									<HolyText text={label} />
 								</button>
@@ -221,12 +176,7 @@ export const StudioInspector = ({
 						</div>
 						<div className="flex flex-wrap gap-1">
 							{EXT_QUICK_SITES.map(s => (
-								<button
-									key={s}
-									type="button"
-									onClick={() => addMatch(s)}
-									className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${dark ? "bg-[#ffffff0b] hover:bg-[#ffffff16] text-(--text-secondary)" : "bg-[#0000000b] hover:bg-[#00000016] text-(--text-secondary)"}`}
-								>
+								<button key={s} type="button" onClick={() => addMatch(s)} className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${dark ? "bg-[#ffffff0b] hover:bg-[#ffffff16] text-(--text-secondary)" : "bg-[#0000000b] hover:bg-[#00000016] text-(--text-secondary)"}`}>
 									{s}
 								</button>
 							))}
@@ -275,12 +225,7 @@ export const StudioInspector = ({
 
 				{/* Actions Footer */}
 				<div className={`p-3 border-t ${border} space-y-1.5 shrink-0`}>
-					<button
-						type="button"
-						disabled={saving || issues.length > 0}
-						onClick={onSaveExt}
-						className="w-full py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 duration-150"
-					>
+					<button type="button" disabled={saving || issues.length > 0} onClick={onSaveExt} className="w-full py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-40 duration-150">
 						<HolyText text={saving ? "Saving…" : "Save & Hot-Reload"} />
 					</button>
 					<div className="grid grid-cols-2 gap-1.5">
@@ -322,11 +267,7 @@ export const StudioInspector = ({
 				</div>
 
 				{extMatch && onOpenFileAsExt && (
-					<button
-						type="button"
-						onClick={() => onOpenFileAsExt(extMatch[1])}
-						className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer"
-					>
+					<button type="button" onClick={() => onOpenFileAsExt(extMatch[1])} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer">
 						<PuzzlePieceIcon className="size-3.5" />
 						<HolyText text="Open as Extension Project" />
 					</button>

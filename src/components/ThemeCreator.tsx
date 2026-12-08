@@ -1,34 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-	CheckIcon,
-	ChevronDownIcon,
-	ClipboardDocumentIcon,
-	CodeBracketIcon,
-	EyeIcon,
-	MoonIcon,
-	SparklesIcon,
-	SunIcon,
-	SwatchIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { CheckIcon, ChevronDownIcon, ClipboardDocumentIcon, CodeBracketIcon, EyeIcon, MoonIcon, SparklesIcon, SunIcon, SwatchIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
-import {
-	buildThemeCss,
-	contrastRatio,
-	DEFAULT_DARK_PALETTE,
-	deriveSurfacesFromPrimary,
-	generateRandomPalette,
-	listThemes,
-	loadTheme,
-	normalizeHex,
-	previewThemeCss,
-	saveCustomTheme,
-	type ThemeBrightness,
-	type ThemePalette,
-	type ThemeRecord,
-} from "../libs/theme";
+import { buildThemeCss, contrastRatio, DEFAULT_DARK_PALETTE, deriveSurfacesFromPrimary, generateRandomPalette, listThemes, loadTheme, normalizeHex, previewThemeCss, saveCustomTheme, type ThemeBrightness, type ThemePalette, type ThemeRecord } from "../libs/theme";
 import { useSettingsStore } from "../store";
 import { HolyInput } from "./common/HolyAttr";
 import { HolyDynamic, HolyRich } from "./common/HolyRich";
@@ -53,17 +28,7 @@ interface ThemeCreatorProps {
 	onSaved: (saved: ThemeRecord) => void;
 }
 
-const ColorField = ({
-	label,
-	value,
-	onChange,
-	dark,
-}: {
-	label: string;
-	value: string;
-	onChange: (nextHex: string) => void;
-	dark: boolean;
-}) => {
+const ColorField = ({ label, value, onChange, dark }: { label: string; value: string; onChange: (nextHex: string) => void; dark: boolean }) => {
 	const [draft, setDraft] = useState(value);
 	useEffect(() => {
 		setDraft(value);
@@ -83,18 +48,8 @@ const ColorField = ({
 	return (
 		<div className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg ${dark ? "bg-[#ffffff0b]" : "bg-[#0000000d]"}`}>
 			<div className="flex items-center gap-2.5 min-w-0">
-				<label
-					ref={pickerRef}
-					{...pickerAttrs}
-					className="relative size-7 rounded-lg shrink-0 cursor-pointer ring-1 ring-black/25 shadow-sm overflow-hidden"
-					style={{ backgroundColor: value }}
-				>
-					<input
-						type="color"
-						value={normalizeHex(value)}
-						onChange={e => onChange(normalizeHex(e.target.value, value))}
-						className="absolute inset-0 opacity-0 cursor-pointer"
-					/>
+				<label ref={pickerRef} {...pickerAttrs} className="relative size-7 rounded-lg shrink-0 cursor-pointer ring-1 ring-black/25 shadow-sm overflow-hidden" style={{ backgroundColor: value }}>
+					<input type="color" value={normalizeHex(value)} onChange={e => onChange(normalizeHex(e.target.value, value))} className="absolute inset-0 opacity-0 cursor-pointer" />
 				</label>
 				<HolyText as="span" text={label} ellipsis className="text-sm font-medium text-(--text-primary)" />
 			</div>
@@ -110,9 +65,7 @@ const ColorField = ({
 					commitDraft(e.target.value);
 				}}
 				onBlur={() => setDraft(value)}
-				className={`w-22 px-2 py-1 rounded-lg text-xs font-mono font-semibold text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${
-					dark ? "bg-[#00000038]" : "bg-[#ffffffa8]"
-				}`}
+				className={`w-22 px-2 py-1 rounded-lg text-xs font-mono font-semibold text-(--text-primary) outline-none focus:ring-1 focus:ring-(--accent) ${dark ? "bg-[#00000038]" : "bg-[#ffffffa8]"}`}
 			/>
 		</div>
 	);
@@ -196,10 +149,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 
 	const setBrightness = (next: ThemeBrightness) => {
 		setPalette(prev => {
-			const isDefaultText =
-				prev.textPrimary.toLowerCase() === "#ffffff" ||
-				prev.textPrimary.toLowerCase() === "#111111" ||
-				prev.textPrimary.toLowerCase() === "#000000";
+			const isDefaultText = prev.textPrimary.toLowerCase() === "#ffffff" || prev.textPrimary.toLowerCase() === "#111111" || prev.textPrimary.toLowerCase() === "#000000";
 			return {
 				...prev,
 				brightness: next,
@@ -272,17 +222,10 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 	const previewRing = previewIsLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.11)";
 	const previewTextSecondary = `${palette.textPrimary}a5`;
 	const previewTextTertiary = `${palette.textPrimary}75`;
-	const fieldClass = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${
-		appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"
-	}`;
+	const fieldClass = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`;
 
 	const contrastLabel = contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low";
-	const contrastTone =
-		contrast >= 7
-			? "bg-emerald-500/20 text-emerald-400"
-			: contrast >= 4.5
-				? "bg-sky-500/20 text-sky-400"
-				: "bg-amber-500/20 text-amber-400";
+	const contrastTone = contrast >= 7 ? "bg-emerald-500/20 text-emerald-400" : contrast >= 4.5 ? "bg-sky-500/20 text-sky-400" : "bg-amber-500/20 text-amber-400";
 
 	return createPortal(
 		<div
@@ -293,10 +236,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 			}}
 			className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm"
 		>
-			<form
-				onSubmit={handleSave}
-				className="flex flex-col w-full max-w-4xl max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden"
-			>
+			<form onSubmit={handleSave} className="flex flex-col w-full max-w-4xl max-h-[90vh] rounded-xl bg-(--secondary) text-(--text-primary) inset-shadow-(--inset-shadow-primary) shadow-2xl overflow-hidden">
 				{/* Header */}
 				<div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-(--text-quaternary)/25 shrink-0">
 					<div className="flex items-center gap-3 min-w-0">
@@ -309,25 +249,11 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 						</div>
 					</div>
 					<div className="flex items-center gap-2 shrink-0">
-						<button
-							ref={randomRef}
-							{...randomAttrs}
-							type="button"
-							onClick={handleRandomize}
-							className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-								appDark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"
-							}`}
-						>
+						<button ref={randomRef} {...randomAttrs} type="button" onClick={handleRandomize} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${appDark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#00000012] hover:bg-[#00000020]"}`}>
 							<SparklesIcon className="size-4 text-(--accent)" />
 							<HolyText text="Randomize" />
 						</button>
-						<button
-							ref={closeRef}
-							{...closeAttrs}
-							type="button"
-							onClick={onClose}
-							className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150"
-						>
+						<button ref={closeRef} {...closeAttrs} type="button" onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150">
 							<XMarkIcon className="size-5" />
 						</button>
 					</div>
@@ -357,26 +283,13 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 														setSelectedBaseId(theme.id);
 													}}
 													className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-														isSelected
-															? "ring-1 ring-(--accent) bg-(--accent)/18 text-(--text-primary)"
-															: appDark
-																? "bg-[#ffffff0e] hover:bg-[#ffffff1c]"
-																: "bg-[#0000000e] hover:bg-[#0000001a]"
+														isSelected ? "ring-1 ring-(--accent) bg-(--accent)/18 text-(--text-primary)" : appDark ? "bg-[#ffffff0e] hover:bg-[#ffffff1c]" : "bg-[#0000000e] hover:bg-[#0000001a]"
 													}`}
 												>
-													<span
-														className="size-3.5 rounded-full ring-1 ring-black/25 shrink-0"
-														style={{ background: `linear-gradient(135deg, ${theme.palette.primary} 50%, ${theme.palette.accent} 50%)` }}
-													/>
+													<span className="size-3.5 rounded-full ring-1 ring-black/25 shrink-0" style={{ background: `linear-gradient(135deg, ${theme.palette.primary} 50%, ${theme.palette.accent} 50%)` }} />
 													{/* Installed theme name is a data value. */}
 													<span className="max-w-36 truncate">{theme.name}</span>
-													{isActiveTheme && (
-														<HolyText
-															as="span"
-															text="Active"
-															className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-(--accent)/20 text-(--accent)"
-														/>
-													)}
+													{isActiveTheme && <HolyText as="span" text="Active" className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-(--accent)/20 text-(--accent)" />}
 												</button>
 											);
 										})}
@@ -388,37 +301,15 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 								<label className="flex flex-col gap-1.5">
 									<HolyText as="span" text="Theme Name" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<HolyInput
-										placeholder="Midnight Neon"
-										aria-label="Theme name"
-										value={name}
-										maxLength={40}
-										required
-										onChange={e => setName(e.target.value)}
-										className={fieldClass}
-									/>
+									<HolyInput placeholder="Midnight Neon" aria-label="Theme name" value={name} maxLength={40} required onChange={e => setName(e.target.value)} className={fieldClass} />
 								</label>
 								<label className="flex flex-col gap-1.5">
 									<HolyText as="span" text="Author" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<HolyInput
-										placeholder="Your name"
-										aria-label="Author"
-										value={author}
-										maxLength={32}
-										onChange={e => setAuthor(e.target.value)}
-										className={fieldClass}
-									/>
+									<HolyInput placeholder="Your name" aria-label="Author" value={author} maxLength={32} onChange={e => setAuthor(e.target.value)} className={fieldClass} />
 								</label>
 								<label className="flex flex-col gap-1.5 sm:col-span-2">
 									<HolyText as="span" text="Description" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<HolyInput
-										placeholder="A short note about your theme"
-										aria-label="Description"
-										value={description}
-										maxLength={100}
-										onChange={e => setDescription(e.target.value)}
-										className={fieldClass}
-									/>
+									<HolyInput placeholder="A short note about your theme" aria-label="Description" value={description} maxLength={100} onChange={e => setDescription(e.target.value)} className={fieldClass} />
 								</label>
 							</div>
 
@@ -426,18 +317,12 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<div className="flex items-center gap-2">
 									<HolyText as="span" text="Mode" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<SlidingPillGroup
-										value={palette.brightness}
-										className={`flex p-1 rounded-lg gap-1 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000012]"}`}
-										thumbClassName="rounded-lg bg-(--accent)"
-									>
+									<SlidingPillGroup value={palette.brightness} className={`flex p-1 rounded-lg gap-1 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000012]"}`} thumbClassName="rounded-lg bg-(--accent)">
 										<button
 											type="button"
 											data-pill-value="dark"
 											onClick={() => setBrightness("dark")}
-											className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-												palette.brightness === "dark" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-											}`}
+											className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 ${palette.brightness === "dark" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 										>
 											<MoonIcon className="size-3.5" />
 											<HolyText text="Dark" />
@@ -446,9 +331,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 											type="button"
 											data-pill-value="light"
 											onClick={() => setBrightness("light")}
-											className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 ${
-												palette.brightness === "light" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-											}`}
+											className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 ${palette.brightness === "light" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 										>
 											<SunIcon className="size-3.5" />
 											<HolyText text="Light" />
@@ -456,13 +339,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 									</SlidingPillGroup>
 								</div>
 
-								<button
-									ref={autoRef}
-									{...autoAttrs}
-									type="button"
-									onClick={handleAutoSurfaces}
-									className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-(--accent) bg-(--accent)/12 hover:bg-(--accent)/22 cursor-pointer duration-150"
-								>
+								<button ref={autoRef} {...autoAttrs} type="button" onClick={handleAutoSurfaces} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-(--accent) bg-(--accent)/12 hover:bg-(--accent)/22 cursor-pointer duration-150">
 									<SparklesIcon className="size-3.5" />
 									<HolyText text="Auto-balance surfaces" />
 								</button>
@@ -500,35 +377,17 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 							{/* Advanced CSS */}
 							<div className="flex flex-col gap-2">
 								<div className="flex items-center justify-between">
-									<button
-										type="button"
-										onClick={() => setShowAdvanced(v => !v)}
-										className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150"
-									>
+									<button type="button" onClick={() => setShowAdvanced(v => !v)} className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer duration-150">
 										<CodeBracketIcon className="size-4" />
 										<HolyText text="Advanced CSS" />
 										<ChevronDownIcon className={`size-3.5 duration-200 ${showAdvanced ? "rotate-180" : ""}`} />
 									</button>
-									<button
-										type="button"
-										onClick={handleCopyCss}
-										className="flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150"
-									>
+									<button type="button" onClick={handleCopyCss} className="flex items-center gap-1 text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150">
 										{copiedCss ? <CheckIcon className="size-3.5 text-emerald-400" /> : <ClipboardDocumentIcon className="size-3.5" />}
 										<HolyText text={copiedCss ? "Copied CSS" : "Copy CSS"} />
 									</button>
 								</div>
-								{showAdvanced && (
-									<textarea
-										ref={extraCssRef}
-										{...extraCssAttrs}
-										rows={4}
-										spellCheck={false}
-										value={extraCss}
-										onChange={e => setExtraCss(e.target.value)}
-										className={`${fieldClass} font-mono text-xs resize-y`}
-									/>
-								)}
+								{showAdvanced && <textarea ref={extraCssRef} {...extraCssAttrs} rows={4} spellCheck={false} value={extraCss} onChange={e => setExtraCss(e.target.value)} className={`${fieldClass} font-mono text-xs resize-y`} />}
 							</div>
 						</div>
 
@@ -540,34 +399,17 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 									<EyeIcon className="size-3.5 text-(--accent)" />
 									<HolyText as="span" text="Preview on app" className="text-xs font-semibold text-(--text-secondary)" />
 									<input type="checkbox" checked={livePreview} onChange={() => setLivePreview(v => !v)} className="sr-only" />
-									<span
-										className={`relative inline-block w-9 h-5 rounded-full transition-colors duration-200 ${
-											livePreview ? "bg-(--accent)" : appDark ? "bg-[#ffffff18]" : "bg-[#00000022]"
-										}`}
-									>
-										<span
-											className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200 ${
-												livePreview ? "translate-x-4" : ""
-											}`}
-										/>
+									<span className={`relative inline-block w-9 h-5 rounded-full transition-colors duration-200 ${livePreview ? "bg-(--accent)" : appDark ? "bg-[#ffffff18]" : "bg-[#00000022]"}`}>
+										<span className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200 ${livePreview ? "translate-x-4" : ""}`} />
 									</span>
 								</label>
 							</div>
 
 							{/* Full interactive mockup using draft palette colors directly */}
-							<div
-								className="rounded-xl p-3 flex flex-col gap-2.5 shadow-xl select-none"
-								style={{ backgroundColor: palette.primary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-							>
+							<div className="rounded-xl p-3 flex flex-col gap-2.5 shadow-xl select-none" style={{ backgroundColor: palette.primary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
 								{/* Mock Topbar */}
-								<div
-									className="flex items-center gap-2 px-2.5 py-2 rounded-lg"
-									style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-								>
-									<span
-										className="size-5 rounded-full shrink-0 flex items-center justify-center text-[10px] font-black text-white shadow-sm"
-										style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }}
-									>
+								<div className="flex items-center gap-2 px-2.5 py-2 rounded-lg" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
+									<span className="size-5 rounded-full shrink-0 flex items-center justify-center text-[10px] font-black text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${palette.logoPrimary}, ${palette.logoSecondary})` }}>
 										F
 									</span>
 									<div
@@ -586,10 +428,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 								{/* Mock Body + Sidebar */}
 								<div className="grid grid-cols-[1fr_92px] gap-2.5">
 									{/* Main Content Area */}
-									<div
-										className="rounded-lg p-3 flex flex-col gap-3"
-										style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-									>
+									<div className="rounded-lg p-3 flex flex-col gap-3" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
 										<div className="flex flex-col gap-1">
 											<span className="text-sm font-bold truncate" style={{ color: palette.textPrimary }}>
 												{name.trim() || "Untitled Theme"}
@@ -602,11 +441,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 										{/* Mini tiles */}
 										<div className="grid grid-cols-3 gap-1.5">
 											{[palette.accent, palette.logoPrimary, palette.logoSecondary].map((c, idx) => (
-												<div
-													key={idx}
-													className="h-10 rounded-lg p-1.5 flex items-end"
-													style={{ backgroundColor: palette.tertiary }}
-												>
+												<div key={idx} className="h-10 rounded-lg p-1.5 flex items-end" style={{ backgroundColor: palette.tertiary }}>
 													<span className="size-3.5 rounded-md" style={{ backgroundColor: c }} />
 												</div>
 											))}
@@ -618,10 +453,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 												<span className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white" style={{ backgroundColor: palette.accent }}>
 													<HolyText text="Apply" />
 												</span>
-												<span
-													className="px-2.5 py-1 rounded-lg text-[11px] font-semibold"
-													style={{ backgroundColor: palette.tertiary, color: palette.textPrimary }}
-												>
+												<span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold" style={{ backgroundColor: palette.tertiary, color: palette.textPrimary }}>
 													<HolyText text="Cancel" />
 												</span>
 											</div>
@@ -633,31 +465,19 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 									</div>
 
 									{/* Mock Right Tabs Panel (matches Fracital's real tab pills: --accent-opaque active, muted inactive) */}
-									<div
-										className="rounded-lg p-2 flex flex-col gap-1.5"
-										style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}
-									>
+									<div className="rounded-lg p-2 flex flex-col gap-1.5" style={{ backgroundColor: palette.secondary, boxShadow: `inset 0 0 0 1px ${previewRing}` }}>
 										{/* Active tab */}
-										<div
-											className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg"
-											style={{ backgroundColor: `${palette.accent}a5`, color: palette.textPrimary }}
-										>
+										<div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg" style={{ backgroundColor: `${palette.accent}a5`, color: palette.textPrimary }}>
 											<span className="size-2 rounded-full shrink-0 bg-white/85" />
 											<span className="h-1.5 flex-1 rounded-full bg-white/85" />
 										</div>
 										{/* Inactive tab 1 */}
-										<div
-											className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg"
-											style={{ backgroundColor: previewIsLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}
-										>
+										<div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg" style={{ backgroundColor: previewIsLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}>
 											<span className="size-2 rounded-full shrink-0" style={{ backgroundColor: previewTextTertiary }} />
 											<span className="h-1.5 w-8 rounded-full" style={{ backgroundColor: previewTextTertiary }} />
 										</div>
 										{/* Inactive tab 2 */}
-										<div
-											className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg"
-											style={{ backgroundColor: previewIsLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}
-										>
+										<div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg" style={{ backgroundColor: previewIsLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)" }}>
 											<span className="size-2 rounded-full shrink-0" style={{ backgroundColor: previewTextTertiary }} />
 											<span className="h-1.5 w-6 rounded-full" style={{ backgroundColor: previewTextTertiary }} />
 										</div>
@@ -679,16 +499,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 									Palette swatches (<HolyDynamic>{palette.brightness}</HolyDynamic>)
 								</HolyRich>
 								<div className="grid grid-cols-8 gap-1.5">
-									{[
-										palette.primary,
-										palette.secondary,
-										palette.tertiary,
-										palette.quaternary,
-										palette.accent,
-										palette.logoPrimary,
-										palette.logoSecondary,
-										palette.textPrimary,
-									].map((hex, i) => (
+									{[palette.primary, palette.secondary, palette.tertiary, palette.quaternary, palette.accent, palette.logoPrimary, palette.logoSecondary, palette.textPrimary].map((hex, i) => (
 										<div key={`${hex}-${i}`} className="h-6 rounded-lg ring-1 ring-black/25" style={{ backgroundColor: hex }} />
 									))}
 								</div>
@@ -699,26 +510,12 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 
 				{/* Footer */}
 				<div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-(--text-quaternary)/25 shrink-0">
-					<div className="min-w-0">
-						{error ? (
-							<span className="text-xs font-semibold text-red-400">{error}</span>
-						) : (
-							<HolyText as="span" text="Saved locally in your /themes folder." className="text-xs text-(--text-tertiary)" />
-						)}
-					</div>
+					<div className="min-w-0">{error ? <span className="text-xs font-semibold text-red-400">{error}</span> : <HolyText as="span" text="Saved locally in your /themes folder." className="text-xs text-(--text-tertiary)" />}</div>
 					<div className="flex items-center gap-2 shrink-0">
-						<button
-							type="button"
-							onClick={onClose}
-							className="px-4 py-2 rounded-lg text-sm font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150">
 							<HolyText text="Cancel" />
 						</button>
-						<button
-							type="submit"
-							disabled={!name.trim() || saving}
-							className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer disabled:cursor-default duration-150"
-						>
+						<button type="submit" disabled={!name.trim() || saving} className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer disabled:cursor-default duration-150">
 							<HolyText text={saving ? "Saving..." : editing ? "Save Changes" : "Save & Apply"} />
 						</button>
 					</div>

@@ -1,18 +1,6 @@
 import { faLastfm } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-	ArrowUpTrayIcon,
-	ChartBarIcon,
-	EllipsisHorizontalIcon,
-	HeartIcon,
-	ListBulletIcon,
-	MagnifyingGlassIcon,
-	MusicalNoteIcon,
-	PlayIcon,
-	PlusIcon,
-	UserCircleIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowUpTrayIcon, ChartBarIcon, EllipsisHorizontalIcon, HeartIcon, ListBulletIcon, MagnifyingGlassIcon, MusicalNoteIcon, PlayIcon, PlusIcon, UserCircleIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useMemo, useState } from "react";
 import { ArtistLinks, TitleLink } from "../components/ArtistLinks";
@@ -199,10 +187,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 	const filteredSavedAlbums = useMemo(() => savedAlbums.filter(a => matches(`${a.title} ${a.artist}`)), [savedAlbums, q]);
 	const filteredFollowed = useMemo(() => followed.filter(a => matches(a.name)), [followed, q]);
 	const uploadTracks = uploads?.tracks ?? [];
-	const filteredUploads = useMemo(
-		() => uploadTracks.filter(u => matches(`${u.title} ${formatArtistsText(u.artists)} ${u.album || ""}`)),
-		[uploadTracks, q]
-	);
+	const filteredUploads = useMemo(() => uploadTracks.filter(u => matches(`${u.title} ${formatArtistsText(u.artists)} ${u.album || ""}`)), [uploadTracks, q]);
 	const topTracks = data.topTracks ?? [];
 	const filteredTopTracks = useMemo(() => topTracks.filter(t => matches(`${t.title} ${t.artist}`)), [topTracks, q]);
 	const topArtists = data.topArtists ?? [];
@@ -360,21 +345,12 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 	}
 
 	// ==================== LIBRARY HUB MODE (Option 1: Tabs + Pins) ====================
-	const cardBorder = dark
-		? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]"
-		: "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]";
+	const cardBorder = dark ? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]" : "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]";
 	const staticCard = dark ? "bg-[#ffffff07] border-[#ffffff18]" : "bg-[#00000007] border-[#00000018]";
 	const rowHover = dark ? "hover:bg-[#ffffff0d]" : "hover:bg-[#0000000a]";
 	const rowDivider = dark ? "divide-[#ffffff10]" : "divide-[#00000012]";
-	const secondaryBtn = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-		dark
-			? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)"
-			: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
-	}`;
-	const countBadge = (active: boolean) =>
-		`px-1.5 py-0.5 rounded-md text-[11px] leading-none tabular-nums ${
-			active ? "bg-white/20 text-white" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"
-		}`;
+	const secondaryBtn = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"}`;
+	const countBadge = (active: boolean) => `px-1.5 py-0.5 rounded-md text-[11px] leading-none tabular-nums ${active ? "bg-white/20 text-white" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"}`;
 	const songCountLabel = (n: number) => <HolyText text={`${n} ${n === 1 ? "song" : "songs"}`} />;
 	const periodLabel = PERIODS.find(p => p.id === period)?.label ?? "6 months";
 
@@ -484,11 +460,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 						{song.album && !/^unknown album$/i.test(song.album) ? ` · ${song.album}` : ""}
 					</span>
 				</div>
-				{fmt && (
-					<span className={`hidden @tab-sm/tab:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-						{fmt}
-					</span>
-				)}
+				{fmt && <span className={`hidden @tab-sm/tab:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{fmt}</span>}
 				<PlayCount title={song.title} artist={song.artists} skeleton={false} className="text-xs text-(--text-tertiary) shrink-0" />
 				<button
 					ref={index === 0 ? uploadOptionsRef : undefined}
@@ -507,11 +479,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 	};
 
 	const renderAlbumCard = (a: { title: string; artist: string; artwork: string; userPlays?: number }, key: string) => (
-		<div
-			key={key}
-			onClick={() => onOpenAlbum(a.title, a.artist)}
-			className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${cardBorder}`}
-		>
+		<div key={key} onClick={() => onOpenAlbum(a.title, a.artist)} className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${cardBorder}`}>
 			<div className="relative aspect-square bg-(--tertiary) overflow-hidden">
 				{a.artwork ? (
 					<img src={a.artwork} alt="" className="size-full object-cover group-hover:scale-[1.03] duration-200" loading="lazy" />
@@ -541,11 +509,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 	);
 
 	const renderArtistCard = (artist: LibraryArtist, key: string, meta?: React.ReactNode) => (
-		<div
-			key={key}
-			onClick={() => onOpenArtist(artist.name)}
-			className={`group flex flex-col items-center gap-2 p-3 rounded-xl cursor-pointer duration-150 border text-center ${cardBorder}`}
-		>
+		<div key={key} onClick={() => onOpenArtist(artist.name)} className={`group flex flex-col items-center gap-2 p-3 rounded-xl cursor-pointer duration-150 border text-center ${cardBorder}`}>
 			{artist.picture ? (
 				<img src={artist.picture} alt={artist.name} title={artist.name} className={`size-20 rounded-full object-cover bg-(--tertiary) border ${dark ? "border-[#ffffff18]" : "border-[#00000018]"}`} loading="lazy" />
 			) : (
@@ -593,11 +557,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 	const activeTab: HubTab = tabs.some(t => t.id === hubTab) ? hubTab : "overview";
 
 	const periodControl = username ? (
-		<SlidingPillGroup
-			value={period}
-			className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`}
-			thumbClassName="rounded-md bg-(--accent)"
-		>
+		<SlidingPillGroup value={period} className={`inline-flex p-1 rounded-lg gap-0.5 ${dark ? "bg-[#ffffff0e]" : "bg-[#00000012]"}`} thumbClassName="rounded-md bg-(--accent)">
 			{PERIODS.map(p => (
 				<button
 					key={p.id}
@@ -607,9 +567,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 						setPeriod(p.id);
 						localStorage.setItem("fracital:lastfm-period", p.id);
 					}}
-					className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 whitespace-nowrap ${
-						period === p.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-					}`}
+					className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 whitespace-nowrap ${period === p.id ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 				>
 					<HolyText text={p.label} />
 				</button>
@@ -634,13 +592,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 				<div className="flex flex-wrap items-center gap-2.5">
 					<HolyText as="h1" className="text-2xl @tab-sm/tab:text-3xl font-bold text-(--text-primary)" text="My Music" />
 					{username && (
-						<span
-							className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${
-								service === "listenbrainz"
-									? "bg-[#eb743b]/15 border-[#eb743b]/30 text-[#f59767]"
-									: "bg-[#d51007]/15 border-[#d51007]/30 text-[#ff6b63]"
-							}`}
-						>
+						<span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${service === "listenbrainz" ? "bg-[#eb743b]/15 border-[#eb743b]/30 text-[#f59767]" : "bg-[#d51007]/15 border-[#d51007]/30 text-[#ff6b63]"}`}>
 							{service === "listenbrainz" ? <MusicalNoteIcon className="size-3.5" /> : <FontAwesomeIcon icon={faLastfm} className="size-3.5" />}
 							<span>{service === "listenbrainz" ? username : `@${username}`}</span>
 						</span>
@@ -648,11 +600,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 				</div>
 
 				<div className="flex flex-wrap items-center gap-2">
-					<div
-						className={`flex items-center gap-2 w-52 @tab-sm/tab:w-56 px-3 py-2 rounded-lg duration-150 ${
-							dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"
-						}`}
-					>
+					<div className={`flex items-center gap-2 w-52 @tab-sm/tab:w-56 px-3 py-2 rounded-lg duration-150 ${dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
 						<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
 						{/* User's filter query: a form value. */}
 						<input
@@ -686,11 +634,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 							type="button"
 							onClick={() => setHubTab(t.id)}
 							className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-								active
-									? "bg-(--accent) text-white border-(--accent)"
-									: dark
-										? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff14] text-(--text-secondary) hover:text-(--text-primary)"
-										: "bg-[#0000000a] hover:bg-[#00000014] border-[#00000014] text-(--text-secondary) hover:text-(--text-primary)"
+								active ? "bg-(--accent) text-white border-(--accent)" : dark ? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff14] text-(--text-secondary) hover:text-(--text-primary)" : "bg-[#0000000a] hover:bg-[#00000014] border-[#00000014] text-(--text-secondary) hover:text-(--text-primary)"
 							}`}
 						>
 							<HolyText text={t.label} />
@@ -717,11 +661,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									</button>
 								)}
 								{uploads && (
-									<button
-										type="button"
-										onClick={uploads.onGoToUpload}
-										className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-									>
+									<button type="button" onClick={uploads.onGoToUpload} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 										<ArrowUpTrayIcon className="size-3.5" />
 										<HolyText text="Upload Music" />
 									</button>
@@ -785,9 +725,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 										<div className="text-sm font-bold text-(--text-primary) truncate">
 											<HolyText text="Top Songs" /> ({periodLabel})
 										</div>
-										<div className="text-xs text-(--text-tertiary) truncate">
-											{service === "listenbrainz" ? `ListenBrainz · ${username}` : `Last.fm · @${username}`}
-										</div>
+										<div className="text-xs text-(--text-tertiary) truncate">{service === "listenbrainz" ? `ListenBrainz · ${username}` : `Last.fm · @${username}`}</div>
 									</div>
 								</div>
 							)}
@@ -809,9 +747,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 											<HolyText text="Play All" />
 										</button>
 									</div>
-									<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-										{filteredTopTracks.slice(0, 6).map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true, showYouPlays: true }))}
-									</div>
+									<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredTopTracks.slice(0, 6).map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true, showYouPlays: true }))}</div>
 								</section>
 							)}
 
@@ -838,20 +774,14 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									</div>
 
 									{filteredUploads.length > 0 ? (
-										<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-											{filteredUploads.slice(0, 6).map((song, i) => renderUploadRow(song, i))}
-										</div>
+										<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredUploads.slice(0, 6).map((song, i) => renderUploadRow(song, i))}</div>
 									) : q ? (
 										showEmptyFilter("uploads")
 									) : (
 										<div className={`flex flex-col items-center justify-center py-10 px-5 rounded-xl border text-center gap-2.5 ${staticCard}`}>
 											<MusicalNoteIcon className="size-8 text-(--text-tertiary)" />
 											<HolyText as="p" className="text-xs text-(--text-secondary)" text="No local tracks uploaded yet." />
-											<button
-												type="button"
-												onClick={uploads.onGoToUpload}
-												className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-											>
+											<button type="button" onClick={uploads.onGoToUpload} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 												<ArrowUpTrayIcon className="size-3.5" />
 												<HolyText text="Upload Music" />
 											</button>
@@ -882,9 +812,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									)}
 								</div>
 							</div>
-							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-								{filteredSavedTracks.slice(0, 6).map((t, i, list) => renderTrackTableRow(t, i, list))}
-							</div>
+							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredSavedTracks.slice(0, 6).map((t, i, list) => renderTrackTableRow(t, i, list))}</div>
 						</section>
 					)}
 
@@ -902,11 +830,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									</button>
 								)}
 							</div>
-							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">
-								{filteredSavedAlbums.slice(0, 6).map(a =>
-									renderAlbumCard({ title: a.title.replace(/\s*-\s*(Single|EP)\s*$/i, ""), artist: a.artist, artwork: a.artwork }, a.id)
-								)}
-							</div>
+							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">{filteredSavedAlbums.slice(0, 6).map(a => renderAlbumCard({ title: a.title.replace(/\s*-\s*(Single|EP)\s*$/i, ""), artist: a.artist, artwork: a.artwork }, a.id))}</div>
 						</section>
 					)}
 
@@ -924,9 +848,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									</button>
 								)}
 							</div>
-							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">
-								{filteredFollowed.slice(0, 6).map(a => renderArtistCard({ name: a.name, picture: a.picture }, a.id))}
-							</div>
+							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">{filteredFollowed.slice(0, 6).map(a => renderArtistCard({ name: a.name, picture: a.picture }, a.id))}</div>
 						</section>
 					)}
 				</div>
@@ -943,18 +865,14 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 							</div>,
 							<HolyText text="Liked Songs" />,
 							songCountLabel(likedCount),
-							() => onOpenPlaylist("liked")
+							() => onOpenPlaylist("liked"),
 						)}
-					{filteredPlaylists.map(p =>
-						renderPlaylistCard(p.id, renderPlaylistArt(p.artwork, "size-10"), p.name, songCountLabel(p.count), () => onOpenPlaylist(p.id))
-					)}
+					{filteredPlaylists.map(p => renderPlaylistCard(p.id, renderPlaylistArt(p.artwork, "size-10"), p.name, songCountLabel(p.count), () => onOpenPlaylist(p.id)))}
 					<button
 						type="button"
 						onClick={openNewPlaylist}
 						className={`flex flex-col items-center justify-center gap-2 p-6 rounded-xl border-2 border-dashed cursor-pointer duration-150 min-h-48 ${
-							dark
-								? "border-[#ffffff24] hover:border-(--accent) bg-[#ffffff04] hover:bg-(--accent)/10 text-(--text-secondary) hover:text-(--text-primary)"
-								: "border-[#00000024] hover:border-(--accent) bg-[#00000004] hover:bg-(--accent)/10 text-(--text-secondary) hover:text-(--text-primary)"
+							dark ? "border-[#ffffff24] hover:border-(--accent) bg-[#ffffff04] hover:bg-(--accent)/10 text-(--text-secondary) hover:text-(--text-primary)" : "border-[#00000024] hover:border-(--accent) bg-[#00000004] hover:bg-(--accent)/10 text-(--text-secondary) hover:text-(--text-primary)"
 						}`}
 					>
 						<PlusIcon className="size-8 text-(--text-tertiary)" />
@@ -973,20 +891,14 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 							<span className={countBadge(false)}>{filteredSavedTracks.length}</span>
 						</div>
 						{filteredSavedTracks.length > 0 && (
-							<button
-								type="button"
-								onClick={() => onPlayList(filteredSavedTracks, 0)}
-								className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => onPlayList(filteredSavedTracks, 0)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<PlayIcon className="size-3.5" />
 								<HolyText text="Play All" />
 							</button>
 						)}
 					</div>
 					{filteredSavedTracks.length > 0 ? (
-						<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-							{filteredSavedTracks.map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true }))}
-						</div>
+						<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredSavedTracks.map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true }))}</div>
 					) : q ? (
 						showEmptyFilter("saved songs")
 					) : (
@@ -1003,11 +915,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 			{activeTab === "albums" && me && (
 				<section className="flex flex-col gap-3">
 					{filteredSavedAlbums.length > 0 ? (
-						<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-5 gap-3.5">
-							{filteredSavedAlbums.map(a =>
-								renderAlbumCard({ title: a.title.replace(/\s*-\s*(Single|EP)\s*$/i, ""), artist: a.artist, artwork: a.artwork }, a.id)
-							)}
-						</div>
+						<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-5 gap-3.5">{filteredSavedAlbums.map(a => renderAlbumCard({ title: a.title.replace(/\s*-\s*(Single|EP)\s*$/i, ""), artist: a.artist, artwork: a.artwork }, a.id))}</div>
 					) : q ? (
 						showEmptyFilter("albums")
 					) : (
@@ -1024,9 +932,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 			{activeTab === "artists" && me && (
 				<section className="flex flex-col gap-3">
 					{filteredFollowed.length > 0 ? (
-						<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3.5">
-							{filteredFollowed.map(a => renderArtistCard({ name: a.name, picture: a.picture }, a.id))}
-						</div>
+						<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3.5">{filteredFollowed.map(a => renderArtistCard({ name: a.name, picture: a.picture }, a.id))}</div>
 					) : q ? (
 						showEmptyFilter("artists")
 					) : (
@@ -1054,20 +960,14 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									<HolyText text="Play All" />
 								</button>
 							)}
-							<button
-								type="button"
-								onClick={uploads.onGoToUpload}
-								className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={uploads.onGoToUpload} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<ArrowUpTrayIcon className="size-3.5" />
 								<HolyText text="Upload Music" />
 							</button>
 						</div>
 					</div>
 					{filteredUploads.length > 0 ? (
-						<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-							{filteredUploads.map((song, i) => renderUploadRow(song, i))}
-						</div>
+						<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredUploads.map((song, i) => renderUploadRow(song, i))}</div>
 					) : q ? (
 						showEmptyFilter("uploads")
 					) : (
@@ -1077,11 +977,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 								<HolyText as="h3" className="text-sm font-bold text-(--text-primary)" text="No uploads yet" />
 								<HolyText as="p" className="text-xs text-(--text-secondary)" text="Import MP3, FLAC, WAV, OGG, or M4A tracks into your personal library." />
 							</div>
-							<button
-								type="button"
-								onClick={uploads.onGoToUpload}
-								className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={uploads.onGoToUpload} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<ArrowUpTrayIcon className="size-3.5" />
 								<HolyText text="Upload Music" />
 							</button>
@@ -1126,9 +1022,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									<HolyText text="Play All" />
 								</button>
 							</div>
-							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-								{filteredTopTracks.slice(0, 15).map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true, showYouPlays: true }))}
-							</div>
+							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredTopTracks.slice(0, 15).map((t, i, list) => renderTrackTableRow(t, i, list, { showRank: true, showYouPlays: true }))}</div>
 						</section>
 					)}
 
@@ -1148,8 +1042,8 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 											<span className="tabular-nums">
 												{formatCount(a.userPlays)} <HolyText text="plays" />
 											</span>
-										) : undefined
-									)
+										) : undefined,
+									),
 								)}
 							</div>
 						</section>
@@ -1162,9 +1056,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 								<HolyText as="h2" className="text-base font-bold text-(--text-primary)" text="Your Top Albums" />
 								<span className={countBadge(false)}>{periodLabel}</span>
 							</div>
-							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">
-								{filteredTopAlbums.map(a => renderAlbumCard(a, `${a.artist}|${a.title}`))}
-							</div>
+							<div className="grid grid-cols-2 @tab-sm/tab:grid-cols-3 @tab-md/tab:grid-cols-4 @tab-lg/tab:grid-cols-6 gap-3">{filteredTopAlbums.map(a => renderAlbumCard(a, `${a.artist}|${a.title}`))}</div>
 						</section>
 					)}
 
@@ -1181,9 +1073,7 @@ export const YourLibrary = ({ mode, dark, onPlayList, onOpenArtist, onOpenAlbum,
 									<HolyText text="Play All" />
 								</button>
 							</div>
-							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>
-								{filteredLovedTracks.slice(0, 12).map((t, i, list) => renderTrackTableRow(t, i, list))}
-							</div>
+							<div className={`rounded-xl border overflow-hidden divide-y ${staticCard} ${rowDivider}`}>{filteredLovedTracks.slice(0, 12).map((t, i, list) => renderTrackTableRow(t, i, list))}</div>
 						</section>
 					)}
 				</div>

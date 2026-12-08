@@ -1,26 +1,8 @@
-import {
-	ArrowTopRightOnSquareIcon,
-	CheckCircleIcon,
-	ExclamationCircleIcon,
-	ExclamationTriangleIcon,
-	InformationCircleIcon,
-	MegaphoneIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationCircleIcon, ExclamationTriangleIcon, InformationCircleIcon, MegaphoneIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
-import {
-	ANNOUNCEMENT_TONE_META,
-	ANNOUNCEMENTS_CHANGED_EVENT,
-	type AnnouncementTargetView,
-	type AnnouncementTone,
-	fetchLiveAnnouncements,
-	isSafeAnnouncementActionUrl,
-	matchesAnnouncementView,
-	type PublicAnnouncement,
-	resolveAnnouncementView,
-} from "../libs/announcements";
+import { ANNOUNCEMENT_TONE_META, ANNOUNCEMENTS_CHANGED_EVENT, type AnnouncementTargetView, type AnnouncementTone, fetchLiveAnnouncements, isSafeAnnouncementActionUrl, matchesAnnouncementView, type PublicAnnouncement, resolveAnnouncementView } from "../libs/announcements";
 import { readBootAccount } from "../libs/bootCache";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useSettingsStore, useTabsStore } from "../store";
@@ -140,9 +122,7 @@ export const AnnouncementToastCard = ({
 		<div
 			role={preview ? undefined : "status"}
 			aria-live={preview ? undefined : "polite"}
-			className={`relative overflow-hidden rounded-xl border transition-all duration-200 ${
-				preview || inline ? "w-full" : "media-toast-in w-[calc(100vw-2rem)] max-w-sm pointer-events-auto shadow-2xl backdrop-blur-md"
-			} ${dark ? "bg-(--secondary)/95 border-[#ffffff20]" : "bg-(--secondary)/95 border-[#0000001e]"}`}
+			className={`relative overflow-hidden rounded-xl border transition-all duration-200 ${preview || inline ? "w-full" : "media-toast-in w-[calc(100vw-2rem)] max-w-sm pointer-events-auto shadow-2xl backdrop-blur-md"} ${dark ? "bg-(--secondary)/95 border-[#ffffff20]" : "bg-(--secondary)/95 border-[#0000001e]"}`}
 		>
 			{/* Left tone strip */}
 			<span aria-hidden="true" className="absolute inset-y-0 left-0 w-1" style={{ background: color }} />
@@ -155,13 +135,7 @@ export const AnnouncementToastCard = ({
 					<div className="flex items-start justify-between gap-2">
 						<h3 className="text-sm font-bold text-(--text-primary) leading-snug break-words">{item.title}</h3>
 						{item.dismissible && (
-							<button
-								ref={closeRef}
-								{...closeAttrs}
-								type="button"
-								onClick={onDismiss}
-								className={`p-1 -mr-1 -mt-0.5 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-							>
+							<button ref={closeRef} {...closeAttrs} type="button" onClick={onDismiss} className={`p-1 -mr-1 -mt-0.5 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 								<XMarkIcon className="size-4" />
 							</button>
 						)}
@@ -169,12 +143,7 @@ export const AnnouncementToastCard = ({
 					{item.message && <p className="mt-1 text-xs text-(--text-secondary) leading-relaxed whitespace-pre-wrap break-words">{item.message}</p>}
 					{item.actionLabel && item.actionUrl && isSafeAnnouncementActionUrl(item.actionUrl) && (
 						<div className="mt-2.5 flex items-center gap-2">
-							<button
-								type="button"
-								onClick={onAction}
-								className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 hover:brightness-110"
-								style={{ backgroundColor: color, color: "#0b0b0e" }}
-							>
+							<button type="button" onClick={onAction} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 hover:brightness-110" style={{ backgroundColor: color, color: "#0b0b0e" }}>
 								<span>{item.actionLabel}</span>
 								<ArrowTopRightOnSquareIcon className="size-3.5" />
 							</button>
@@ -224,24 +193,13 @@ export const AnnouncementBannerBar = ({
 				{item.message && <span className="text-xs text-(--text-secondary) leading-snug break-words">{item.message}</span>}
 			</div>
 			{item.actionLabel && item.actionUrl && isSafeAnnouncementActionUrl(item.actionUrl) && (
-				<button
-					type="button"
-					onClick={onAction}
-					className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 duration-150 hover:brightness-110"
-					style={{ backgroundColor: color, color: "#0b0b0e" }}
-				>
+				<button type="button" onClick={onAction} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 duration-150 hover:brightness-110" style={{ backgroundColor: color, color: "#0b0b0e" }}>
 					<span>{item.actionLabel}</span>
 					<ArrowTopRightOnSquareIcon className="size-3" />
 				</button>
 			)}
 			{item.dismissible && (
-				<button
-					ref={closeRef}
-					{...closeAttrs}
-					type="button"
-					onClick={onDismiss}
-					className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-				>
+				<button ref={closeRef} {...closeAttrs} type="button" onClick={onDismiss} className={`p-1 rounded-lg text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 					<XMarkIcon className="size-4" />
 				</button>
 			)}
@@ -252,19 +210,7 @@ export const AnnouncementBannerBar = ({
 /**
  * Full-width bar pinned at the very upmost top of the app window (above Shell).
  */
-export const AnnouncementTopRibbon = ({
-	item,
-	dark,
-	onDismiss,
-	onAction,
-	preview = false,
-}: {
-	item: Pick<PublicAnnouncement, "title" | "message" | "tone" | "accent" | "actionLabel" | "actionUrl" | "dismissible">;
-	dark: boolean;
-	onDismiss?: () => void;
-	onAction?: () => void;
-	preview?: boolean;
-}) => {
+export const AnnouncementTopRibbon = ({ item, dark, onDismiss, onAction, preview = false }: { item: Pick<PublicAnnouncement, "title" | "message" | "tone" | "accent" | "actionLabel" | "actionUrl" | "dismissible">; dark: boolean; onDismiss?: () => void; onAction?: () => void; preview?: boolean }) => {
 	const color = toneColor(item.tone, item.accent);
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ "aria-label": "Dismiss announcement" });
 
@@ -272,9 +218,7 @@ export const AnnouncementTopRibbon = ({
 		<div
 			role={preview ? undefined : "status"}
 			aria-live={preview ? undefined : "polite"}
-			className={`relative w-full overflow-hidden border-b px-3.5 py-2 flex items-center justify-center gap-2.5 ${preview ? "rounded-xl border" : ""} ${
-				dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#00000018]"
-			}`}
+			className={`relative w-full overflow-hidden border-b px-3.5 py-2 flex items-center justify-center gap-2.5 ${preview ? "rounded-xl border" : ""} ${dark ? "bg-(--secondary) border-[#ffffff18]" : "bg-(--secondary) border-[#00000018]"}`}
 			style={{
 				backgroundImage: `linear-gradient(90deg, ${color}${dark ? "22" : "1c"} 0%, ${color}${dark ? "10" : "0c"} 50%, ${color}${dark ? "22" : "1c"} 100%)`,
 			}}
@@ -287,24 +231,13 @@ export const AnnouncementTopRibbon = ({
 				{item.message && <span className="text-xs text-(--text-secondary) leading-snug break-words">{item.message}</span>}
 			</div>
 			{item.actionLabel && item.actionUrl && isSafeAnnouncementActionUrl(item.actionUrl) && (
-				<button
-					type="button"
-					onClick={onAction}
-					className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold cursor-pointer shrink-0 duration-150 hover:brightness-110"
-					style={{ backgroundColor: color, color: "#0b0b0e" }}
-				>
+				<button type="button" onClick={onAction} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold cursor-pointer shrink-0 duration-150 hover:brightness-110" style={{ backgroundColor: color, color: "#0b0b0e" }}>
 					<span>{item.actionLabel}</span>
 					<ArrowTopRightOnSquareIcon className="size-3" />
 				</button>
 			)}
 			{item.dismissible && (
-				<button
-					ref={closeRef}
-					{...closeAttrs}
-					type="button"
-					onClick={onDismiss}
-					className={`p-1 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-				>
+				<button ref={closeRef} {...closeAttrs} type="button" onClick={onDismiss} className={`p-1 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer shrink-0 ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 					<XMarkIcon className="size-3.5" />
 				</button>
 			)}
@@ -323,10 +256,7 @@ export const TopBarAnnouncements = memo(function TopBarAnnouncements() {
 	const dismiss = useLiveAnnouncementsStore(s => s.dismiss);
 	const currentUrl = useTabsStore(s => s.tabs.find(t => t.current)?.url);
 
-	const topBars = useMemo(
-		() => filterAnnouncements(items, dismissed, signedIn, currentUrl).filter(i => i.placement === "top_bar"),
-		[items, dismissed, signedIn, currentUrl],
-	);
+	const topBars = useMemo(() => filterAnnouncements(items, dismissed, signedIn, currentUrl).filter(i => i.placement === "top_bar"), [items, dismissed, signedIn, currentUrl]);
 
 	if (!topBars.length) return null;
 
@@ -352,15 +282,7 @@ export const TopBarAnnouncements = memo(function TopBarAnnouncements() {
  * Inline announcements embedded directly inside a view (e.g. Home/New Tab or top of any targeted view).
  * Pass `view="newtab"` inside Home.tsx, or `excludeNewtab` inside App.tsx's page viewport for all other views.
  */
-export const InlineAnnouncements = memo(function InlineAnnouncements({
-	view,
-	excludeNewtab = false,
-	className = "",
-}: {
-	view?: AnnouncementTargetView;
-	excludeNewtab?: boolean;
-	className?: string;
-}) {
+export const InlineAnnouncements = memo(function InlineAnnouncements({ view, excludeNewtab = false, className = "" }: { view?: AnnouncementTargetView; excludeNewtab?: boolean; className?: string }) {
 	const dark = useSettingsStore(s => s.settings.brightness) !== "light";
 	const items = useLiveAnnouncementsStore(s => s.items);
 	const dismissed = useLiveAnnouncementsStore(s => s.dismissed);

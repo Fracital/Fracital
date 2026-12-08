@@ -1,15 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	normalizeExtensionPatterns,
-	normalizeStoreTags,
-	publishExtensionSchema,
-	publishThemeSchema,
-	slugifyStoreName,
-	validateExtensionCss,
-	validateExtensionJs,
-	validateThemeExtraCss,
-} from "./store.ts";
+import { normalizeExtensionPatterns, normalizeStoreTags, publishExtensionSchema, publishThemeSchema, slugifyStoreName, validateExtensionCss, validateExtensionJs, validateThemeExtraCss } from "./store.ts";
 
 test("validateThemeExtraCss accepts clean CSS and rejects external beacons or tag breakouts", () => {
 	assert.deepEqual(validateThemeExtraCss(""), { ok: true, css: "" });

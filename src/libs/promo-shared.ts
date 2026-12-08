@@ -6,11 +6,7 @@ export type PromoRewardType = "premium" | "badge" | "custom";
 export type PromoActionKind = "songs_played" | "games_played" | "comments_posted" | "store_published" | "account_linked";
 export type PromoDropMode = "checkin" | "signup";
 
-export type PromoTrigger =
-	| { type: "streak"; days: number }
-	| { type: "time"; minutes: number }
-	| { type: "action"; action: PromoActionKind; target: number }
-	| { type: "drop"; claimMode: PromoDropMode };
+export type PromoTrigger = { type: "streak"; days: number } | { type: "time"; minutes: number } | { type: "action"; action: PromoActionKind; target: number } | { type: "drop"; claimMode: PromoDropMode };
 
 export interface AdminPromoCampaign {
 	id: string;

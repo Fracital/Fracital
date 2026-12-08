@@ -7,21 +7,7 @@ import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { getArtistProfile } from "../libs/artistPanel";
 import { useHolyAttr } from "../libs/holy-attr";
-import {
-	artworkHighRes,
-	cleanAlbumTitle,
-	formatCount,
-	formatDuration,
-	getAlbum,
-	getArtist,
-	type MusicAlbum,
-	type MusicArtist,
-	type MusicTrack,
-	type PlaylistSummary,
-	searchTracksBrief,
-	splitArtistCredit,
-	trackToFracital,
-} from "../libs/music-service";
+import { artworkHighRes, cleanAlbumTitle, formatCount, formatDuration, getAlbum, getArtist, type MusicAlbum, type MusicArtist, type MusicTrack, type PlaylistSummary, searchTracksBrief, splitArtistCredit, trackToFracital } from "../libs/music-service";
 import { isLiked, toggleLike, usePlaylistStore } from "../libs/playlists";
 import { startRadio } from "../libs/radio";
 import { type SavedArtist, useSavedStore } from "../libs/savedLibrary";
@@ -45,9 +31,7 @@ export function loadMusicSearchRecents(): MusicSearchRecent[] {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed
-			.filter((x): x is MusicSearchRecent => !!x && typeof x.q === "string" && typeof x.label === "string")
-			.slice(0, MAX_RECENTS);
+		return parsed.filter((x): x is MusicSearchRecent => !!x && typeof x.q === "string" && typeof x.label === "string").slice(0, MAX_RECENTS);
 	} catch {
 		return [];
 	}
@@ -85,10 +69,7 @@ function matchScore(text: string | undefined, query: string): number {
 	return hits === words.length ? 55 : hits > 0 ? 25 : 0;
 }
 
-export type TopResult =
-	| { kind: "artist"; artist: MusicArtist }
-	| { kind: "track"; track: MusicTrack }
-	| { kind: "album"; album: MusicAlbum };
+export type TopResult = { kind: "artist"; artist: MusicArtist } | { kind: "track"; track: MusicTrack } | { kind: "album"; album: MusicAlbum };
 
 function pickTopResult(query: string, artists: MusicArtist[], tracks: MusicTrack[], albums: MusicAlbum[]): TopResult | null {
 	const q = query.trim();
@@ -219,15 +200,7 @@ const EXPLORE_MOODS = [
 	{ name: "Indie & Chill", query: "Tame Impala", from: "#0369a1", to: "#1e293b" },
 ] as const;
 
-function SearchTrackMenuButton({
-	dark,
-	onClick,
-	className = "",
-}: {
-	dark: boolean;
-	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-	className?: string;
-}) {
+function SearchTrackMenuButton({ dark, onClick, className = "" }: { dark: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; className?: string }) {
 	const { ref, placeholder } = useHolyAttr({ title: "More options", "aria-label": "More options" });
 	return (
 		<button
@@ -239,9 +212,7 @@ function SearchTrackMenuButton({
 				e.stopPropagation();
 				onClick(e);
 			}}
-			className={`p-1.5 rounded-full shrink-0 text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${
-				dark ? "hover:bg-[#ffffff1c]" : "hover:bg-[#00000014]"
-			} ${className}`}
+			className={`p-1.5 rounded-full shrink-0 text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff1c]" : "hover:bg-[#00000014]"} ${className}`}
 		>
 			<EllipsisHorizontalIcon className="size-4.5 pointer-events-none" />
 		</button>
@@ -272,25 +243,7 @@ export interface MusicSearchBarProps {
 	onOpenPlaylist: (id: string) => void;
 }
 
-export function MusicSearchBar({
-	searchRef,
-	value,
-	dark,
-	overHeroArt,
-	fullBleedShown,
-	recents,
-	onInput,
-	onCommit,
-	onClear,
-	onRemoveRecent,
-	onClearRecents,
-	onPlayTrack,
-	onSongMenu,
-	onOpenArtist,
-	onOpenArtistByName,
-	onOpenAlbum,
-	onOpenPlaylist,
-}: MusicSearchBarProps) {
+export function MusicSearchBar({ searchRef, value, dark, overHeroArt, fullBleedShown, recents, onInput, onCommit, onClear, onRemoveRecent, onClearRecents, onPlayTrack, onSongMenu, onOpenArtist, onOpenArtistByName, onOpenAlbum, onOpenPlaylist }: MusicSearchBarProps) {
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const [dropdownOpen, setDropdownOpen] = useState(false);
 	const [briefLoading, setBriefLoading] = useState(false);
@@ -441,9 +394,7 @@ export function MusicSearchBar({
 							setDropdownOpen(true);
 						}
 					}}
-					className={`p-0.5 -ml-0.5 rounded-md shrink-0 cursor-pointer duration-150 ${
-						value.trim() ? "text-(--text-secondary) hover:text-(--text-primary)" : "text-(--text-tertiary) hover:text-(--text-secondary)"
-					}`}
+					className={`p-0.5 -ml-0.5 rounded-md shrink-0 cursor-pointer duration-150 ${value.trim() ? "text-(--text-secondary) hover:text-(--text-primary)" : "text-(--text-tertiary) hover:text-(--text-secondary)"}`}
 				>
 					<MagnifyingGlassIcon className="size-4" />
 				</button>
@@ -477,12 +428,7 @@ export function MusicSearchBar({
 					}}
 				/>
 				{!value && (
-					<kbd
-						aria-hidden="true"
-						className={`hidden @tab-sm/tab:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono leading-none ${
-							overHeroArt ? "bg-white/15 text-white/80" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"
-						}`}
-					>
+					<kbd aria-hidden="true" className={`hidden @tab-sm/tab:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono leading-none ${overHeroArt ? "bg-white/15 text-white/80" : dark ? "bg-[#ffffff12] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"}`}>
 						/
 					</kbd>
 				)}
@@ -508,9 +454,7 @@ export function MusicSearchBar({
 				<div
 					role="listbox"
 					style={popoverBox ? { left: popoverBox.left, width: popoverBox.width } : undefined}
-					className={`absolute top-full mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-xl ${popoverBox ? "" : "left-0 right-0"} ${
-						dark ? "bg-(--secondary)/96 border-[#ffffff18]" : "bg-(--secondary)/98 border-[#00000018]"
-					}`}
+					className={`absolute top-full mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-xl ${popoverBox ? "" : "left-0 right-0"} ${dark ? "bg-(--secondary)/96 border-[#ffffff18]" : "bg-(--secondary)/98 border-[#00000018]"}`}
 				>
 					{!q ? (
 						<div className="p-2.5 flex flex-col gap-2 max-h-[min(26rem,calc(100vh-8rem))] overflow-y-auto">
@@ -538,9 +482,7 @@ export function MusicSearchBar({
 												else if (r.kind === "album" && r.id) onOpenAlbum(r.id);
 												else onCommit(r.q);
 											}}
-											className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl cursor-pointer duration-150 ${
-												dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"
-											}`}
+											className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"}`}
 										>
 											{r.artwork ? (
 												<img src={r.artwork} alt="" className={`size-8 object-cover shrink-0 bg-(--tertiary) ${r.round ? "rounded-full" : "rounded-lg"}`} />
@@ -578,9 +520,7 @@ export function MusicSearchBar({
 												setDropdownOpen(false);
 												onCommit(mood.query);
 											}}
-											className={`px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
-												dark ? "bg-[#ffffff10] hover:bg-[#ffffff1e] text-(--text-primary)" : "bg-[#0000000a] hover:bg-[#00000016] text-(--text-primary)"
-											}`}
+											className={`px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1e] text-(--text-primary)" : "bg-[#0000000a] hover:bg-[#00000016] text-(--text-primary)"}`}
 										>
 											<HolyText text={mood.name} />
 										</button>
@@ -623,9 +563,7 @@ export function MusicSearchBar({
 															}
 														: undefined
 												}
-												className={`group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${
-													dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"
-												}`}
+												className={`group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"}`}
 											>
 												<div className="relative size-8 shrink-0">
 													{m.artwork ? (
@@ -648,13 +586,7 @@ export function MusicSearchBar({
 												<span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-(--accent)/18 text-(--accent) shrink-0">
 													<HolyText text={m.kind} />
 												</span>
-												{m.track && onSongMenu && (
-													<SearchTrackMenuButton
-														dark={dark}
-														className="opacity-70 group-hover:opacity-100"
-														onClick={e => onSongMenu(e, m.track!, () => setDropdownOpen(false))}
-													/>
-												)}
+												{m.track && onSongMenu && <SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, m.track!, () => setDropdownOpen(false))} />}
 											</div>
 										);
 									})}
@@ -675,16 +607,12 @@ export function MusicSearchBar({
 												if (a.id) onOpenArtist(a.id);
 												else onOpenArtistByName(a.name);
 											}}
-											className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${
-												dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"
-											}`}
+											className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"}`}
 										>
 											{a.picture ? (
 												<img src={a.picture} alt="" className="size-8 rounded-full object-cover shrink-0 bg-(--tertiary)" />
 											) : (
-												<div className={`size-8 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}>
-													{a.name.charAt(0).toUpperCase()}
-												</div>
+												<div className={`size-8 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${dark ? "bg-[#ffffff14] text-(--text-secondary)" : "bg-[#00000010] text-(--text-secondary)"}`}>{a.name.charAt(0).toUpperCase()}</div>
 											)}
 											<div className="flex-1 min-w-0">
 												<div className="text-sm font-semibold text-(--text-primary) truncate">{a.name}</div>
@@ -718,9 +646,7 @@ export function MusicSearchBar({
 														}
 													: undefined
 											}
-											className={`group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${
-												dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"
-											}`}
+											className={`group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer duration-150 ${dark ? "hover:bg-[#ffffff10]" : "hover:bg-[#0000000a]"}`}
 										>
 											<div className="relative size-8 shrink-0">
 												{t.artwork ? (
@@ -744,13 +670,7 @@ export function MusicSearchBar({
 											<span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000d] text-(--text-secondary)"}`}>
 												<HolyText text="Song" />
 											</span>
-											{onSongMenu && (
-												<SearchTrackMenuButton
-													dark={dark}
-													className="opacity-70 group-hover:opacity-100"
-													onClick={e => onSongMenu(e, t, () => setDropdownOpen(false))}
-												/>
-											)}
+											{onSongMenu && <SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, t, () => setDropdownOpen(false))} />}
 										</div>
 									))}
 								</>
@@ -787,17 +707,7 @@ export function MusicSearchBar({
 // Banner-Backed Artist Card (Artists shelf & Artists tab)
 // ============================================================
 
-function SearchArtistCard({
-	artist,
-	dark,
-	onOpen,
-	onPlayArtist,
-}: {
-	artist: MusicArtist;
-	dark: boolean;
-	onOpen: (artist: MusicArtist) => void;
-	onPlayArtist: (artist: MusicArtist) => void;
-}) {
+function SearchArtistCard({ artist, dark, onOpen, onPlayArtist }: { artist: MusicArtist; dark: boolean; onOpen: (artist: MusicArtist) => void; onPlayArtist: (artist: MusicArtist) => void }) {
 	const [customBanner, setCustomBanner] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -829,22 +739,12 @@ function SearchArtistCard({
 					onOpen(artist);
 				}
 			}}
-			className={`group relative overflow-hidden rounded-2xl aspect-[16/10] cursor-pointer border duration-200 ${
-				dark ? "bg-(--secondary) border-[#ffffff14] hover:border-[#ffffff28]" : "bg-(--secondary) border-[#00000014] hover:border-[#00000028]"
-			}`}
+			className={`group relative overflow-hidden rounded-2xl aspect-[16/10] cursor-pointer border duration-200 ${dark ? "bg-(--secondary) border-[#ffffff14] hover:border-[#ffffff28]" : "bg-(--secondary) border-[#00000014] hover:border-[#00000028]"}`}
 		>
 			{bannerSrc ? (
-				<img
-					src={bannerSrc}
-					alt={artist.name}
-					loading="lazy"
-					className="absolute inset-0 size-full object-cover object-[center_22%] transition-transform duration-300 ease-out group-hover:scale-105"
-				/>
+				<img src={bannerSrc} alt={artist.name} loading="lazy" className="absolute inset-0 size-full object-cover object-[center_22%] transition-transform duration-300 ease-out group-hover:scale-105" />
 			) : (
-				<div
-					className="absolute inset-0 flex items-center justify-center text-4xl font-extrabold text-white/30"
-					style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #111), #16161c)" }}
-				>
+				<div className="absolute inset-0 flex items-center justify-center text-4xl font-extrabold text-white/30" style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #111), #16161c)" }}>
 					{artist.name.charAt(0).toUpperCase()}
 				</div>
 			)}
@@ -929,9 +829,7 @@ export function SearchAlbumCard({
 					onOpenAlbum(album);
 				}
 			}}
-			className={`group flex flex-col gap-2 p-2.5 rounded-2xl border cursor-pointer duration-150 ${
-				dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff11] hover:border-[#ffffff20]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c] hover:border-[#00000020]"
-			} ${className}`}
+			className={`group flex flex-col gap-2 p-2.5 rounded-2xl border cursor-pointer duration-150 ${dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff11] hover:border-[#ffffff20]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c] hover:border-[#00000020]"} ${className}`}
 		>
 			<div className="relative w-full aspect-square rounded-xl overflow-hidden bg-(--tertiary) shadow-sm">
 				{album.artwork ? (
@@ -967,11 +865,7 @@ export function SearchAlbumCard({
 					{year ? `${year} · ` : ""}
 					<HolyText as="span" text={kind} />
 					{" · "}
-					<ArtistLinks
-						credit={album.artist}
-						onOpen={(name, i, count) => (i === 0 && count === 1 && album.artistId ? onOpenArtist(album.artistId) : onOpenArtistByName(name))}
-						className="inline"
-					/>
+					<ArtistLinks credit={album.artist} onOpen={(name, i, count) => (i === 0 && count === 1 && album.artistId ? onOpenArtist(album.artistId) : onOpenArtistByName(name))} className="inline" />
 				</span>
 			</div>
 		</div>
@@ -1040,22 +934,13 @@ function TopResultCard({
 						onOpenArtist(artist);
 					}
 				}}
-				className={`group relative rounded-2xl overflow-hidden border min-h-[252px] flex flex-col justify-between p-5 cursor-pointer duration-200 ${
-					dark ? "bg-(--secondary) border-[#ffffff16] hover:border-[#ffffff2c]" : "bg-(--secondary) border-[#00000016] hover:border-[#0000002c]"
-				}`}
+				className={`group relative rounded-2xl overflow-hidden border min-h-[252px] flex flex-col justify-between p-5 cursor-pointer duration-200 ${dark ? "bg-(--secondary) border-[#ffffff16] hover:border-[#ffffff2c]" : "bg-(--secondary) border-[#00000016] hover:border-[#0000002c]"}`}
 			>
 				{/* Full-bleed artist banner image */}
 				{banner ? (
-					<img
-						src={banner}
-						alt=""
-						className="pointer-events-none absolute inset-0 size-full object-cover object-[center_22%] transition-transform duration-500 ease-out group-hover:scale-105"
-					/>
+					<img src={banner} alt="" className="pointer-events-none absolute inset-0 size-full object-cover object-[center_22%] transition-transform duration-500 ease-out group-hover:scale-105" />
 				) : (
-					<div
-						className="pointer-events-none absolute inset-0"
-						style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #111), #121218)" }}
-					/>
+					<div className="pointer-events-none absolute inset-0" style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #111), #121218)" }} />
 				)}
 				<div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/20" />
 
@@ -1063,9 +948,7 @@ function TopResultCard({
 					{artist.picture ? (
 						<img src={artist.picture} alt={artist.name} className="size-16 rounded-full object-cover ring-2 ring-white/25 shadow-xl bg-(--tertiary)" />
 					) : (
-						<div className="size-16 rounded-full bg-white/15 backdrop-blur-md flex items-center justify-center text-2xl font-extrabold text-white ring-2 ring-white/20">
-							{artist.name.charAt(0).toUpperCase()}
-						</div>
+						<div className="size-16 rounded-full bg-white/15 backdrop-blur-md flex items-center justify-center text-2xl font-extrabold text-white ring-2 ring-white/20">{artist.name.charAt(0).toUpperCase()}</div>
 					)}
 					<span className="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-black/50 text-white backdrop-blur-md border border-white/15">
 						<HolyText text="Artist" />
@@ -1141,14 +1024,7 @@ function TopResultCard({
 					dark ? "bg-[#ffffff08] border-[#ffffff14] hover:bg-[#ffffff0e] hover:border-[#ffffff24]" : "bg-[#00000005] border-[#00000012] hover:bg-[#0000000b] hover:border-[#00000022]"
 				}`}
 			>
-				{track.artwork && (
-					<img
-						src={artworkHighRes(track.artwork)}
-						alt=""
-						aria-hidden="true"
-						className="pointer-events-none absolute -top-10 -right-10 size-64 rounded-full object-cover blur-3xl opacity-25 transition-opacity duration-300 group-hover:opacity-35"
-					/>
-				)}
+				{track.artwork && <img src={artworkHighRes(track.artwork)} alt="" aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 size-64 rounded-full object-cover blur-3xl opacity-25 transition-opacity duration-300 group-hover:opacity-35" />}
 				<div className="relative z-10 flex items-start justify-between gap-3">
 					{track.artwork ? (
 						<img src={artworkHighRes(track.artwork)} alt="" className="size-24 rounded-xl object-cover shadow-xl bg-(--tertiary)" />
@@ -1166,9 +1042,7 @@ function TopResultCard({
 					<div className="min-w-0">
 						<div className="flex items-center gap-2 min-w-0">
 							<h3 className="text-2xl font-extrabold text-(--text-primary) tracking-tight truncate">{track.title}</h3>
-							{track.explicit && (
-								<span className="px-1.5 py-0.5 rounded text-[10px] font-bold leading-none bg-(--text-tertiary)/25 text-(--text-secondary) shrink-0">E</span>
-							)}
+							{track.explicit && <span className="px-1.5 py-0.5 rounded text-[10px] font-bold leading-none bg-(--text-tertiary)/25 text-(--text-secondary) shrink-0">E</span>}
 						</div>
 						<div className="text-xs text-(--text-secondary) truncate mt-0.5">
 							{track.artist}
@@ -1194,9 +1068,7 @@ function TopResultCard({
 								e.stopPropagation();
 								void startRadio(track.artist, track.title, trackToFracital(track));
 							}}
-							className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
-								dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
-							}`}
+							className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"}`}
 						>
 							<RadioIcon className="size-3.5" />
 							<HolyText text="Start Radio" />
@@ -1207,23 +1079,11 @@ function TopResultCard({
 								e.stopPropagation();
 								void toggleLike(track);
 							}}
-							className={`p-2 rounded-full cursor-pointer duration-150 ${
-								liked
-									? "bg-(--accent)/18 text-(--accent)"
-									: dark
-										? "bg-[#ffffff12] hover:bg-[#ffffff20] text-(--text-secondary)"
-										: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary)"
-							}`}
+							className={`p-2 rounded-full cursor-pointer duration-150 ${liked ? "bg-(--accent)/18 text-(--accent)" : dark ? "bg-[#ffffff12] hover:bg-[#ffffff20] text-(--text-secondary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-secondary)"}`}
 						>
 							{liked ? <HeartIcon className="size-4" /> : <HeartOutlineIcon className="size-4" />}
 						</button>
-						{onSongMenu && (
-							<SearchTrackMenuButton
-								dark={dark}
-								className={dark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#0000000e] hover:bg-[#00000018]"}
-								onClick={e => onSongMenu(e, track)}
-							/>
-						)}
+						{onSongMenu && <SearchTrackMenuButton dark={dark} className={dark ? "bg-[#ffffff12] hover:bg-[#ffffff20]" : "bg-[#0000000e] hover:bg-[#00000018]"} onClick={e => onSongMenu(e, track)} />}
 					</div>
 				</div>
 			</div>
@@ -1250,14 +1110,7 @@ function TopResultCard({
 				dark ? "bg-[#ffffff08] border-[#ffffff14] hover:bg-[#ffffff0e] hover:border-[#ffffff24]" : "bg-[#00000005] border-[#00000012] hover:bg-[#0000000b] hover:border-[#00000022]"
 			}`}
 		>
-			{album.artwork && (
-				<img
-					src={artworkHighRes(album.artwork)}
-					alt=""
-					aria-hidden="true"
-					className="pointer-events-none absolute -top-10 -right-10 size-64 rounded-full object-cover blur-3xl opacity-25 transition-opacity duration-300 group-hover:opacity-35"
-				/>
-			)}
+			{album.artwork && <img src={artworkHighRes(album.artwork)} alt="" aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 size-64 rounded-full object-cover blur-3xl opacity-25 transition-opacity duration-300 group-hover:opacity-35" />}
 			<div className="relative z-10 flex items-start justify-between gap-3">
 				{album.artwork ? (
 					<img src={artworkHighRes(album.artwork)} alt="" className="size-24 rounded-xl object-cover shadow-xl bg-(--tertiary)" />
@@ -1274,9 +1127,7 @@ function TopResultCard({
 			<div className="relative z-10 flex flex-col gap-3.5 mt-4">
 				<div className="min-w-0">
 					<h3 className="text-2xl font-extrabold text-(--text-primary) tracking-tight truncate">{cleanAlbumTitle(album.title)}</h3>
-					<div className="text-xs text-(--text-secondary) truncate mt-0.5">
-						{[album.artist, year, album.trackCount ? `${album.trackCount} songs` : null].filter(Boolean).join(" · ")}
-					</div>
+					<div className="text-xs text-(--text-secondary) truncate mt-0.5">{[album.artist, year, album.trackCount ? `${album.trackCount} songs` : null].filter(Boolean).join(" · ")}</div>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					<button
@@ -1297,11 +1148,7 @@ function TopResultCard({
 							onToggleSaveAlbum(album);
 						}}
 						className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer duration-150 ${
-							saved
-								? "bg-(--accent)/18 text-(--accent)"
-								: dark
-									? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)"
-									: "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
+							saved ? "bg-(--accent)/18 text-(--accent)" : dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
 						}`}
 					>
 						{saved ? <CheckIcon className="size-3.5" /> : <BookmarkIcon className="size-3.5" />}
@@ -1453,11 +1300,7 @@ export function MusicSearchView({
 					<div className="flex flex-col gap-3">
 						<div className="flex items-center justify-between px-0.5">
 							<HolyText as="h2" text="Recent Searches" className="text-base font-extrabold tracking-tight" />
-							<button
-								type="button"
-								onClick={onClearRecents}
-								className="text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:underline cursor-pointer"
-							>
+							<button type="button" onClick={onClearRecents} className="text-xs font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:underline cursor-pointer">
 								<HolyText text="Clear history" />
 							</button>
 						</div>
@@ -1478,9 +1321,7 @@ export function MusicSearchView({
 											onRunQuery(r.q);
 										}
 									}}
-									className={`group flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000010] hover:bg-[#0000000e]"
-									}`}
+									className={`group flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer duration-150 ${dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000010] hover:bg-[#0000000e]"}`}
 								>
 									{r.artwork ? (
 										<img src={r.artwork} alt="" className={`size-11 object-cover shrink-0 bg-(--tertiary) ${r.round ? "rounded-full" : "rounded-lg"}`} />
@@ -1536,9 +1377,7 @@ export function MusicSearchView({
 									key={pl.id}
 									type="button"
 									onClick={() => onOpenPlaylist(pl.id)}
-									className={`flex items-center gap-3 p-2.5 rounded-xl border text-left cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000010] hover:bg-[#0000000e]"
-									}`}
+									className={`flex items-center gap-3 p-2.5 rounded-xl border text-left cursor-pointer duration-150 ${dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000006] border-[#00000010] hover:bg-[#0000000e]"}`}
 								>
 									{pl.artwork[0] ? (
 										<img src={pl.artwork[0]} alt="" className="size-12 rounded-lg object-cover shrink-0 bg-(--tertiary)" />
@@ -1632,9 +1471,7 @@ export function MusicSearchView({
 				<SlidingPillGroup
 					value={tab}
 					watchKey={`${tracks.length}-${uniqueArtists.length}-${albums.length}-${localMatches.length}`}
-					className={`inline-flex items-center gap-0.5 p-1 rounded-full border max-w-full overflow-x-auto [scrollbar-width:none] ${
-						dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#00000008] border-[#00000012]"
-					}`}
+					className={`inline-flex items-center gap-0.5 p-1 rounded-full border max-w-full overflow-x-auto [scrollbar-width:none] ${dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#00000008] border-[#00000012]"}`}
 					thumbClassName="rounded-full bg-(--accent)"
 				>
 					{tabDefs.map(t => {
@@ -1645,14 +1482,10 @@ export function MusicSearchView({
 								type="button"
 								data-pill-value={t.id}
 								onClick={() => setTab(t.id)}
-								className={`relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer duration-150 ${
-									active ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-								}`}
+								className={`relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer duration-150 ${active ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 							>
 								<HolyText text={t.label} />
-								{t.count !== undefined && t.count > 0 && (
-									<span className={`text-[11px] font-mono tabular-nums ${active ? "text-white/85" : "text-(--text-tertiary)"}`}>{t.count}</span>
-								)}
+								{t.count !== undefined && t.count > 0 && <span className={`text-[11px] font-mono tabular-nums ${active ? "text-white/85" : "text-(--text-tertiary)"}`}>{t.count}</span>}
 							</button>
 						);
 					})}
@@ -1674,18 +1507,7 @@ export function MusicSearchView({
 							{topResult && (
 								<div className="@tab-lg/tab:col-span-5 flex flex-col gap-2.5">
 									<HolyText as="h2" text="Top Result" className="text-base font-extrabold tracking-tight px-0.5" />
-									<TopResultCard
-										top={topResult}
-										dark={dark}
-										savedAlbums={savedAlbums}
-										onPlayTrack={onPlayTrack}
-										onPlayArtist={handlePlayArtist}
-										onPlayAlbum={handlePlayAlbum}
-										onOpenArtist={handleOpenArtist}
-										onOpenAlbum={handleOpenAlbum}
-										onToggleSaveAlbum={onToggleSaveAlbum}
-										onSongMenu={onSongMenu}
-									/>
+									<TopResultCard top={topResult} dark={dark} savedAlbums={savedAlbums} onPlayTrack={onPlayTrack} onPlayArtist={handlePlayArtist} onPlayAlbum={handlePlayAlbum} onOpenArtist={handleOpenArtist} onOpenAlbum={handleOpenAlbum} onToggleSaveAlbum={onToggleSaveAlbum} onSongMenu={onSongMenu} />
 								</div>
 							)}
 
@@ -1694,22 +1516,12 @@ export function MusicSearchView({
 									<HolyText as="h2" text="Songs" className="text-base font-extrabold tracking-tight" />
 									<div className="flex items-center gap-2">
 										{tracks.length > 0 && (
-											<button
-												type="button"
-												onClick={() => onPlayAll(tracks)}
-												className={`text-xs font-semibold px-3 py-1 rounded-full cursor-pointer duration-150 ${
-													dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-primary)"
-												}`}
-											>
+											<button type="button" onClick={() => onPlayAll(tracks)} className={`text-xs font-semibold px-3 py-1 rounded-full cursor-pointer duration-150 ${dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-primary)"}`}>
 												<HolyText text="Play all" />
 											</button>
 										)}
 										{tracks.length > 4 && (
-											<button
-												type="button"
-												onClick={() => setTab("songs")}
-												className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
-											>
+											<button type="button" onClick={() => setTab("songs")} className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer">
 												<HolyRich as="span">
 													See all (<HolyDynamic>{tracks.length}</HolyDynamic>)
 												</HolyRich>
@@ -1717,11 +1529,7 @@ export function MusicSearchView({
 										)}
 									</div>
 								</div>
-								<div
-									className={`flex-1 rounded-2xl p-1.5 border flex flex-col justify-center ${
-										dark ? "bg-[#ffffff06] border-[#ffffff10]" : "bg-[#00000004] border-[#00000010]"
-									}`}
-								>
+								<div className={`flex-1 rounded-2xl p-1.5 border flex flex-col justify-center ${dark ? "bg-[#ffffff06] border-[#ffffff10]" : "bg-[#00000004] border-[#00000010]"}`}>
 									{tracks.length > 0 ? (
 										tracks.slice(0, 4).map((track, i) => renderTrackRow(track, i, undefined, true))
 									) : (
@@ -1776,9 +1584,7 @@ export function MusicSearchView({
 														}
 													: undefined
 											}
-											className={`group flex items-center gap-3 p-2.5 rounded-xl border text-left cursor-pointer duration-150 ${
-												dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c]"
-											}`}
+											className={`group flex items-center gap-3 p-2.5 rounded-xl border text-left cursor-pointer duration-150 ${dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c]"}`}
 										>
 											{m.artwork ? (
 												<img src={m.artwork} alt="" className={`size-11 object-cover shrink-0 bg-(--tertiary) ${m.round ? "rounded-full" : "rounded-lg"}`} />
@@ -1794,9 +1600,7 @@ export function MusicSearchView({
 											<span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-(--accent)/18 text-(--accent) shrink-0">
 												<HolyText text={m.kind} />
 											</span>
-											{m.track && onSongMenu && (
-												<SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, m.track!)} />
-											)}
+											{m.track && onSongMenu && <SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, m.track!)} />}
 										</div>
 									);
 								})}
@@ -1840,16 +1644,7 @@ export function MusicSearchView({
 							</div>
 							<div className="grid grid-cols-[repeat(auto-fill,minmax(155px,1fr))] gap-3">
 								{albums.slice(0, 6).map(album => (
-									<SearchAlbumCard
-										key={album.id}
-										album={album}
-										saved={savedAlbums.some(a => a.id === album.id)}
-										dark={dark}
-										onOpenAlbum={handleOpenAlbum}
-										onOpenArtist={onOpenArtist}
-										onOpenArtistByName={onOpenArtistByName}
-										onPlayAlbum={handlePlayAlbum}
-									/>
+									<SearchAlbumCard key={album.id} album={album} saved={savedAlbums.some(a => a.id === album.id)} dark={dark} onOpenAlbum={handleOpenAlbum} onOpenArtist={onOpenArtist} onOpenArtistByName={onOpenArtistByName} onPlayAlbum={handlePlayAlbum} />
 								))}
 							</div>
 						</div>
@@ -1865,20 +1660,14 @@ export function MusicSearchView({
 							Songs (<HolyDynamic>{tracks.length}</HolyDynamic>)
 						</HolyRich>
 						{tracks.length > 0 && (
-							<button
-								type="button"
-								onClick={() => onPlayAll(tracks)}
-								className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={() => onPlayAll(tracks)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<PlayIcon className="size-3.5" />
 								<HolyText text="Play all" />
 							</button>
 						)}
 					</div>
 					{tracks.length > 0 ? (
-						<div className={`rounded-2xl p-1.5 border ${dark ? "bg-[#ffffff06] border-[#ffffff10]" : "bg-[#00000004] border-[#00000010]"}`}>
-							{tracks.map((track, i) => renderTrackRow(track, i))}
-						</div>
+						<div className={`rounded-2xl p-1.5 border ${dark ? "bg-[#ffffff06] border-[#ffffff10]" : "bg-[#00000004] border-[#00000010]"}`}>{tracks.map((track, i) => renderTrackRow(track, i))}</div>
 					) : (
 						<div className="py-12 text-center text-xs text-(--text-tertiary)">
 							<HolyText text="No matching songs" />
@@ -1914,13 +1703,7 @@ export function MusicSearchView({
 						<HolyRich as="h2" className="text-base font-extrabold tracking-tight">
 							Albums & Singles (<HolyDynamic>{filteredAlbums.length}</HolyDynamic>)
 						</HolyRich>
-						<SlidingPillGroup
-							value={albumFilter}
-							className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${
-								dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#00000008] border-[#00000012]"
-							}`}
-							thumbClassName="rounded-md bg-(--accent)"
-						>
+						<SlidingPillGroup value={albumFilter} className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#00000008] border-[#00000012]"}`} thumbClassName="rounded-md bg-(--accent)">
 							{(
 								[
 									["all", "All"],
@@ -1928,15 +1711,7 @@ export function MusicSearchView({
 									["singles", "Singles & EPs"],
 								] as const
 							).map(([k, lbl]) => (
-								<button
-									key={k}
-									type="button"
-									data-pill-value={k}
-									onClick={() => setAlbumFilter(k)}
-									className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-										albumFilter === k ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+								<button key={k} type="button" data-pill-value={k} onClick={() => setAlbumFilter(k)} className={`relative z-10 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${albumFilter === k ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<HolyText text={lbl} />
 								</button>
 							))}
@@ -1945,16 +1720,7 @@ export function MusicSearchView({
 					{filteredAlbums.length > 0 ? (
 						<div className="grid grid-cols-[repeat(auto-fill,minmax(155px,1fr))] gap-3">
 							{filteredAlbums.map(album => (
-								<SearchAlbumCard
-									key={album.id}
-									album={album}
-									saved={savedAlbums.some(a => a.id === album.id)}
-									dark={dark}
-									onOpenAlbum={handleOpenAlbum}
-									onOpenArtist={onOpenArtist}
-									onOpenArtistByName={onOpenArtistByName}
-									onPlayAlbum={handlePlayAlbum}
-								/>
+								<SearchAlbumCard key={album.id} album={album} saved={savedAlbums.some(a => a.id === album.id)} dark={dark} onOpenAlbum={handleOpenAlbum} onOpenArtist={onOpenArtist} onOpenArtistByName={onOpenArtistByName} onPlayAlbum={handlePlayAlbum} />
 							))}
 						</div>
 					) : (
@@ -2000,9 +1766,7 @@ export function MusicSearchView({
 													}
 												: undefined
 										}
-										className={`group flex items-center gap-3 p-3 rounded-xl border text-left cursor-pointer duration-150 ${
-											dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c]"
-										}`}
+										className={`group flex items-center gap-3 p-3 rounded-xl border text-left cursor-pointer duration-150 ${dark ? "bg-[#ffffff07] border-[#ffffff10] hover:bg-[#ffffff12]" : "bg-[#00000005] border-[#00000010] hover:bg-[#0000000c]"}`}
 									>
 										{m.artwork ? (
 											<img src={m.artwork} alt="" className={`size-12 object-cover shrink-0 bg-(--tertiary) ${m.round ? "rounded-full" : "rounded-lg"}`} />
@@ -2018,9 +1782,7 @@ export function MusicSearchView({
 										<span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-(--accent)/18 text-(--accent) shrink-0">
 											<HolyText text={m.kind} />
 										</span>
-										{m.track && onSongMenu && (
-											<SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, m.track!)} />
-										)}
+										{m.track && onSongMenu && <SearchTrackMenuButton dark={dark} className="opacity-70 group-hover:opacity-100" onClick={e => onSongMenu(e, m.track!)} />}
 									</div>
 								);
 							})}

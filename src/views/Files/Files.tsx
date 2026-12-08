@@ -123,20 +123,13 @@ const isPlaceholderMeta = (v: unknown): boolean => {
 	return !s || /^(unknown( (artist|album|genre|year))?|untitled|null|false)$/i.test(s);
 };
 
-const readAssociatedMeta = async (
-	parentDir: string,
-	name: string,
-	fullPath: string,
-	isDirectory: boolean
-): Promise<{ associatedTitle?: string; associatedDetail?: string; associatedAuthor?: string }> => {
+const readAssociatedMeta = async (parentDir: string, name: string, fullPath: string, isDirectory: boolean): Promise<{ associatedTitle?: string; associatedDetail?: string; associatedAuthor?: string }> => {
 	try {
 		if (parentDir === "/music" && isDirectory) {
 			const raw = await window.fr.fs.promises.readFile(`${fullPath}/tags.json`, "utf8");
 			const meta = JSON.parse(raw) as { title?: string; artists?: string | string[]; album?: string };
 			const title = !isPlaceholderMeta(meta.title) ? String(meta.title).trim() : undefined;
-			const artists = !isPlaceholderMeta(meta.artists)
-				? (Array.isArray(meta.artists) ? meta.artists.join(", ") : String(meta.artists)).trim()
-				: undefined;
+			const artists = !isPlaceholderMeta(meta.artists) ? (Array.isArray(meta.artists) ? meta.artists.join(", ") : String(meta.artists)).trim() : undefined;
 			const album = !isPlaceholderMeta(meta.album) ? String(meta.album).trim() : undefined;
 			const detail = [artists, album].filter(Boolean).join(" · ") || undefined;
 			if (title || detail) return { associatedTitle: title, associatedDetail: detail };
@@ -229,7 +222,7 @@ const readDirEntries = async (dirPath: string): Promise<VfsEntry[]> => {
 			} catch {
 				return null;
 			}
-		})
+		}),
 	);
 	return results.filter((e): e is VfsEntry => e !== null);
 };
@@ -409,35 +402,34 @@ const Files = ({ query }: FilesProps) => {
 		}
 	}, []);
 
-	const loadPane = useCallback(async (pane: PaneId, dirPath: string) => {
-		if (!window.fr?.fs) return;
-		const norm = normalizePath(dirPath);
-		if (pane === "a") setLoadingA(true);
-		else setLoadingB(true);
-		try {
-			const list = await readDirEntries(norm);
-			if (pane === "a") setEntriesA(list);
-			else setEntriesB(list);
-			const subDirs = list.filter(e => e.isDirectory).sort((a, b) => a.name.localeCompare(b.name));
-			setTreeDirs(prev => ({ ...prev, [norm]: subDirs }));
-			if (norm === "/") setRootDirs(subDirs.map(d => d.path));
-		} catch (err) {
-			console.error("Failed to read directory:", norm, err);
-			if (pane === "a") setEntriesA([]);
-			else setEntriesB([]);
-			flashStatus(`Could not open ${norm}`, "error");
-		} finally {
-			if (pane === "a") setLoadingA(false);
-			else setLoadingB(false);
-		}
-	}, [flashStatus]);
+	const loadPane = useCallback(
+		async (pane: PaneId, dirPath: string) => {
+			if (!window.fr?.fs) return;
+			const norm = normalizePath(dirPath);
+			if (pane === "a") setLoadingA(true);
+			else setLoadingB(true);
+			try {
+				const list = await readDirEntries(norm);
+				if (pane === "a") setEntriesA(list);
+				else setEntriesB(list);
+				const subDirs = list.filter(e => e.isDirectory).sort((a, b) => a.name.localeCompare(b.name));
+				setTreeDirs(prev => ({ ...prev, [norm]: subDirs }));
+				if (norm === "/") setRootDirs(subDirs.map(d => d.path));
+			} catch (err) {
+				console.error("Failed to read directory:", norm, err);
+				if (pane === "a") setEntriesA([]);
+				else setEntriesB([]);
+				flashStatus(`Could not open ${norm}`, "error");
+			} finally {
+				if (pane === "a") setLoadingA(false);
+				else setLoadingB(false);
+			}
+		},
+		[flashStatus],
+	);
 
 	const refreshAll = useCallback(async () => {
-		await Promise.all([
-			loadPane("a", dirA),
-			dualPane ? loadPane("b", dirB) : Promise.resolve(),
-			loadTreeBranch("/"),
-		]);
+		await Promise.all([loadPane("a", dirA), dualPane ? loadPane("b", dirB) : Promise.resolve(), loadTreeBranch("/")]);
 		// Refresh any other expanded tree folders
 		for (const d of expandedDirs) {
 			if (d !== "/" && d !== dirA && d !== dirB) {
@@ -527,7 +519,7 @@ const Files = ({ query }: FilesProps) => {
 				return copy;
 			});
 		},
-		[dirA, dirB, histA, histB, histIdxA, histIdxB]
+		[dirA, dirB, histA, histB, histIdxA, histIdxB],
 	);
 
 	const goBack = () => {
@@ -777,12 +769,7 @@ const Files = ({ query }: FilesProps) => {
 		const isMulti = e.metaKey || e.ctrlKey;
 
 		if (isRange) {
-			const anchorIdx =
-				lastClickedRef.current && lastClickedRef.current.pane === pane
-					? lastClickedRef.current.index
-					: selectedPath
-						? entries.findIndex(item => item.path === selectedPath)
-						: index;
+			const anchorIdx = lastClickedRef.current && lastClickedRef.current.pane === pane ? lastClickedRef.current.index : selectedPath ? entries.findIndex(item => item.path === selectedPath) : index;
 			const start = Math.max(0, Math.min(anchorIdx < 0 ? index : anchorIdx, index));
 			const end = Math.min(entries.length - 1, Math.max(anchorIdx < 0 ? index : anchorIdx, index));
 			setCheckedPaths(prev => {
@@ -833,16 +820,7 @@ const Files = ({ query }: FilesProps) => {
 	const sortAndFilter = useCallback(
 		(list: VfsEntry[], filterText: string) => {
 			const q = filterText.trim().toLowerCase();
-			const filtered = q
-				? list.filter(
-						e =>
-							e.name.toLowerCase().includes(q) ||
-							e.ext.toLowerCase().includes(q) ||
-							e.associatedTitle?.toLowerCase().includes(q) ||
-							e.associatedDetail?.toLowerCase().includes(q) ||
-							e.associatedAuthor?.toLowerCase().includes(q)
-					)
-				: list;
+			const filtered = q ? list.filter(e => e.name.toLowerCase().includes(q) || e.ext.toLowerCase().includes(q) || e.associatedTitle?.toLowerCase().includes(q) || e.associatedDetail?.toLowerCase().includes(q) || e.associatedAuthor?.toLowerCase().includes(q)) : list;
 			return [...filtered].sort((a, b) => {
 				if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
 				let cmp = 0;
@@ -852,7 +830,7 @@ const Files = ({ query }: FilesProps) => {
 				return sortAsc ? cmp : -cmp;
 			});
 		},
-		[sortAsc, sortKey]
+		[sortAsc, sortKey],
 	);
 
 	const visibleA = useMemo(() => sortAndFilter(entriesA, searchQuery), [entriesA, searchQuery, sortAndFilter]);
@@ -1024,11 +1002,7 @@ const Files = ({ query }: FilesProps) => {
 						}}
 						className="flex items-center justify-center size-4 shrink-0 text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer"
 					>
-						{children && children.length === 0 ? null : isExpanded ? (
-							<ChevronDownIcon className="size-3.5 stroke-current stroke-[1.5]" />
-						) : (
-							<ChevronRightIcon className="size-3.5 stroke-current stroke-[1.5]" />
-						)}
+						{children && children.length === 0 ? null : isExpanded ? <ChevronDownIcon className="size-3.5 stroke-current stroke-[1.5]" /> : <ChevronRightIcon className="size-3.5 stroke-current stroke-[1.5]" />}
 					</button>
 					<FolderIcon className={`size-4 shrink-0 ${isCurrent ? "text-(--accent)" : "text-(--accent)/80"}`} />
 					<div className="min-w-0 flex-1 flex flex-col gap-0.5 leading-snug">
@@ -1036,9 +1010,7 @@ const Files = ({ query }: FilesProps) => {
 						{assocNode && <span className="text-[10px] font-medium text-(--text-tertiary) truncate leading-snug">{assocNode}</span>}
 					</div>
 				</div>
-				{isExpanded && children && children.length > 0 && (
-					<div className="flex flex-col gap-0.5 mt-0.5">{children.map(child => renderTreeNode(child.path, depth + 1, child))}</div>
-				)}
+				{isExpanded && children && children.length > 0 && <div className="flex flex-col gap-0.5 mt-0.5">{children.map(child => renderTreeNode(child.path, depth + 1, child))}</div>}
 			</div>
 		);
 	};
@@ -1077,32 +1049,17 @@ const Files = ({ query }: FilesProps) => {
 					setDragOverPane(null);
 					if (e.dataTransfer.files?.length) void uploadHostFilesTo(e.dataTransfer.files, dir);
 				}}
-				className={`relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden duration-150 ${
-					pane === "b" ? `border-t @tab-md/tab:border-t-0 @tab-md/tab:border-l ${dark ? "border-[#ffffff14]" : "border-[#00000018]"}` : ""
-				} ${dragOverPane === pane ? "ring-2 ring-inset ring-(--accent) bg-(--accent)/6" : ""}`}
+				className={`relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden duration-150 ${pane === "b" ? `border-t @tab-md/tab:border-t-0 @tab-md/tab:border-l ${dark ? "border-[#ffffff14]" : "border-[#00000018]"}` : ""} ${dragOverPane === pane ? "ring-2 ring-inset ring-(--accent) bg-(--accent)/6" : ""}`}
 			>
 				{/* Pane Sub-header */}
-				<div
-					className={`flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0 ${
-						dark ? "bg-(--primary)/60 border-[#ffffff10]" : "bg-(--primary)/70 border-[#00000012]"
-					}`}
-				>
+				<div className={`flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0 ${dark ? "bg-(--primary)/60 border-[#ffffff10]" : "bg-(--primary)/70 border-[#00000012]"}`}>
 					<div className="flex items-center gap-2 min-w-0">
-						<span
-							className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-								isFocused ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff14] text-(--text-tertiary)" : "bg-[#00000014] text-(--text-tertiary)"
-							}`}
-						>
+						<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 ${isFocused ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff14] text-(--text-tertiary)" : "bg-[#00000014] text-(--text-tertiary)"}`}>
 							<HolyText text={pane === "a" ? "Pane A" : "Pane B"} />
 						</span>
 						<span className="font-mono text-xs font-semibold text-(--text-primary) truncate">{dir}</span>
 						{paneAssocNode && (
-							<span
-								title={paneAssoc ?? undefined}
-								className={`hidden @tab-sm/tab:inline-block px-1.5 py-0.5 rounded-md text-[11px] font-medium truncate max-w-52 leading-snug ${
-									dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"
-								}`}
-							>
+							<span title={paneAssoc ?? undefined} className={`hidden @tab-sm/tab:inline-block px-1.5 py-0.5 rounded-md text-[11px] font-medium truncate max-w-52 leading-snug ${dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"}`}>
 								{paneAssocNode}
 							</span>
 						)}
@@ -1116,13 +1073,7 @@ const Files = ({ query }: FilesProps) => {
 										key={p}
 										type="button"
 										onClick={() => navigatePane("b", p)}
-										className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${
-											dir === p
-												? "bg-(--accent) text-white"
-												: dark
-													? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-secondary)"
-													: "bg-[#00000010] hover:bg-[#0000001a] text-(--text-secondary)"
-										}`}
+										className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${dir === p ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-secondary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-secondary)"}`}
 									>
 										{p === "/" ? "/" : p.slice(1)}
 									</button>
@@ -1130,19 +1081,11 @@ const Files = ({ query }: FilesProps) => {
 							</div>
 						)}
 						{dir !== "/" && (
-							<button
-								type="button"
-								onClick={() => navigatePane(pane, parentOf(dir))}
-								className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${
-									dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"
-								}`}
-							>
+							<button type="button" onClick={() => navigatePane(pane, parentOf(dir))} className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 								<ArrowUpIcon className="size-3.5" />
 							</button>
 						)}
-						<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"}`}>
-							{entries.length}
-						</span>
+						<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000010] text-(--text-tertiary)"}`}>{entries.length}</span>
 					</div>
 				</div>
 
@@ -1162,18 +1105,12 @@ const Files = ({ query }: FilesProps) => {
 								if (e.key === "Enter") void commitCreate();
 								if (e.key === "Escape") setCreating(null);
 							}}
-							className={`flex-1 min-w-0 px-2.5 py-1 rounded-lg text-xs font-semibold text-(--text-primary) border outline-none ${
-								dark ? "bg-(--secondary) border-(--accent)" : "bg-(--secondary) border-(--accent)"
-							}`}
+							className={`flex-1 min-w-0 px-2.5 py-1 rounded-lg text-xs font-semibold text-(--text-primary) border outline-none ${dark ? "bg-(--secondary) border-(--accent)" : "bg-(--secondary) border-(--accent)"}`}
 						/>
 						<button type="button" onClick={() => void commitCreate()} className="px-2.5 py-1 rounded-lg text-xs font-bold bg-(--accent) text-white cursor-pointer">
 							<HolyText text="Create" />
 						</button>
-						<button
-							type="button"
-							onClick={() => setCreating(null)}
-							className={`p-1 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-						>
+						<button type="button" onClick={() => setCreating(null)} className={`p-1 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 							<XMarkIcon className="size-4" />
 						</button>
 					</div>
@@ -1186,11 +1123,7 @@ const Files = ({ query }: FilesProps) => {
 							<div className="size-7 border-3 border-(--accent) border-t-transparent rounded-full animate-spin" />
 						</div>
 					) : entries.length === 0 ? (
-						<div
-							className={`flex flex-col items-center justify-center py-12 px-4 rounded-xl border border-dashed text-center gap-2 ${
-								dark ? "border-[#ffffff1a] bg-[#ffffff04]" : "border-[#0000001c] bg-[#00000004]"
-							}`}
-						>
+						<div className={`flex flex-col items-center justify-center py-12 px-4 rounded-xl border border-dashed text-center gap-2 ${dark ? "border-[#ffffff1a] bg-[#ffffff04]" : "border-[#0000001c] bg-[#00000004]"}`}>
 							<FolderIcon className="size-8 text-(--text-tertiary) opacity-60" />
 							<HolyText as="p" className="text-xs font-semibold text-(--text-secondary)" text={searchQuery ? "No matching files in this folder" : "Empty folder"} />
 							<HolyText as="p" className="text-[11px] text-(--text-tertiary)" text="Drop files here to upload or create a new file." />
@@ -1198,11 +1131,7 @@ const Files = ({ query }: FilesProps) => {
 					) : (
 						<div className={`rounded-xl border overflow-hidden ${dark ? "bg-[#ffffff06] border-[#ffffff18]" : "bg-[#00000006] border-[#00000018]"}`}>
 							{/* Table Header */}
-							<div
-								className={`grid grid-cols-[22px_minmax(0,1fr)_66px_74px_28px] items-center gap-2 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-(--text-tertiary) border-b ${
-									dark ? "bg-[#ffffff06] border-[#ffffff12]" : "bg-[#00000008] border-[#00000012]"
-								}`}
-							>
+							<div className={`grid grid-cols-[22px_minmax(0,1fr)_66px_74px_28px] items-center gap-2 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-(--text-tertiary) border-b ${dark ? "bg-[#ffffff06] border-[#ffffff12]" : "bg-[#00000008] border-[#00000012]"}`}>
 								<input
 									type="checkbox"
 									checked={allChecked}
@@ -1259,22 +1188,14 @@ const Files = ({ query }: FilesProps) => {
 												openRowMenu(e, entry, pane);
 											}}
 											className={`group grid grid-cols-[22px_minmax(0,1fr)_66px_74px_28px] items-center gap-2 px-2.5 py-2 text-xs cursor-pointer select-none duration-100 ${
-												isChecked
-													? "bg-(--accent)/16"
-													: isSelected
-														? `${dark ? "bg-[#ffffff12]" : "bg-[#00000010]"} shadow-[inset_2px_0_0_var(--accent)]`
-														: dark
-															? "hover:bg-[#ffffff0d]"
-															: "hover:bg-[#0000000b]"
+												isChecked ? "bg-(--accent)/16" : isSelected ? `${dark ? "bg-[#ffffff12]" : "bg-[#00000010]"} shadow-[inset_2px_0_0_var(--accent)]` : dark ? "hover:bg-[#ffffff0d]" : "hover:bg-[#0000000b]"
 											}`}
 										>
 											<input
 												type="checkbox"
 												checked={isChecked}
 												onChange={() => toggleCheck(entry.path, { pane, index: idx })}
-												className={`accent-(--accent) cursor-pointer duration-100 ${
-													isChecked || checkedPaths.size > 0 ? "opacity-100" : "opacity-35 group-hover:opacity-100 focus-visible:opacity-100"
-												}`}
+												className={`accent-(--accent) cursor-pointer duration-100 ${isChecked || checkedPaths.size > 0 ? "opacity-100" : "opacity-35 group-hover:opacity-100 focus-visible:opacity-100"}`}
 											/>
 											<div className="flex items-center gap-2 min-w-0">
 												{renderKindIcon(entry.kind)}
@@ -1307,22 +1228,16 @@ const Files = ({ query }: FilesProps) => {
 												)}
 											</div>
 											<div className="min-w-0">
-												<span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase leading-none ${kindBadgeCls(entry.kind)}`}>
-													{entry.isDirectory ? "DIR" : entry.ext || "FILE"}
-												</span>
+												<span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase leading-none ${kindBadgeCls(entry.kind)}`}>{entry.isDirectory ? "DIR" : entry.ext || "FILE"}</span>
 											</div>
-											<span className="text-[11px] text-(--text-tertiary) text-right tabular-nums truncate">
-												{entry.isDirectory ? "—" : formatBytes(entry.size)}
-											</span>
+											<span className="text-[11px] text-(--text-tertiary) text-right tabular-nums truncate">{entry.isDirectory ? "—" : formatBytes(entry.size)}</span>
 											<button
 												type="button"
 												onClick={e => {
 													e.stopPropagation();
 													openRowMenu(e, entry, pane);
 												}}
-												className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer duration-100 ${
-													dark ? "hover:bg-[#ffffff18]" : "hover:bg-[#00000014]"
-												}`}
+												className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer duration-100 ${dark ? "hover:bg-[#ffffff18]" : "hover:bg-[#00000014]"}`}
 											>
 												<EllipsisHorizontalIcon className="size-4" />
 											</button>
@@ -1348,11 +1263,7 @@ const Files = ({ query }: FilesProps) => {
 	};
 
 	const crumbs = activeDir.split("/").filter(Boolean);
-	const secondaryBtn = `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-		dark
-			? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)"
-			: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
-	}`;
+	const secondaryBtn = `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"}`;
 
 	return (
 		<div className="file-manager relative flex size-full min-h-0 overflow-hidden">
@@ -1372,15 +1283,7 @@ const Files = ({ query }: FilesProps) => {
 			<aside className={`hidden @tab-lg/tab:flex flex-col w-60 shrink-0 bg-(--tertiary) border-r min-h-0 ${dark ? "border-[#ffffff14]" : "border-[#00000018]"}`}>
 				<div className={`flex items-center justify-between px-3 py-2.5 border-b shrink-0 ${dark ? "border-[#ffffff12]" : "border-[#00000014]"}`}>
 					<HolyText as="span" className="text-[11px] font-bold uppercase tracking-wider text-(--text-tertiary)" text="Folder Tree" />
-					<button
-						ref={refreshBtnRef}
-						{...refreshBtnAttrs}
-						type="button"
-						onClick={() => void refreshAll()}
-						className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${
-							dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"
-						}`}
-					>
+					<button ref={refreshBtnRef} {...refreshBtnAttrs} type="button" onClick={() => void refreshAll()} className={`flex items-center justify-center size-6 rounded-md text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
 						<ArrowPathIcon className="size-3.5" />
 					</button>
 				</div>
@@ -1424,9 +1327,7 @@ const Files = ({ query }: FilesProps) => {
 								type="button"
 								disabled={!canGoBack}
 								onClick={goBack}
-								className={`flex items-center justify-center size-8 rounded-lg border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed duration-150 ${
-									dark ? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff16]" : "bg-[#0000000a] hover:bg-[#00000014] border-[#00000016]"
-								}`}
+								className={`flex items-center justify-center size-8 rounded-lg border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed duration-150 ${dark ? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff16]" : "bg-[#0000000a] hover:bg-[#00000014] border-[#00000016]"}`}
 							>
 								<ArrowLeftIcon className="size-3.5" />
 							</button>
@@ -1436,9 +1337,7 @@ const Files = ({ query }: FilesProps) => {
 								type="button"
 								disabled={activeDir === "/"}
 								onClick={() => navigatePane(activePane, parentOf(activeDir))}
-								className={`flex items-center justify-center size-8 rounded-lg border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed duration-150 ${
-									dark ? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff16]" : "bg-[#0000000a] hover:bg-[#00000014] border-[#00000016]"
-								}`}
+								className={`flex items-center justify-center size-8 rounded-lg border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed duration-150 ${dark ? "bg-[#ffffff0a] hover:bg-[#ffffff14] border-[#ffffff16]" : "bg-[#0000000a] hover:bg-[#00000014] border-[#00000016]"}`}
 							>
 								<ArrowUpIcon className="size-3.5" />
 							</button>
@@ -1463,24 +1362,12 @@ const Files = ({ query }: FilesProps) => {
 										if (e.key === "Escape") setEditingPathBar(false);
 									}}
 									onBlur={() => setEditingPathBar(false)}
-									className={`w-56 @tab-sm/tab:w-72 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold text-(--text-primary) border border-(--accent) outline-none ${
-										dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"
-									}`}
+									className={`w-56 @tab-sm/tab:w-72 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold text-(--text-primary) border border-(--accent) outline-none ${dark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`}
 								/>
 							</form>
 						) : (
-							<div
-								className={`flex items-center gap-0.5 px-2 py-1 rounded-lg border max-w-sm overflow-x-auto [scrollbar-width:none] ${
-									dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#0000000a] border-[#00000016]"
-								}`}
-							>
-								<button
-									type="button"
-									onClick={() => navigatePane(activePane, "/")}
-									className={`px-1.5 py-0.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-										activeDir === "/" ? "text-(--text-primary) font-bold" : "text-(--text-secondary) hover:text-(--text-primary)"
-									}`}
-								>
+							<div className={`flex items-center gap-0.5 px-2 py-1 rounded-lg border max-w-sm overflow-x-auto [scrollbar-width:none] ${dark ? "bg-[#ffffff0a] border-[#ffffff14]" : "bg-[#0000000a] border-[#00000016]"}`}>
+								<button type="button" onClick={() => navigatePane(activePane, "/")} className={`px-1.5 py-0.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${activeDir === "/" ? "text-(--text-primary) font-bold" : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
 									<HolyText text="root" />
 								</button>
 								{crumbs.map((c, idx) => {
@@ -1489,13 +1376,7 @@ const Files = ({ query }: FilesProps) => {
 									return (
 										<div key={target} className="flex items-center gap-0.5 shrink-0">
 											<ChevronRightIcon className="size-3 text-(--text-tertiary)" />
-											<button
-												type="button"
-												onClick={() => navigatePane(activePane, target)}
-												className={`px-1.5 py-0.5 rounded-md text-xs cursor-pointer whitespace-nowrap ${
-													isLast ? "text-(--text-primary) font-bold" : "text-(--text-secondary) hover:text-(--text-primary) font-semibold"
-												}`}
-											>
+											<button type="button" onClick={() => navigatePane(activePane, target)} className={`px-1.5 py-0.5 rounded-md text-xs cursor-pointer whitespace-nowrap ${isLast ? "text-(--text-primary) font-bold" : "text-(--text-secondary) hover:text-(--text-primary) font-semibold"}`}>
 												{c}
 											</button>
 										</div>
@@ -1527,18 +1408,14 @@ const Files = ({ query }: FilesProps) => {
 										<button
 											type="button"
 											onClick={() => void transferPaths(checkedList, transferDest.dir, "copy")}
-											className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${
-												dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000014] hover:bg-[#00000022] text-(--text-primary)"
-											}`}
+											className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000014] hover:bg-[#00000022] text-(--text-primary)"}`}
 										>
 											<HolyText text={`Copy → Pane ${transferDest.pane}`} />
 										</button>
 										<button
 											type="button"
 											onClick={() => void transferPaths(checkedList, transferDest.dir, "move")}
-											className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${
-												dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000014] hover:bg-[#00000022] text-(--text-primary)"
-											}`}
+											className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000014] hover:bg-[#00000022] text-(--text-primary)"}`}
 										>
 											<HolyText text={`Move → Pane ${transferDest.pane}`} />
 										</button>
@@ -1553,17 +1430,11 @@ const Files = ({ query }: FilesProps) => {
 											void deletePaths(checkedList);
 										}
 									}}
-									className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${
-										confirmBatchDelete ? "bg-red-500 text-white hover:bg-red-600" : "bg-red-500/20 text-red-400 hover:bg-red-500/30"
-									}`}
+									className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer duration-150 ${confirmBatchDelete ? "bg-red-500 text-white hover:bg-red-600" : "bg-red-500/20 text-red-400 hover:bg-red-500/30"}`}
 								>
 									<HolyText text={confirmBatchDelete ? "Confirm?" : "Delete"} />
 								</button>
-								<button
-									type="button"
-									onClick={() => setCheckedPaths(new Set())}
-									className="p-0.5 rounded-md text-(--text-secondary) hover:text-(--text-primary) cursor-pointer"
-								>
+								<button type="button" onClick={() => setCheckedPaths(new Set())} className="p-0.5 rounded-md text-(--text-secondary) hover:text-(--text-primary) cursor-pointer">
 									<XMarkIcon className="size-3.5" />
 								</button>
 							</div>
@@ -1572,11 +1443,7 @@ const Files = ({ query }: FilesProps) => {
 
 					{/* Right Actions: Filter, Dual-Pane, + Folder, + File, Upload */}
 					<div className="flex flex-wrap items-center gap-1.5">
-						<div
-							className={`flex items-center gap-1.5 w-40 @tab-sm/tab:w-44 px-2.5 py-1.5 rounded-lg duration-150 ${
-								dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"
-							}`}
-						>
+						<div className={`flex items-center gap-1.5 w-40 @tab-sm/tab:w-44 px-2.5 py-1.5 rounded-lg duration-150 ${dark ? "bg-[#ffffff0e] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
 							<MagnifyingGlassIcon className="size-3.5 shrink-0 text-(--text-tertiary)" />
 							{/* Filter query: a form value. */}
 							<input
@@ -1606,11 +1473,7 @@ const Files = ({ query }: FilesProps) => {
 								})
 							}
 							className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border ${
-								dualPane
-									? "bg-(--accent) text-white border-(--accent)"
-									: dark
-										? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)"
-										: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
+								dualPane ? "bg-(--accent) text-white border-(--accent)" : dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
 							}`}
 						>
 							<ViewColumnsIcon className="size-3.5" />
@@ -1640,11 +1503,7 @@ const Files = ({ query }: FilesProps) => {
 							</span>
 						</button>
 
-						<button
-							type="button"
-							onClick={() => uploadInputRef.current?.click()}
-							className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-						>
+						<button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 							<ArrowUpTrayIcon className="size-3.5" />
 							<span className="hidden @tab-sm/tab:inline">
 								<HolyText text="Upload" />
@@ -1660,11 +1519,7 @@ const Files = ({ query }: FilesProps) => {
 				</div>
 
 				{/* Bottom Status Bar */}
-				<div
-					className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-t text-[11px] shrink-0 ${
-						dark ? "bg-(--primary)/80 border-[#ffffff12] text-(--text-tertiary)" : "bg-(--primary)/80 border-[#00000014] text-(--text-tertiary)"
-					}`}
-				>
+				<div className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-t text-[11px] shrink-0 ${dark ? "bg-(--primary)/80 border-[#ffffff12] text-(--text-tertiary)" : "bg-(--primary)/80 border-[#00000014] text-(--text-tertiary)"}`}>
 					<div className="flex items-center gap-2 min-w-0 truncate">
 						<span className="truncate">
 							<HolyText text="Pane A:" /> <strong className="text-(--text-secondary) font-mono">{dirA}</strong>
@@ -1688,89 +1543,79 @@ const Files = ({ query }: FilesProps) => {
 			</div>
 
 			{/* Quick Preview Slide-Over Panel */}
-			{previewSlide.mounted && (preview ?? cachedPreview) && (() => {
-				const activePreview = (preview ?? cachedPreview)!;
-				return (
-					<div
-						aria-hidden={!previewSlide.shown}
-						inert={!previewSlide.shown}
-						className={`fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-							previewSlide.shown ? "opacity-100" : "opacity-0 pointer-events-none"
-						}`}
-						onClick={() => setPreview(null)}
-					>
-						<aside
-							onClick={e => e.stopPropagation()}
-							className={`w-full max-w-xl h-full flex flex-col border-l shadow-2xl overflow-hidden bg-(--secondary) transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-								dark ? "border-[#ffffff1c]" : "border-[#0000001e]"
-							} ${previewSlide.shown ? "translate-x-0" : "translate-x-full"}`}
+			{previewSlide.mounted &&
+				(preview ?? cachedPreview) &&
+				(() => {
+					const activePreview = (preview ?? cachedPreview)!;
+					return (
+						<div
+							aria-hidden={!previewSlide.shown}
+							inert={!previewSlide.shown}
+							className={`fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${previewSlide.shown ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+							onClick={() => setPreview(null)}
 						>
-							<div className={`flex items-center justify-between gap-3 px-4 py-3 border-b shrink-0 ${dark ? "border-[#ffffff14]" : "border-[#00000014]"}`}>
-								<div className="flex items-center gap-2 min-w-0">
-									{renderKindIcon(activePreview.entry.kind)}
-									<div className="min-w-0">
-										<div className="text-sm font-bold text-(--text-primary) truncate">{activePreview.entry.name}</div>
-										<div className="text-[11px] font-mono text-(--text-tertiary) truncate">
-											{activePreview.entry.path} · {formatBytes(activePreview.entry.size)}
+							<aside
+								onClick={e => e.stopPropagation()}
+								className={`w-full max-w-xl h-full flex flex-col border-l shadow-2xl overflow-hidden bg-(--secondary) transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${dark ? "border-[#ffffff1c]" : "border-[#0000001e]"} ${previewSlide.shown ? "translate-x-0" : "translate-x-full"}`}
+							>
+								<div className={`flex items-center justify-between gap-3 px-4 py-3 border-b shrink-0 ${dark ? "border-[#ffffff14]" : "border-[#00000014]"}`}>
+									<div className="flex items-center gap-2 min-w-0">
+										{renderKindIcon(activePreview.entry.kind)}
+										<div className="min-w-0">
+											<div className="text-sm font-bold text-(--text-primary) truncate">{activePreview.entry.name}</div>
+											<div className="text-[11px] font-mono text-(--text-tertiary) truncate">
+												{activePreview.entry.path} · {formatBytes(activePreview.entry.size)}
+											</div>
 										</div>
 									</div>
-								</div>
-								<div className="flex items-center gap-1.5 shrink-0">
-									{activePreview.entry.kind !== "image" && activePreview.entry.kind !== "audio" && activePreview.entry.kind !== "swf" && (
-										<button
-											type="button"
-											onClick={() => {
-												openInTextEditor(activePreview.entry);
-												setPreview(null);
-											}}
-											className={secondaryBtn}
-										>
-											<CodeBracketIcon className="size-3.5" />
-											<HolyText text="Edit" />
+									<div className="flex items-center gap-1.5 shrink-0">
+										{activePreview.entry.kind !== "image" && activePreview.entry.kind !== "audio" && activePreview.entry.kind !== "swf" && (
+											<button
+												type="button"
+												onClick={() => {
+													openInTextEditor(activePreview.entry);
+													setPreview(null);
+												}}
+												className={secondaryBtn}
+											>
+												<CodeBracketIcon className="size-3.5" />
+												<HolyText text="Edit" />
+											</button>
+										)}
+										<button type="button" onClick={() => void downloadFile(activePreview.entry)} className={secondaryBtn}>
+											<ArrowDownTrayIcon className="size-3.5" />
+											<HolyText text="Download" />
 										</button>
-									)}
-									<button type="button" onClick={() => void downloadFile(activePreview.entry)} className={secondaryBtn}>
-										<ArrowDownTrayIcon className="size-3.5" />
-										<HolyText text="Download" />
-									</button>
-									<button
-										type="button"
-										onClick={() => setPreview(null)}
-										className={`p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}
-									>
-										<XMarkIcon className="size-4" />
-									</button>
-								</div>
-							</div>
-
-							<div className="flex-1 min-h-0 overflow-auto p-4 flex items-center justify-center">
-								{activePreview.loading ? (
-									<div className="size-8 border-3 border-(--accent) border-t-transparent rounded-full animate-spin my-12" />
-								) : activePreview.error ? (
-									<p className="text-xs text-red-400">{activePreview.error}</p>
-								) : activePreview.entry.kind === "image" && activePreview.url ? (
-									<img src={activePreview.url} alt="" className="max-w-full max-h-[80vh] rounded-lg object-contain border border-white/10" />
-								) : activePreview.entry.kind === "audio" && activePreview.url ? (
-									<div className="w-full max-w-md flex flex-col items-center gap-4 py-6">
-										<div className="flex items-center justify-center size-16 rounded-xl bg-purple-500/15 text-purple-400 border border-purple-500/30">
-											<MusicalNoteIcon className="size-8" />
-										</div>
-										<audio src={activePreview.url} controls autoPlay className="w-full" />
+										<button type="button" onClick={() => setPreview(null)} className={`p-1.5 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer ${dark ? "hover:bg-[#ffffff14]" : "hover:bg-[#00000012]"}`}>
+											<XMarkIcon className="size-4" />
+										</button>
 									</div>
-								) : (
-									<pre
-										className={`w-full h-full p-3.5 rounded-lg border text-xs font-mono leading-relaxed whitespace-pre-wrap break-words overflow-auto ${
-											dark ? "bg-(--primary) border-[#ffffff14] text-(--text-secondary)" : "bg-(--primary) border-[#00000014] text-(--text-secondary)"
-										}`}
-									>
-										{activePreview.text || ""}
-									</pre>
-								)}
-							</div>
-						</aside>
-					</div>
-				);
-			})()}
+								</div>
+
+								<div className="flex-1 min-h-0 overflow-auto p-4 flex items-center justify-center">
+									{activePreview.loading ? (
+										<div className="size-8 border-3 border-(--accent) border-t-transparent rounded-full animate-spin my-12" />
+									) : activePreview.error ? (
+										<p className="text-xs text-red-400">{activePreview.error}</p>
+									) : activePreview.entry.kind === "image" && activePreview.url ? (
+										<img src={activePreview.url} alt="" className="max-w-full max-h-[80vh] rounded-lg object-contain border border-white/10" />
+									) : activePreview.entry.kind === "audio" && activePreview.url ? (
+										<div className="w-full max-w-md flex flex-col items-center gap-4 py-6">
+											<div className="flex items-center justify-center size-16 rounded-xl bg-purple-500/15 text-purple-400 border border-purple-500/30">
+												<MusicalNoteIcon className="size-8" />
+											</div>
+											<audio src={activePreview.url} controls autoPlay className="w-full" />
+										</div>
+									) : (
+										<pre className={`w-full h-full p-3.5 rounded-lg border text-xs font-mono leading-relaxed whitespace-pre-wrap break-words overflow-auto ${dark ? "bg-(--primary) border-[#ffffff14] text-(--text-secondary)" : "bg-(--primary) border-[#00000014] text-(--text-secondary)"}`}>
+											{activePreview.text || ""}
+										</pre>
+									)}
+								</div>
+							</aside>
+						</div>
+					);
+				})()}
 
 			{contextMenu && <ContextMenu items={contextMenu.items} position={{ x: contextMenu.x, y: contextMenu.y }} align={contextMenu.align} onClose={() => setContextMenu(null)} />}
 		</div>

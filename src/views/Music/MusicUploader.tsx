@@ -1,20 +1,4 @@
-import {
-	ArrowUpTrayIcon,
-	CheckCircleIcon,
-	ChevronDownIcon,
-	DocumentTextIcon,
-	ExclamationTriangleIcon,
-	FolderOpenIcon,
-	MagnifyingGlassIcon,
-	MusicalNoteIcon,
-	PauseIcon,
-	PhotoIcon,
-	PlayIcon,
-	PlusIcon,
-	SparklesIcon,
-	TrashIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/solid";
+import { ArrowUpTrayIcon, CheckCircleIcon, ChevronDownIcon, DocumentTextIcon, ExclamationTriangleIcon, FolderOpenIcon, MagnifyingGlassIcon, MusicalNoteIcon, PauseIcon, PhotoIcon, PlayIcon, PlusIcon, SparklesIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { parseBlob } from "music-metadata";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -122,7 +106,10 @@ const extOf = (name: string): string => {
 };
 
 const sanitizeFolderName = (name: string): string => {
-	const base = name.replace(/\.[^/.]+$/, "").replace(/[/\\:*?"<>|]/g, "_").trim();
+	const base = name
+		.replace(/\.[^/.]+$/, "")
+		.replace(/[/\\:*?"<>|]/g, "_")
+		.trim();
 	return base || `track-${createId().slice(0, 6)}`;
 };
 
@@ -286,11 +273,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 
 				const parts: string[] = [];
 				if (info) {
-					parts.push(
-						filled.length
-							? `Added ${filled.join(", ")} from ${TRACK_INFO_SOURCE_LABELS[info.source]}`
-							: `Found on ${TRACK_INFO_SOURCE_LABELS[info.source]}, nothing new to add`
-					);
+					parts.push(filled.length ? `Added ${filled.join(", ")} from ${TRACK_INFO_SOURCE_LABELS[info.source]}` : `Found on ${TRACK_INFO_SOURCE_LABELS[info.source]}, nothing new to add`);
 				}
 				if (lyrics) parts.push(`found ${lyricsSummary(lyrics)}`);
 				const rawMsg = parts.length ? `${parts.join("; ")}.` : "Nothing found online. Check the title and artist, then try again.";
@@ -308,7 +291,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 				};
 			});
 		},
-		[patchItem]
+		[patchItem],
 	);
 
 	const hydrateAudioItem = useCallback(
@@ -352,7 +335,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 				hasLyrics: false,
 			});
 		},
-		[patchItem, runLookupForItem]
+		[patchItem, runLookupForItem],
 	);
 
 	const attachCoverFile = useCallback(
@@ -368,7 +351,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 				setNotice({ kind: "error", text: "Could not read the selected image file." });
 			}
 		},
-		[patchItem]
+		[patchItem],
 	);
 
 	const attachLyricsFile = useCallback(
@@ -379,7 +362,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 			}
 			patchItem(targetId, item => ({ ...item, lyricsFile: file }));
 		},
-		[patchItem]
+		[patchItem],
 	);
 
 	const addAudioFiles = useCallback(
@@ -447,7 +430,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 				if (extraLyrics[0]) attachLyricsFile(targetActive.id, extraLyrics[0]);
 			}
 		},
-		[activeId, attachCoverFile, attachLyricsFile, hydrateAudioItem]
+		[activeId, attachCoverFile, attachLyricsFile, hydrateAudioItem],
 	);
 
 	const replaceActiveAudio = useCallback(
@@ -480,7 +463,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 			URL.revokeObjectURL(oldUrl);
 			void hydrateAudioItem(updated);
 		},
-		[activeItem, hydrateAudioItem, patchItem]
+		[activeItem, hydrateAudioItem, patchItem],
 	);
 
 	const removeItem = (id: string) => {
@@ -517,7 +500,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 			}
 			void el.play().then(
 				() => setPreviewPlayingId(activeItem.id),
-				() => setPreviewPlayingId(null)
+				() => setPreviewPlayingId(null),
 			);
 		}
 	};
@@ -531,7 +514,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 				cover: activeItem.cover !== false ? activeItem.cover : item.cover,
 				genre: !item.genre && activeItem.genre ? activeItem.genre : item.genre,
 				year: !item.year && activeItem.year ? activeItem.year : item.year,
-			}))
+			})),
 		);
 		setNotice({ kind: "info", text: "Applied album and artwork to all queued tracks." });
 	};
@@ -674,11 +657,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 	}, [activeItem?.artist]);
 
 	const cardCls = `rounded-xl border ${dark ? "bg-[#ffffff07] border-[#ffffff18]" : "bg-[#00000007] border-[#00000018]"}`;
-	const inputCls = `w-full px-3 py-2 rounded-lg text-sm font-medium text-(--text-primary) border outline-none duration-150 ${
-		dark
-			? "bg-[#ffffff0b] border-[#ffffff16] focus:border-(--accent) focus:bg-[#ffffff10]"
-			: "bg-[#0000000a] border-[#00000018] focus:border-(--accent) focus:bg-[#0000000f]"
-	}`;
+	const inputCls = `w-full px-3 py-2 rounded-lg text-sm font-medium text-(--text-primary) border outline-none duration-150 ${dark ? "bg-[#ffffff0b] border-[#ffffff16] focus:border-(--accent) focus:bg-[#ffffff10]" : "bg-[#0000000a] border-[#00000018] focus:border-(--accent) focus:bg-[#0000000f]"}`;
 
 	return (
 		<div className="max-w-5xl mx-auto py-4 pb-16 flex flex-col gap-5">
@@ -750,9 +729,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 							disabled={uploading}
 							onClick={() => audioInputRef.current?.click()}
 							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 border disabled:opacity-50 ${
-								dark
-									? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)"
-									: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
+								dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
 							}`}
 						>
 							<PlusIcon className="size-3.5 stroke-current stroke-1" />
@@ -762,9 +739,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 							type="button"
 							disabled={uploading}
 							onClick={clearAll}
-							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-								dark ? "bg-red-500/15 hover:bg-red-500/25 text-red-400" : "bg-red-500/15 hover:bg-red-500/25 text-red-600"
-							}`}
+							className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${dark ? "bg-red-500/15 hover:bg-red-500/25 text-red-400" : "bg-red-500/15 hover:bg-red-500/25 text-red-600"}`}
 						>
 							<TrashIcon className="size-3.5" />
 							<HolyText text="Clear" />
@@ -787,30 +762,16 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 					}`}
 				>
 					<div className="flex items-center gap-2 min-w-0">
-						{notice.kind === "success" ? (
-							<CheckCircleIcon className="size-5 shrink-0" />
-						) : notice.kind === "info" ? (
-							<SparklesIcon className="size-4 shrink-0" />
-						) : (
-							<ExclamationTriangleIcon className="size-5 shrink-0" />
-						)}
+						{notice.kind === "success" ? <CheckCircleIcon className="size-5 shrink-0" /> : notice.kind === "info" ? <SparklesIcon className="size-4 shrink-0" /> : <ExclamationTriangleIcon className="size-5 shrink-0" />}
 						<span className="font-medium break-words">{notice.text}</span>
 					</div>
 					<div className="flex items-center gap-2 shrink-0">
 						{notice.uploadedCount && notice.uploadedCount > 0 ? (
-							<button
-								type="button"
-								onClick={onGoToLibrary}
-								className="px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-							>
+							<button type="button" onClick={onGoToLibrary} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 								<HolyText text="Open My Music" />
 							</button>
 						) : null}
-						<button
-							type="button"
-							onClick={() => setNotice(null)}
-							className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer"
-						>
+						<button type="button" onClick={() => setNotice(null)} className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer">
 							<XMarkIcon className="size-4" />
 						</button>
 					</div>
@@ -834,31 +795,19 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 					}}
 					onClick={() => audioInputRef.current?.click()}
 					className={`group flex flex-col items-center justify-center gap-4 px-6 py-16 rounded-xl border-2 border-dashed cursor-pointer text-center duration-150 ${
-						dragActive
-							? "border-(--accent) bg-(--accent)/12"
-							: dark
-								? "border-[#ffffff22] hover:border-(--accent)/70 bg-[#ffffff06] hover:bg-[#ffffff0b]"
-								: "border-[#00000024] hover:border-(--accent)/70 bg-[#00000006] hover:bg-[#0000000b]"
+						dragActive ? "border-(--accent) bg-(--accent)/12" : dark ? "border-[#ffffff22] hover:border-(--accent)/70 bg-[#ffffff06] hover:bg-[#ffffff0b]" : "border-[#00000024] hover:border-(--accent)/70 bg-[#00000006] hover:bg-[#0000000b]"
 					}`}
 				>
 					<div
 						className={`flex items-center justify-center size-14 rounded-lg border duration-150 ${
-							dragActive
-								? "bg-(--accent) text-white border-(--accent)"
-								: dark
-									? "bg-[#ffffff0e] border-[#ffffff1a] text-(--accent) group-hover:scale-105"
-									: "bg-[#0000000e] border-[#0000001a] text-(--accent) group-hover:scale-105"
+							dragActive ? "bg-(--accent) text-white border-(--accent)" : dark ? "bg-[#ffffff0e] border-[#ffffff1a] text-(--accent) group-hover:scale-105" : "bg-[#0000000e] border-[#0000001a] text-(--accent) group-hover:scale-105"
 						}`}
 					>
 						<ArrowUpTrayIcon className="size-6" />
 					</div>
 					<div className="flex flex-col gap-1 max-w-md">
 						<HolyText as="h2" className="text-lg font-bold text-(--text-primary)" text={dragActive ? "Drop audio files to load" : "Drop audio files here"} />
-						<HolyText
-							as="p"
-							className="text-xs @tab-sm/tab:text-sm text-(--text-secondary)"
-							text="Upload a single song or drop an entire album at once. Tags, artwork, and lyrics are fetched automatically."
-						/>
+						<HolyText as="p" className="text-xs @tab-sm/tab:text-sm text-(--text-secondary)" text="Upload a single song or drop an entire album at once. Tags, artwork, and lyrics are fetched automatically." />
 					</div>
 					<button
 						type="button"
@@ -901,9 +850,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<div className="flex items-center gap-2">
 									<HolyText as="h2" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Upload Queue" />
-									<span className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${dark ? "bg-[#ffffff14] text-(--text-primary)" : "bg-[#00000014] text-(--text-primary)"}`}>
-										{items.length}
-									</span>
+									<span className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${dark ? "bg-[#ffffff14] text-(--text-primary)" : "bg-[#00000014] text-(--text-primary)"}`}>{items.length}</span>
 								</div>
 								<div className="flex flex-wrap items-center gap-1.5">
 									{activeItem && (activeItem.album || activeItem.cover !== false) && (
@@ -922,9 +869,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										type="button"
 										disabled={uploading || items.every(i => i.lookup.searching)}
 										onClick={findAllOnline}
-										className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-											dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
-										}`}
+										className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"}`}
 									>
 										<SparklesIcon className="size-3.5 text-(--accent)" />
 										<HolyText text="Find All Online" />
@@ -940,19 +885,11 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 											key={item.id}
 											onClick={() => setActiveId(item.id)}
 											className={`group flex items-center gap-2.5 p-2 rounded-lg border cursor-pointer duration-150 ${
-												selected
-													? "bg-(--accent)/12 border-(--accent) ring-1 ring-(--accent)"
-													: dark
-														? "bg-[#ffffff07] hover:bg-[#ffffff10] border-[#ffffff14]"
-														: "bg-[#00000007] hover:bg-[#00000010] border-[#00000014]"
+												selected ? "bg-(--accent)/12 border-(--accent) ring-1 ring-(--accent)" : dark ? "bg-[#ffffff07] hover:bg-[#ffffff10] border-[#ffffff14]" : "bg-[#00000007] hover:bg-[#00000010] border-[#00000014]"
 											}`}
 										>
 											<div className={`relative size-10 rounded-md overflow-hidden shrink-0 flex items-center justify-center border ${dark ? "bg-(--primary) border-[#ffffff14]" : "bg-(--primary) border-[#00000014]"}`}>
-												{item.cover !== false ? (
-													<img src={item.cover} alt="" className="size-full object-cover" />
-												) : (
-													<MusicalNoteIcon className="size-4 text-(--text-tertiary)" />
-												)}
+												{item.cover !== false ? <img src={item.cover} alt="" className="size-full object-cover" /> : <MusicalNoteIcon className="size-4 text-(--text-tertiary)" />}
 											</div>
 											<div className="min-w-0 flex-1">
 												<div className="text-xs font-bold text-(--text-primary) truncate">{item.title || item.file.name}</div>
@@ -991,22 +928,14 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 								{/* Active Audio File & Preview Card */}
 								<div className={`${cardCls} p-4 flex flex-col gap-3`}>
 									<div className="flex items-center gap-3">
-										<button
-											ref={previewBtnRef}
-											{...previewBtnAttrs}
-											type="button"
-											onClick={togglePreview}
-											className="flex items-center justify-center size-11 rounded-lg bg-(--accent) text-white hover:brightness-110 shrink-0 cursor-pointer duration-150"
-										>
+										<button ref={previewBtnRef} {...previewBtnAttrs} type="button" onClick={togglePreview} className="flex items-center justify-center size-11 rounded-lg bg-(--accent) text-white hover:brightness-110 shrink-0 cursor-pointer duration-150">
 											{previewPlayingId === activeItem.id ? <PauseIcon className="size-5" /> : <PlayIcon className="size-5 translate-x-0.5" />}
 										</button>
 										<div className="min-w-0 flex-1">
 											{/* File name: a data value. */}
 											<div className="text-sm font-bold text-(--text-primary) truncate">{activeItem.file.name}</div>
 											<div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-(--text-tertiary)">
-												<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>
-													{extOf(activeItem.file.name)}
-												</span>
+												<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#00000012] text-(--text-secondary)"}`}>{extOf(activeItem.file.name)}</span>
 												<span className="tabular-nums">{formatFileSize(activeItem.file.size)}</span>
 												<span>·</span>
 												<span className="tabular-nums">{formatTime(activeItem.duration)}</span>
@@ -1029,14 +958,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												<HolyText text="Replace" />
 											</button>
 											{items.length === 1 && (
-												<button
-													type="button"
-													disabled={uploading}
-													onClick={() => removeItem(activeItem.id)}
-													className={`p-1.5 rounded-lg text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150 disabled:opacity-50 ${
-														dark ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000012]"
-													}`}
-												>
+												<button type="button" disabled={uploading} onClick={() => removeItem(activeItem.id)} className={`p-1.5 rounded-lg text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150 disabled:opacity-50 ${dark ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000012]"}`}>
 													<XMarkIcon className="size-4" />
 												</button>
 											)}
@@ -1082,9 +1004,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 											disabled={uploading || activeItem.lookup.searching}
 											onClick={() => void runLookupForItem(activeItem.id)}
 											className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 border disabled:opacity-50 disabled:cursor-wait ${
-												dark
-													? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)"
-													: "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
+												dark ? "bg-[#ffffff0c] hover:bg-[#ffffff16] border-[#ffffff18] text-(--text-primary)" : "bg-[#0000000c] hover:bg-[#00000016] border-[#00000018] text-(--text-primary)"
 											}`}
 										>
 											<MagnifyingGlassIcon className={`size-3.5 text-(--accent) ${activeItem.lookup.searching ? "animate-pulse" : ""}`} />
@@ -1095,11 +1015,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 									{activeItem.lookup.message && (
 										<div
 											className={`px-3 py-2 rounded-lg text-xs border ${
-												activeItem.lookup.searching
-													? "border-(--accent)/30 bg-(--accent)/10 text-(--accent) animate-pulse"
-													: dark
-														? "border-[#ffffff12] bg-[#ffffff06] text-(--text-secondary)"
-														: "border-[#00000012] bg-[#00000006] text-(--text-secondary)"
+												activeItem.lookup.searching ? "border-(--accent)/30 bg-(--accent)/10 text-(--accent) animate-pulse" : dark ? "border-[#ffffff12] bg-[#ffffff06] text-(--text-secondary)" : "border-[#00000012] bg-[#00000006] text-(--text-secondary)"
 											}`}
 										>
 											{activeItem.lookup.message}
@@ -1110,14 +1026,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										<label className="flex flex-col gap-1.5">
 											<HolyText as="span" className="text-xs font-semibold text-(--text-secondary)" text="Title" />
 											{/* Track title: a form value. */}
-											<input
-												ref={titleInputRef}
-												{...titleAttrs}
-												type="text"
-												value={activeItem.title}
-												onChange={e => patchItem(activeItem.id, item => ({ ...item, title: e.target.value }))}
-												className={inputCls}
-											/>
+											<input ref={titleInputRef} {...titleAttrs} type="text" value={activeItem.title} onChange={e => patchItem(activeItem.id, item => ({ ...item, title: e.target.value }))} className={inputCls} />
 										</label>
 
 										<div className="flex flex-col gap-1.5">
@@ -1127,24 +1036,12 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 													<HolyText as="span" className="text-[11px] text-(--text-tertiary)" text="Separate multiple artists with commas" />
 												</div>
 												{/* Track artist(s): a form value. */}
-												<input
-													ref={artistInputRef}
-													{...artistAttrs}
-													type="text"
-													value={activeItem.artist}
-													onChange={e => patchItem(activeItem.id, item => ({ ...item, artist: e.target.value }))}
-													className={inputCls}
-												/>
+												<input ref={artistInputRef} {...artistAttrs} type="text" value={activeItem.artist} onChange={e => patchItem(activeItem.id, item => ({ ...item, artist: e.target.value }))} className={inputCls} />
 											</label>
 											{parsedArtists.length > 1 && (
 												<div className="flex flex-wrap gap-1 pt-0.5">
 													{parsedArtists.map((name, i) => (
-														<span
-															key={`${name}-${i}`}
-															className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-																dark ? "bg-[#ffffff0c] border-[#ffffff14] text-(--text-secondary)" : "bg-[#0000000c] border-[#00000014] text-(--text-secondary)"
-															}`}
-														>
+														<span key={`${name}-${i}`} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${dark ? "bg-[#ffffff0c] border-[#ffffff14] text-(--text-secondary)" : "bg-[#0000000c] border-[#00000014] text-(--text-secondary)"}`}>
 															{name}
 														</span>
 													))}
@@ -1155,41 +1052,19 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										<label className="flex flex-col gap-1.5">
 											<HolyText as="span" className="text-xs font-semibold text-(--text-secondary)" text="Album" />
 											{/* Album name: a form value. */}
-											<input
-												ref={albumInputRef}
-												{...albumAttrs}
-												type="text"
-												value={activeItem.album}
-												onChange={e => patchItem(activeItem.id, item => ({ ...item, album: e.target.value }))}
-												className={inputCls}
-											/>
+											<input ref={albumInputRef} {...albumAttrs} type="text" value={activeItem.album} onChange={e => patchItem(activeItem.id, item => ({ ...item, album: e.target.value }))} className={inputCls} />
 										</label>
 
 										<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-3.5">
 											<label className="flex flex-col gap-1.5">
 												<HolyText as="span" className="text-xs font-semibold text-(--text-secondary)" text="Genre(s)" />
 												{/* Genre: a form value. */}
-												<input
-													ref={genreInputRef}
-													{...genreAttrs}
-													type="text"
-													value={activeItem.genre}
-													onChange={e => patchItem(activeItem.id, item => ({ ...item, genre: e.target.value }))}
-													className={inputCls}
-												/>
+												<input ref={genreInputRef} {...genreAttrs} type="text" value={activeItem.genre} onChange={e => patchItem(activeItem.id, item => ({ ...item, genre: e.target.value }))} className={inputCls} />
 											</label>
 											<label className="flex flex-col gap-1.5">
 												<HolyText as="span" className="text-xs font-semibold text-(--text-secondary)" text="Year" />
 												{/* Release year: a form value. */}
-												<input
-													ref={yearInputRef}
-													{...yearAttrs}
-													type="text"
-													inputMode="numeric"
-													value={activeItem.year}
-													onChange={e => patchItem(activeItem.id, item => ({ ...item, year: e.target.value }))}
-													className={inputCls}
-												/>
+												<input ref={yearInputRef} {...yearAttrs} type="text" inputMode="numeric" value={activeItem.year} onChange={e => patchItem(activeItem.id, item => ({ ...item, year: e.target.value }))} className={inputCls} />
 											</label>
 										</div>
 									</div>
@@ -1212,22 +1087,14 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										const file = e.dataTransfer.files?.[0];
 										if (file) attachLyricsFile(activeItem.id, file);
 									}}
-									className={`rounded-xl border p-4 flex flex-col gap-3 duration-150 ${
-										lyricsDragActive
-											? "border-(--accent) bg-(--accent)/10"
-											: dark
-												? "bg-[#ffffff07] border-[#ffffff18]"
-												: "bg-[#00000007] border-[#00000018]"
-									}`}
+									className={`rounded-xl border p-4 flex flex-col gap-3 duration-150 ${lyricsDragActive ? "border-(--accent) bg-(--accent)/10" : dark ? "bg-[#ffffff07] border-[#ffffff18]" : "bg-[#00000007] border-[#00000018]"}`}
 								>
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div className="flex items-center gap-2">
 											<DocumentTextIcon className="size-4 text-(--text-tertiary)" />
 											<HolyText as="h2" className="text-xs font-semibold uppercase tracking-wider text-(--text-tertiary)" text="Lyrics" />
 											{activeItem.lyricsFile ? (
-												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-400">
-													{extOf(activeItem.lyricsFile.name)}
-												</span>
+												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-400">{extOf(activeItem.lyricsFile.name)}</span>
 											) : activeItem.foundLyrics ? (
 												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-(--accent)/20 text-(--accent)">
 													<HolyText text={activeItem.foundLyrics.synced ? "Synced" : "Plain"} />
@@ -1240,9 +1107,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												type="button"
 												disabled={uploading}
 												onClick={() => lyricsInputRef.current?.click()}
-												className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-													dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
-												}`}
+												className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"}`}
 											>
 												<HolyText text={activeItem.lyricsFile || activeItem.foundLyrics ? "Replace File" : "Attach Lyrics"} />
 											</button>
@@ -1250,14 +1115,8 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												<button
 													type="button"
 													disabled={uploading}
-													onClick={() =>
-														patchItem(activeItem.id, item =>
-															item.lyricsFile ? { ...item, lyricsFile: null } : { ...item, foundLyrics: null }
-														)
-													}
-													className={`p-1.5 rounded-lg text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150 disabled:opacity-50 ${
-														dark ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000012]"
-													}`}
+													onClick={() => patchItem(activeItem.id, item => (item.lyricsFile ? { ...item, lyricsFile: null } : { ...item, foundLyrics: null }))}
+													className={`p-1.5 rounded-lg text-(--text-tertiary) hover:text-red-400 cursor-pointer duration-150 disabled:opacity-50 ${dark ? "hover:bg-[#ffffff12]" : "hover:bg-[#00000012]"}`}
 												>
 													<XMarkIcon className="size-4" />
 												</button>
@@ -1275,21 +1134,13 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												<span>
 													<HolyText text="Found online:" /> {lyricsSummary(activeItem.foundLyrics)} ({activeItem.foundLyrics.lines.length} <HolyText text="lines" />)
 												</span>
-												<button
-													type="button"
-													onClick={() => setLyricsPreviewOpen(v => !v)}
-													className="inline-flex items-center gap-1 font-semibold text-(--accent) hover:underline cursor-pointer shrink-0"
-												>
+												<button type="button" onClick={() => setLyricsPreviewOpen(v => !v)} className="inline-flex items-center gap-1 font-semibold text-(--accent) hover:underline cursor-pointer shrink-0">
 													<HolyText text={lyricsPreviewOpen ? "Hide Preview" : "Preview"} />
 													<ChevronDownIcon className={`size-3.5 stroke-current stroke-[1.5] duration-150 ${lyricsPreviewOpen ? "rotate-180" : ""}`} />
 												</button>
 											</div>
 											{lyricsPreviewOpen && (
-												<div
-													className={`max-h-44 overflow-y-auto p-3 rounded-lg border text-xs leading-relaxed flex flex-col gap-1 ${
-														dark ? "bg-[#00000030] border-[#ffffff12] text-(--text-secondary)" : "bg-[#00000008] border-[#00000012] text-(--text-secondary)"
-													}`}
-												>
+												<div className={`max-h-44 overflow-y-auto p-3 rounded-lg border text-xs leading-relaxed flex flex-col gap-1 ${dark ? "bg-[#00000030] border-[#ffffff12] text-(--text-secondary)" : "bg-[#00000008] border-[#00000012] text-(--text-secondary)"}`}>
 													{activeItem.foundLyrics.lines.slice(0, 60).map((line, idx) => (
 														<div key={idx} className="flex items-baseline gap-2">
 															{line.time != null && <span className="font-mono text-[10px] text-(--text-tertiary) shrink-0">{formatLrcTimestamp(line.time)}</span>}
@@ -1335,11 +1186,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										}}
 										onClick={() => coverInputRef.current?.click()}
 										className={`group relative aspect-square w-full rounded-xl overflow-hidden cursor-pointer border duration-150 flex items-center justify-center ${
-											coverDragActive
-												? "border-(--accent) ring-2 ring-(--accent) bg-(--accent)/10"
-												: dark
-													? "bg-(--primary) border-[#ffffff18] hover:border-(--accent)/70"
-													: "bg-(--primary) border-[#00000018] hover:border-(--accent)/70"
+											coverDragActive ? "border-(--accent) ring-2 ring-(--accent) bg-(--accent)/10" : dark ? "bg-(--primary) border-[#ffffff18] hover:border-(--accent)/70" : "bg-(--primary) border-[#00000018] hover:border-(--accent)/70"
 										}`}
 									>
 										{activeItem.cover !== false ? (
@@ -1373,17 +1220,9 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 
 									{/* Live Track Info Preview */}
 									<div className="flex flex-col gap-0.5 min-w-0">
-										<div className="text-base font-bold text-(--text-primary) truncate">
-											{activeItem.title.trim() || <HolyText text="Untitled Track" />}
-										</div>
-										<div className="text-xs font-medium text-(--text-secondary) truncate">
-											{activeItem.artist.trim() || <HolyText text="Unknown Artist" />}
-										</div>
-										<div className="text-[11px] text-(--text-tertiary) truncate">
-											{[activeItem.album.trim(), activeItem.year.trim(), activeItem.duration != null ? formatTime(activeItem.duration) : ""].filter(Boolean).join(" · ") || (
-												<HolyText text="No album metadata yet" />
-											)}
-										</div>
+										<div className="text-base font-bold text-(--text-primary) truncate">{activeItem.title.trim() || <HolyText text="Untitled Track" />}</div>
+										<div className="text-xs font-medium text-(--text-secondary) truncate">{activeItem.artist.trim() || <HolyText text="Unknown Artist" />}</div>
+										<div className="text-[11px] text-(--text-tertiary) truncate">{[activeItem.album.trim(), activeItem.year.trim(), activeItem.duration != null ? formatTime(activeItem.duration) : ""].filter(Boolean).join(" · ") || <HolyText text="No album metadata yet" />}</div>
 									</div>
 
 									{/* Readiness Badges */}
@@ -1392,27 +1231,11 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 											<CheckCircleIcon className="size-3.5" />
 											<HolyText text="Audio" />
 										</span>
-										<span
-											className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
-												activeItem.cover !== false
-													? "bg-emerald-500/15 text-emerald-400"
-													: dark
-														? "bg-[#ffffff0e] text-(--text-tertiary)"
-														: "bg-[#0000000e] text-(--text-tertiary)"
-											}`}
-										>
+										<span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${activeItem.cover !== false ? "bg-emerald-500/15 text-emerald-400" : dark ? "bg-[#ffffff0e] text-(--text-tertiary)" : "bg-[#0000000e] text-(--text-tertiary)"}`}>
 											<PhotoIcon className="size-3.5" />
 											<HolyText text={activeItem.cover !== false ? "Artwork" : "No Art"} />
 										</span>
-										<span
-											className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
-												activeItem.lyricsFile || activeItem.foundLyrics
-													? "bg-emerald-500/15 text-emerald-400"
-													: dark
-														? "bg-[#ffffff0e] text-(--text-tertiary)"
-														: "bg-[#0000000e] text-(--text-tertiary)"
-											}`}
-										>
+										<span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${activeItem.lyricsFile || activeItem.foundLyrics ? "bg-emerald-500/15 text-emerald-400" : dark ? "bg-[#ffffff0e] text-(--text-tertiary)" : "bg-[#0000000e] text-(--text-tertiary)"}`}>
 											<DocumentTextIcon className="size-3.5" />
 											<HolyText text={activeItem.lyricsFile ? "Lyrics File" : activeItem.foundLyrics ? (activeItem.foundLyrics.synced ? "Synced Lyrics" : "Plain Lyrics") : "No Lyrics"} />
 										</span>
@@ -1430,10 +1253,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												</span>
 											</div>
 											<div className={`w-full h-1.5 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000014]"}`}>
-												<div
-													className="h-full bg-(--accent) transition-all duration-200 rounded-full"
-													style={{ width: `${Math.round(((uploadProgress.done + 0.5) / uploadProgress.total) * 100)}%` }}
-												/>
+												<div className="h-full bg-(--accent) transition-all duration-200 rounded-full" style={{ width: `${Math.round(((uploadProgress.done + 0.5) / uploadProgress.total) * 100)}%` }} />
 											</div>
 										</div>
 									)}

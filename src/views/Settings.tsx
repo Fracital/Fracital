@@ -14,7 +14,35 @@ import { BIG_PLAYER_DEFAULT_SETTING, flushPersistedTabs, useSettingsStore, useTa
 import { DEFAULT_DARK_PALETTE, deleteTheme, listThemes, loadTheme, parseImportedTheme, saveCustomTheme, type ThemeRecord } from "../libs/theme";
 import { patchSettingsFile, readSettingsFile } from "../libs/settingsFile";
 import { applyPendingUpdates, checkForFsUpdates, useUpdaterStore } from "../libs/updater";
-import { TAB_VIEW_SETTING, tabsPosition, type TabsPosition, QUICK_PLAYER_POSITION_SETTING, quickPlayerPosition, HOME_SNOW_SETTING, homeSnowMode, type HomeSnowMode, HOME_SNOW_AMOUNT_SETTING, HOME_SNOW_AMOUNT_MIN, HOME_SNOW_AMOUNT_MAX, homeSnowAmount, CLOSE_GROUP_TABS_SETTING, GROUPS_ON_TOP_SETTING, SPLIT_TILE_STYLE_SETTING, splitTileStyle, type SplitTileStyle, SPLIT_TAB_DISPLAY_SETTING, splitTabDisplay, type SplitTabDisplay, TAB_SLEEP_SETTING, TAB_SLEEP_DEFAULT_MINUTES, TAB_SLEEP_MAX_MINUTES, tabSleepMinutes, getProxy, isProxyEngine, type ProxyEngine } from "../types";
+import {
+	TAB_VIEW_SETTING,
+	tabsPosition,
+	type TabsPosition,
+	QUICK_PLAYER_POSITION_SETTING,
+	quickPlayerPosition,
+	HOME_SNOW_SETTING,
+	homeSnowMode,
+	type HomeSnowMode,
+	HOME_SNOW_AMOUNT_SETTING,
+	HOME_SNOW_AMOUNT_MIN,
+	HOME_SNOW_AMOUNT_MAX,
+	homeSnowAmount,
+	CLOSE_GROUP_TABS_SETTING,
+	GROUPS_ON_TOP_SETTING,
+	SPLIT_TILE_STYLE_SETTING,
+	splitTileStyle,
+	type SplitTileStyle,
+	SPLIT_TAB_DISPLAY_SETTING,
+	splitTabDisplay,
+	type SplitTabDisplay,
+	TAB_SLEEP_SETTING,
+	TAB_SLEEP_DEFAULT_MINUTES,
+	TAB_SLEEP_MAX_MINUTES,
+	tabSleepMinutes,
+	getProxy,
+	isProxyEngine,
+	type ProxyEngine,
+} from "../types";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useEngineVersions } from "../libs/proxyEngines";
 import { currentSearchEngine, SEARCH_ENGINE_SETTING, SEARCH_ENGINES } from "../libs/searchEngines";
@@ -323,28 +351,10 @@ interface ChoiceOption<T extends string> {
 }
 
 const SettingsCard = ({ dark, className = "", children }: { dark: boolean; className?: string; children: React.ReactNode }) => (
-	<div
-		className={`w-full min-w-0 max-w-4xl rounded-xl inset-shadow-(--inset-shadow-secondary) divide-y ${
-			dark ? "bg-[#ffffff06] divide-[#ffffff10]" : "bg-[#00000008] divide-[#00000012]"
-		} ${className}`}
-	>
-		{children}
-	</div>
+	<div className={`w-full min-w-0 max-w-4xl rounded-xl inset-shadow-(--inset-shadow-secondary) divide-y ${dark ? "bg-[#ffffff06] divide-[#ffffff10]" : "bg-[#00000008] divide-[#00000012]"} ${className}`}>{children}</div>
 );
 
-const ToggleSwitch = ({
-	checked,
-	dark,
-	disabled = false,
-	label,
-	onChange,
-}: {
-	checked: boolean;
-	dark: boolean;
-	disabled?: boolean;
-	label: string;
-	onChange: (next: boolean) => void;
-}) => {
+const ToggleSwitch = ({ checked, dark, disabled = false, label, onChange }: { checked: boolean; dark: boolean; disabled?: boolean; label: string; onChange: (next: boolean) => void }) => {
 	const { ref, placeholder } = useHolyAttr({ "aria-label": label });
 	return (
 		<button
@@ -355,38 +365,15 @@ const ToggleSwitch = ({
 			aria-checked={checked}
 			disabled={disabled}
 			onClick={() => !disabled && onChange(!checked)}
-			className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
-				disabled ? "cursor-not-allowed" : "cursor-pointer"
-			} ${checked ? "bg-(--accent)" : dark ? "bg-[#ffffff18] hover:bg-[#ffffff26]" : "bg-[#00000024] hover:bg-[#00000034]"}`}
+			className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${checked ? "bg-(--accent)" : dark ? "bg-[#ffffff18] hover:bg-[#ffffff26]" : "bg-[#00000024] hover:bg-[#00000034]"}`}
 		>
 			<span className={`inline-block size-4.5 rounded-full bg-white shadow transition-transform duration-200 ${checked ? "translate-x-5.5" : "translate-x-1"}`} />
 		</button>
 	);
 };
 
-const SettingRow = ({
-	id,
-	highlighted,
-	title,
-	description,
-	control,
-	stackOnMobile = false,
-	children,
-}: {
-	id: string;
-	highlighted: boolean;
-	title: string;
-	description: string;
-	control: React.ReactNode;
-	stackOnMobile?: boolean;
-	children?: React.ReactNode;
-}) => (
-	<div
-		data-setting-item={id}
-		className={`scroll-mt-4 first:rounded-t-xl last:rounded-b-xl transition-[background-color,box-shadow] duration-500 ${
-			highlighted ? "bg-(--accent)/12 inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""
-		}`}
-	>
+const SettingRow = ({ id, highlighted, title, description, control, stackOnMobile = false, children }: { id: string; highlighted: boolean; title: string; description: string; control: React.ReactNode; stackOnMobile?: boolean; children?: React.ReactNode }) => (
+	<div data-setting-item={id} className={`scroll-mt-4 first:rounded-t-xl last:rounded-b-xl transition-[background-color,box-shadow] duration-500 ${highlighted ? "bg-(--accent)/12 inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""}`}>
 		<div className={`flex ${stackOnMobile ? "flex-col @tab-sm/tab:flex-row @tab-sm/tab:items-center" : "items-center"} justify-between gap-3 @tab-sm/tab:gap-5 px-4 py-3.5`}>
 			<div className="min-w-0 flex-1">
 				<HolyText as="h2" className="text-[15px] font-semibold leading-snug text-(--text-primary)" text={title} />
@@ -399,24 +386,8 @@ const SettingRow = ({
 );
 
 /** Compact segmented pill control with a smooth sliding accent thumb. */
-const SegmentedControl = <T extends string>({
-	options,
-	value,
-	dark,
-	onChange,
-}: {
-	options: ChoiceOption<T>[];
-	value: T;
-	dark: boolean;
-	onChange: (value: T) => void;
-}) => (
-	<SlidingPillGroup
-		value={value}
-		watchKey={options.length}
-		role="radiogroup"
-		className={`inline-flex flex-wrap gap-0.5 p-1 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000018]"}`}
-		thumbClassName="rounded-md bg-(--accent)"
-	>
+const SegmentedControl = <T extends string>({ options, value, dark, onChange }: { options: ChoiceOption<T>[]; value: T; dark: boolean; onChange: (value: T) => void }) => (
+	<SlidingPillGroup value={value} watchKey={options.length} role="radiogroup" className={`inline-flex flex-wrap gap-0.5 p-1 rounded-lg ${dark ? "bg-[#ffffff10]" : "bg-[#00000018]"}`} thumbClassName="rounded-md bg-(--accent)">
 		{options.map(option => {
 			const on = option.value === value;
 			return (
@@ -427,9 +398,7 @@ const SegmentedControl = <T extends string>({
 					role="radio"
 					aria-checked={on}
 					onClick={() => !on && onChange(option.value)}
-					className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-						on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-					}`}
+					className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 				>
 					<HolyText text={option.label} />
 					{option.extra}
@@ -440,17 +409,7 @@ const SegmentedControl = <T extends string>({
 );
 
 /** Styled dropdown menu safe inside closed shadow roots (uses composedPath). */
-const DropdownSelect = <T extends string>({
-	options,
-	value,
-	dark,
-	onChange,
-}: {
-	options: ChoiceOption<T>[];
-	value: T;
-	dark: boolean;
-	onChange: (value: T) => void;
-}) => {
+const DropdownSelect = <T extends string>({ options, value, dark, onChange }: { options: ChoiceOption<T>[]; value: T; dark: boolean; onChange: (value: T) => void }) => {
 	const dropdownRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);
@@ -503,10 +462,7 @@ const DropdownSelect = <T extends string>({
 				<ChevronDownIcon className={`size-3.5 shrink-0 stroke-current stroke-[1.5] text-(--text-tertiary) duration-150 ${open ? "rotate-180" : ""}`} />
 			</button>
 			{open && (
-				<div
-					role="listbox"
-					className="absolute left-0 @tab-sm/tab:left-auto @tab-sm/tab:right-0 top-full mt-1.5 z-30 min-w-52 flex flex-col gap-0.5 p-1.5 rounded-xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl"
-				>
+				<div role="listbox" className="absolute left-0 @tab-sm/tab:left-auto @tab-sm/tab:right-0 top-full mt-1.5 z-30 min-w-52 flex flex-col gap-0.5 p-1.5 rounded-xl bg-(--secondary) inset-shadow-(--inset-shadow-primary) shadow-xl">
 					{options.map(option => {
 						const on = option.value === value;
 						return (
@@ -520,9 +476,7 @@ const DropdownSelect = <T extends string>({
 									setOpen(false);
 									triggerRef.current?.focus();
 								}}
-								className={`flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${
-									on ? "bg-(--accent)/15 text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"
-								}`}
+								className={`flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer duration-150 ${on ? "bg-(--accent)/15 text-(--text-primary)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"}`}
 							>
 								<span className="flex items-center gap-1.5 min-w-0">
 									<HolyText text={option.label} />
@@ -546,19 +500,7 @@ interface WireframeOption<T extends string> {
 }
 
 /** Visual wireframe choice cards for layout-oriented settings. */
-const WireframeTileGroup = <T extends string>({
-	options,
-	value,
-	dark,
-	columnsClass = "grid-cols-1 @tab-sm/tab:grid-cols-3",
-	onChange,
-}: {
-	options: WireframeOption<T>[];
-	value: T;
-	dark: boolean;
-	columnsClass?: string;
-	onChange: (value: T) => void;
-}) => (
+const WireframeTileGroup = <T extends string>({ options, value, dark, columnsClass = "grid-cols-1 @tab-sm/tab:grid-cols-3", onChange }: { options: WireframeOption<T>[]; value: T; dark: boolean; columnsClass?: string; onChange: (value: T) => void }) => (
 	<div role="radiogroup" className={`grid ${columnsClass} gap-2.5`}>
 		{options.map(option => {
 			const on = option.value === value;
@@ -570,11 +512,7 @@ const WireframeTileGroup = <T extends string>({
 					aria-checked={on}
 					onClick={() => !on && onChange(option.value)}
 					className={`group flex flex-col gap-2 rounded-xl p-2.5 text-left cursor-pointer duration-150 ${
-						on
-							? "bg-(--accent)/12 inset-shadow-[0_0_0_2px_var(--accent)]"
-							: dark
-								? "bg-[#ffffff07] hover:bg-[#ffffff0e] inset-shadow-[0_0_0_1.5px_#ffffff14]"
-								: "bg-[#00000008] hover:bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000014]"
+						on ? "bg-(--accent)/12 inset-shadow-[0_0_0_2px_var(--accent)]" : dark ? "bg-[#ffffff07] hover:bg-[#ffffff0e] inset-shadow-[0_0_0_1.5px_#ffffff14]" : "bg-[#00000008] hover:bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000014]"
 					}`}
 				>
 					{option.preview}
@@ -602,17 +540,7 @@ const SLEEP_PRESETS: { minutes: number; label: string }[] = [
  * Sleeping tabs: a switch plus a smoothly expanding bar with quick preset chips and a custom minutes field.
  * Custom minutes save on blur or Enter rather than on every keystroke.
  */
-const TabSleepRow = ({
-	minutes,
-	dark,
-	highlighted,
-	onSave,
-}: {
-	minutes: number;
-	dark: boolean;
-	highlighted: boolean;
-	onSave: (minutes: number) => void;
-}) => {
+const TabSleepRow = ({ minutes, dark, highlighted, onSave }: { minutes: number; dark: boolean; highlighted: boolean; onSave: (minutes: number) => void }) => {
 	const on = minutes > 0;
 	const [draft, setDraft] = useState(String(minutes || TAB_SLEEP_DEFAULT_MINUTES));
 	useEffect(() => {
@@ -630,22 +558,11 @@ const TabSleepRow = ({
 			highlighted={highlighted}
 			title="Sleeping Tabs"
 			description="Unload inactive background website tabs to save memory. Opening one reloads its page; tabs playing sound stay awake."
-			control={
-				<ToggleSwitch
-					checked={on}
-					dark={dark}
-					label="Sleeping Tabs"
-					onChange={next => onSave(next ? Math.max(1, Number.parseInt(draft, 10) || TAB_SLEEP_DEFAULT_MINUTES) : 0)}
-				/>
-			}
+			control={<ToggleSwitch checked={on} dark={dark} label="Sleeping Tabs" onChange={next => onSave(next ? Math.max(1, Number.parseInt(draft, 10) || TAB_SLEEP_DEFAULT_MINUTES) : 0)} />}
 		>
 			<div className={`grid transition-[grid-template-rows] duration-200 ease-out ${on ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
 				<div className="min-h-0 overflow-hidden">
-					<div
-						className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-t ${
-							dark ? "border-[#ffffff10] bg-[#00000018]" : "border-[#00000012] bg-[#00000006]"
-						}`}
-					>
+					<div className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-t ${dark ? "border-[#ffffff10] bg-[#00000018]" : "border-[#00000012] bg-[#00000006]"}`}>
 						<HolyText className="text-xs font-medium text-(--text-secondary)" text="Sleep background tabs after" />
 						<div className="flex flex-wrap items-center gap-1.5">
 							{SLEEP_PRESETS.map(preset => {
@@ -656,11 +573,7 @@ const TabSleepRow = ({
 										type="button"
 										onClick={() => onSave(preset.minutes)}
 										className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-											active
-												? "bg-(--accent) text-white"
-												: dark
-													? "bg-[#ffffff0e] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff18]"
-													: "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001a]"
+											active ? "bg-(--accent) text-white" : dark ? "bg-[#ffffff0e] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#ffffff18]" : "bg-[#00000010] text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#0000001a]"
 										}`}
 									>
 										<HolyText text={preset.label} />
@@ -678,9 +591,7 @@ const TabSleepRow = ({
 									onChange={e => setDraft(e.target.value)}
 									onBlur={commit}
 									onKeyDown={e => e.key === "Enter" && commit()}
-									className={`w-16 rounded-lg px-2 py-1 text-xs font-semibold text-(--text-primary) outline-none focus:inset-shadow-[0_0_0_1.5px_var(--accent)] ${
-										dark ? "bg-[#ffffff10] inset-shadow-[0_0_0_1.5px_#ffffff18]" : "bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000018]"
-									}`}
+									className={`w-16 rounded-lg px-2 py-1 text-xs font-semibold text-(--text-primary) outline-none focus:inset-shadow-[0_0_0_1.5px_var(--accent)] ${dark ? "bg-[#ffffff10] inset-shadow-[0_0_0_1.5px_#ffffff18]" : "bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000018]"}`}
 								/>
 								<HolyText className="text-xs text-(--text-tertiary)" text="min" />
 							</div>
@@ -692,17 +603,7 @@ const TabSleepRow = ({
 	);
 };
 
-const CollapsedNavButton = ({
-	label,
-	active,
-	onClick,
-	children,
-}: {
-	label: string;
-	active: boolean;
-	onClick: () => void;
-	children: React.ReactNode;
-}) => {
+const CollapsedNavButton = ({ label, active, onClick, children }: { label: string; active: boolean; onClick: () => void; children: React.ReactNode }) => {
 	const { ref, placeholder } = useHolyAttr({ title: label, "aria-label": label });
 	return (
 		<button
@@ -711,9 +612,7 @@ const CollapsedNavButton = ({
 			type="button"
 			aria-current={active ? "page" : undefined}
 			onClick={onClick}
-			className={`flex shrink-0 items-center justify-center size-10 rounded-lg cursor-pointer duration-150 ${
-				active ? "bg-(--accent)/15 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"
-			}`}
+			className={`flex shrink-0 items-center justify-center size-10 rounded-lg cursor-pointer duration-150 ${active ? "bg-(--accent)/15 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"}`}
 		>
 			{children}
 		</button>
@@ -982,10 +881,7 @@ const Settings = ({ className }: SettingsProps) => {
 	];
 	const homeSnowAbout = homeSnowOptions.find(o => o.value === homeSnowValue)?.about ?? homeSnowOptions[0].about;
 
-	const spotlightBlock = (id: string) =>
-		`scroll-mt-4 transition-[background-color,box-shadow] duration-500 ${
-			highlightedItem === id ? "bg-(--accent)/12 inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""
-		}`;
+	const spotlightBlock = (id: string) => `scroll-mt-4 transition-[background-color,box-shadow] duration-500 ${highlightedItem === id ? "bg-(--accent)/12 inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""}`;
 
 	const pages = {
 		general: (
@@ -1000,14 +896,7 @@ const Settings = ({ className }: SettingsProps) => {
 							stackOnMobile
 							control={<SegmentedControl options={panelClickOptions} value={panelClickValue} dark={dark} onChange={choice => void save({ "panel-click-open": choice })} />}
 						/>
-						<SettingRow
-							id="reduce-motion"
-							highlighted={highlightedItem === "reduce-motion"}
-							title="Reduce Motion"
-							description={motionAbout}
-							stackOnMobile
-							control={<SegmentedControl options={motionOptions} value={motionValue} dark={dark} onChange={choice => void save({ [MOTION_SETTING]: choice })} />}
-						/>
+						<SettingRow id="reduce-motion" highlighted={highlightedItem === "reduce-motion"} title="Reduce Motion" description={motionAbout} stackOnMobile control={<SegmentedControl options={motionOptions} value={motionValue} dark={dark} onChange={choice => void save({ [MOTION_SETTING]: choice })} />} />
 						<SettingRow
 							id="close-group-tabs"
 							highlighted={highlightedItem === "close-group-tabs"}
@@ -1061,12 +950,7 @@ const Settings = ({ className }: SettingsProps) => {
 							control={
 								<div className="flex items-center gap-2">
 									{pendingUpdates.length > 0 ? (
-										<button
-											type="button"
-											disabled={applyingUpdates}
-											onClick={() => void applyPendingUpdates()}
-											className="px-3.5 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-60 disabled:cursor-wait duration-150"
-										>
+										<button type="button" disabled={applyingUpdates} onClick={() => void applyPendingUpdates()} className="px-3.5 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-60 disabled:cursor-wait duration-150">
 											<HolyText text={applyingUpdates ? "Updating..." : "Update Now"} />
 										</button>
 									) : (
@@ -1077,9 +961,7 @@ const Settings = ({ className }: SettingsProps) => {
 												setCheckingUpdates(true);
 												void checkForFsUpdates(true).finally(() => setCheckingUpdates(false));
 											}}
-											className={`px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-												dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"
-											}`}
+											className={`px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1a] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"}`}
 										>
 											<HolyText text={checkingUpdates ? "Checking..." : "Check for Updates"} />
 										</button>
@@ -1119,11 +1001,7 @@ const Settings = ({ className }: SettingsProps) => {
 											aria-checked={on}
 											onClick={() => !on && window.dispatchEvent(new CustomEvent("proxy-change", { detail: { proxy: choice } }))}
 											className={`group flex min-w-0 overflow-hidden flex-col gap-1.5 rounded-xl p-3 text-left cursor-pointer duration-150 ${
-												on
-													? "bg-(--accent)/12 inset-shadow-[0_0_0_2px_var(--accent)]"
-													: dark
-														? "bg-[#ffffff07] hover:bg-[#ffffff0e] inset-shadow-[0_0_0_1.5px_#ffffff14]"
-														: "bg-[#00000008] hover:bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000014]"
+												on ? "bg-(--accent)/12 inset-shadow-[0_0_0_2px_var(--accent)]" : dark ? "bg-[#ffffff07] hover:bg-[#ffffff0e] inset-shadow-[0_0_0_1.5px_#ffffff14]" : "bg-[#00000008] hover:bg-[#00000010] inset-shadow-[0_0_0_1.5px_#00000014]"
 											}`}
 										>
 											<div className="flex w-full min-w-0 items-center justify-between gap-2">
@@ -1133,12 +1011,7 @@ const Settings = ({ className }: SettingsProps) => {
 												</span>
 												{versions[choice] && (
 													/* Engine version badge: a data value. */
-													<span
-														title={versions[choice]}
-														className={`min-w-0 truncate rounded-full px-2 py-0.5 text-[11px] font-medium leading-none ${
-															on ? "bg-(--accent)/20 text-(--accent)" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"
-														}`}
-													>
+													<span title={versions[choice]} className={`min-w-0 truncate rounded-full px-2 py-0.5 text-[11px] font-medium leading-none ${on ? "bg-(--accent)/20 text-(--accent)" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"}`}>
 														{versions[choice]}
 													</span>
 												)}
@@ -1238,22 +1111,13 @@ const Settings = ({ className }: SettingsProps) => {
 							</div>
 							<div className={`grid transition-[grid-template-rows] duration-200 ease-out ${!tabView ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
 								<div className="min-h-0 overflow-hidden">
-									<div
-										data-setting-item="compact-tabs"
-										className={`flex items-center justify-between gap-4 px-4 py-3.5 border-t ${
-											dark ? "border-[#ffffff10] bg-[#00000018]" : "border-[#00000012] bg-[#00000006]"
-										} ${spotlightBlock("compact-tabs")}`}
-									>
+									<div data-setting-item="compact-tabs" className={`flex items-center justify-between gap-4 px-4 py-3.5 border-t ${dark ? "border-[#ffffff10] bg-[#00000018]" : "border-[#00000012] bg-[#00000006]"} ${spotlightBlock("compact-tabs")}`}>
 										<div className="min-w-0 flex-1">
 											<HolyText as="h3" className="text-[13px] font-semibold text-(--text-primary)" text={tabsPosValue === "top" || tabsPosValue === "bottom" ? "Compact Tab Bar" : "Compact When Minimized"} />
 											<HolyText
 												as="p"
 												className="mt-0.5 text-xs text-(--text-secondary)"
-												text={
-													tabsPosValue === "top" || tabsPosValue === "bottom"
-														? "Shrink the top or bottom tab bar into a slim strip of round tab icons with an expand toggle."
-														: "Shrink the minimized floating panel into a slim strip of round tab icons instead of peeking from the edge."
-												}
+												text={tabsPosValue === "top" || tabsPosValue === "bottom" ? "Shrink the top or bottom tab bar into a slim strip of round tab icons with an expand toggle." : "Shrink the minimized floating panel into a slim strip of round tab icons instead of peeking from the edge."}
 											/>
 										</div>
 										<ToggleSwitch checked={compactTabs} dark={dark} label="Compact When Minimized" onChange={next => void save({ "compact-tabs": next })} />
@@ -1412,20 +1276,12 @@ const Settings = ({ className }: SettingsProps) => {
 								<button
 									type="button"
 									onClick={() => useTabsStore.getState().newTab({ id: createId(), url: "about:store", displayUrl: "about:store", title: "Web Store", icon: null, current: true })}
-									className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000014] hover:bg-[#00000022]"
-									}`}
+									className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000014] hover:bg-[#00000022]"}`}
 								>
 									<ShoppingBagIcon className="size-4 text-(--accent)" />
 									<HolyText text="Browse Store" />
 								</button>
-								<button
-									type="button"
-									onClick={() => importInputRef.current?.click()}
-									className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${
-										dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000014] hover:bg-[#00000022]"
-									}`}
-								>
+								<button type="button" onClick={() => importInputRef.current?.click()} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000014] hover:bg-[#00000022]"}`}>
 									<ArrowUpTrayIcon className="size-4 text-(--text-secondary)" />
 									<HolyText text="Import" />
 								</button>
@@ -1481,13 +1337,7 @@ const Settings = ({ className }: SettingsProps) => {
 												trackClassName={dark ? "bg-[#ffffff1a]" : "bg-[#00000018]"}
 												className="min-w-0 flex-1 w-full"
 											/>
-											<span
-												className={`shrink-0 min-w-11 text-center px-2 py-1 rounded-lg text-xs font-bold tabular-nums ${
-													dark ? "bg-[#ffffff10] text-(--text-primary)" : "bg-[#00000010] text-(--text-primary)"
-												}`}
-											>
-												{homeSnowParticles}
-											</span>
+											<span className={`shrink-0 min-w-11 text-center px-2 py-1 rounded-lg text-xs font-bold tabular-nums ${dark ? "bg-[#ffffff10] text-(--text-primary)" : "bg-[#00000010] text-(--text-primary)"}`}>{homeSnowParticles}</span>
 										</div>
 									}
 								/>
@@ -1562,78 +1412,37 @@ const Settings = ({ className }: SettingsProps) => {
 							highlighted={highlightedItem === "open-in-big-player"}
 							title="Open in Big Player"
 							description="Open the expanded player view by default instead of the track list."
-							control={
-								<ToggleSwitch
-									checked={settings[BIG_PLAYER_DEFAULT_SETTING] ?? true}
-									dark={dark}
-									label="Open in Big Player"
-									onChange={next => void save({ [BIG_PLAYER_DEFAULT_SETTING]: next })}
-								/>
-							}
+							control={<ToggleSwitch checked={settings[BIG_PLAYER_DEFAULT_SETTING] ?? true} dark={dark} label="Open in Big Player" onChange={next => void save({ [BIG_PLAYER_DEFAULT_SETTING]: next })} />}
 						/>
 						<SettingRow
 							id="all-visualizers"
 							highlighted={highlightedItem === "all-visualizers"}
 							title="All Visualizers"
 							description="Master switch for animated audio visualizers across the music player."
-							control={
-								<ToggleSwitch
-									checked={visualizersEnabled}
-									dark={dark}
-									label="All Visualizers"
-									onChange={next => void save({ "disable-visualizers": !next })}
-								/>
-							}
+							control={<ToggleSwitch checked={visualizersEnabled} dark={dark} label="All Visualizers" onChange={next => void save({ "disable-visualizers": !next })} />}
 						>
 							<div className={`px-4 pb-3.5 transition-opacity duration-200 ${visualizersEnabled ? "" : "opacity-45 pointer-events-none"}`}>
 								<div className={`ml-2 pl-3.5 flex flex-col gap-1 border-l-2 ${dark ? "border-[#ffffff16]" : "border-[#00000016]"}`}>
-									<div
-										data-setting-item="tracks-visualizer"
-										className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("tracks-visualizer")}`}
-									>
+									<div data-setting-item="tracks-visualizer" className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("tracks-visualizer")}`}>
 										<div className="min-w-0 flex-1">
 											<HolyText as="h3" className="text-[13px] font-semibold text-(--text-primary)" text="Queue Visualizer" />
 											<HolyText as="p" className="mt-0.5 text-xs text-(--text-secondary)" text="Show live audio bars above the queue controls while music plays." />
 										</div>
-										<ToggleSwitch
-											checked={settings["tracks-visualizer"] ?? true}
-											dark={dark}
-											disabled={!visualizersEnabled}
-											label="Queue Visualizer"
-											onChange={next => void save({ "tracks-visualizer": next })}
-										/>
+										<ToggleSwitch checked={settings["tracks-visualizer"] ?? true} dark={dark} disabled={!visualizersEnabled} label="Queue Visualizer" onChange={next => void save({ "tracks-visualizer": next })} />
 									</div>
-									<div
-										data-setting-item="big-player-visualizer"
-										className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("big-player-visualizer")}`}
-									>
+									<div data-setting-item="big-player-visualizer" className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("big-player-visualizer")}`}>
 										<div className="min-w-0 flex-1">
 											<HolyText as="h3" className="text-[13px] font-semibold text-(--text-primary)" text="Miniplayer Visualizer" />
 											<HolyText as="p" className="mt-0.5 text-xs text-(--text-secondary)" text="Animate reactive audio waves over the miniplayer artwork." />
 										</div>
-										<ToggleSwitch
-											checked={settings["big-player-visualizer"] ?? true}
-											dark={dark}
-											disabled={!visualizersEnabled}
-											label="Miniplayer Visualizer"
-											onChange={next => void save({ "big-player-visualizer": next })}
-										/>
+										<ToggleSwitch checked={settings["big-player-visualizer"] ?? true} dark={dark} disabled={!visualizersEnabled} label="Miniplayer Visualizer" onChange={next => void save({ "big-player-visualizer": next })} />
 									</div>
-									<div
-										data-setting-item="fullscreen-player-visualizer"
-										className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("fullscreen-player-visualizer")}`}
-									>
+									<div data-setting-item="fullscreen-player-visualizer" className={`flex items-center justify-between gap-4 px-2.5 py-2 rounded-lg ${spotlightBlock("fullscreen-player-visualizer")}`}>
 										<div className="min-w-0 flex-1">
 											<HolyText as="h3" className="text-[13px] font-semibold text-(--text-primary)" text="Fullscreen Player Visualizer" />
 											<HolyText as="p" className="mt-0.5 text-xs text-(--text-secondary)" text="Animate reactive audio waves over the fullscreen player artwork." />
 										</div>
-										<ToggleSwitch
-											checked={settings["fullscreen-player-visualizer"] ?? true}
-											dark={dark}
-											disabled={!visualizersEnabled}
-											label="Fullscreen Player Visualizer"
-											onChange={next => void save({ "fullscreen-player-visualizer": next })}
-										/>
+										<ToggleSwitch checked={settings["fullscreen-player-visualizer"] ?? true} dark={dark} disabled={!visualizersEnabled} label="Fullscreen Player Visualizer" onChange={next => void save({ "fullscreen-player-visualizer": next })} />
 									</div>
 								</div>
 							</div>
@@ -1754,8 +1563,7 @@ const Settings = ({ className }: SettingsProps) => {
 		if (current) setActiveSection(current);
 	}, [page]);
 
-	const categoryIcon = (key: SettingsPageKey, className = "size-4.5 shrink-0") =>
-		key === "general" ? <RectangleGroupIcon className={className} /> : key === "network" ? <GlobeAltIcon className={className} /> : <PaintBrushIcon className={className} />;
+	const categoryIcon = (key: SettingsPageKey, className = "size-4.5 shrink-0") => (key === "general" ? <RectangleGroupIcon className={className} /> : key === "network" ? <GlobeAltIcon className={className} /> : <PaintBrushIcon className={className} />);
 
 	const queryNorm = menuFilter.trim().toLowerCase();
 	const queryTokens = queryNorm ? queryNorm.split(/\s+/).filter(Boolean) : [];
@@ -1783,210 +1591,200 @@ const Settings = ({ className }: SettingsProps) => {
 	return (
 		<div className={"size-full p-2 @tab-sm/tab:p-0" + " " + (className ?? "")}>
 			<div className="relative size-full flex @tab-sm/tab:flex-row flex-col gap-3 @tab-sm/tab:gap-0 min-h-0">
-			{/* Desktop Jump Sidebar (collapsible into a slim icon rail) */}
-			<nav
-				className={`hidden @tab-sm/tab:flex flex-col shrink-0 gap-2 bg-(--tertiary) border-r overflow-y-auto overflow-x-hidden transition-[width,padding] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-					sidebarCollapsed ? "w-14 px-2 py-3 items-center [scrollbar-width:none]" : "w-60 p-3 [scrollbar-width:thin]"
-				} ${dark ? "border-[#ffffff14]" : "border-[#00000018]"}`}
-			>
-				{sidebarCollapsed ? (
-					<>
-						<button
-							ref={sidebarToggleRef}
-							{...sidebarToggleAttrs}
-							type="button"
-							aria-expanded={false}
-							onClick={() => setSidebarCollapsed(false)}
-							className={`flex shrink-0 items-center justify-center size-10 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${
-								dark ? "bg-[#ffffff0d] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#0000001a]"
-							}`}
-						>
-							<ChevronRightIcon className="size-4.5" />
-						</button>
-						<button
-							ref={collapsedSearchRef}
-							{...collapsedSearchAttrs}
-							type="button"
-							onClick={() => {
-								setSidebarCollapsed(false);
-								window.setTimeout(() => searchInputElRef.current?.focus(), 60);
-							}}
-							className="flex shrink-0 items-center justify-center size-10 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881] cursor-pointer duration-150"
-						>
-							<MagnifyingGlassIcon className="size-4.5" />
-						</button>
-						<span aria-hidden="true" className={`shrink-0 w-6 h-px my-0.5 ${dark ? "bg-[#ffffff18]" : "bg-[#00000018]"}`} />
-						<div className="flex shrink-0 flex-col items-center gap-1">
-							{SETTINGS_NAV.map(cat => (
-								<CollapsedNavButton key={cat.key} label={cat.name} active={page === cat.key} onClick={() => selectCategory(cat.key)}>
-									{categoryIcon(cat.key)}
-								</CollapsedNavButton>
-							))}
-						</div>
-					</>
-				) : (
-					<>
-						<div className="flex shrink-0 items-center gap-1.5">
-							<div className={`flex flex-1 min-w-0 items-center gap-2 px-3 py-2 rounded-lg text-sm duration-150 ${dark ? "bg-[#ffffff0d] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
-								<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
-								{/* User's filter query: a form value. */}
-								<input
-									ref={el => {
-										searchInputElRef.current = el;
-										filterInputRef(el);
-									}}
-									{...filterInputAttrs}
-									type="text"
-									value={menuFilter}
-									onChange={e => setMenuFilter(e.target.value)}
-									onKeyDown={e => {
-										if (e.key === "Enter" && filteredSettings.length > 0) {
-											jumpToSetting(filteredSettings[0].item);
-											setMenuFilter("");
-										} else if (e.key === "Escape" && menuFilter) {
-											setMenuFilter("");
-										}
-									}}
-									className="min-w-0 flex-1 bg-transparent text-sm font-medium text-(--text-primary) outline-none"
-								/>
-								{menuFilter && (
-									<button ref={clearFilterRef} {...clearFilterAttrs} type="button" onClick={() => setMenuFilter("")} className="shrink-0 rounded-full p-0.5 text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer">
-										<XMarkIcon className="size-4" />
-									</button>
-								)}
-							</div>
+				{/* Desktop Jump Sidebar (collapsible into a slim icon rail) */}
+				<nav
+					className={`hidden @tab-sm/tab:flex flex-col shrink-0 gap-2 bg-(--tertiary) border-r overflow-y-auto overflow-x-hidden transition-[width,padding] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+						sidebarCollapsed ? "w-14 px-2 py-3 items-center [scrollbar-width:none]" : "w-60 p-3 [scrollbar-width:thin]"
+					} ${dark ? "border-[#ffffff14]" : "border-[#00000018]"}`}
+				>
+					{sidebarCollapsed ? (
+						<>
 							<button
 								ref={sidebarToggleRef}
 								{...sidebarToggleAttrs}
 								type="button"
-								aria-expanded={true}
-								onClick={() => setSidebarCollapsed(true)}
-								className={`flex shrink-0 items-center justify-center size-9 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${
-									dark ? "bg-[#ffffff0d] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#0000001a]"
-								}`}
+								aria-expanded={false}
+								onClick={() => setSidebarCollapsed(false)}
+								className={`flex shrink-0 items-center justify-center size-10 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "bg-[#ffffff0d] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#0000001a]"}`}
 							>
-								<ChevronLeftIcon className="size-4" />
+								<ChevronRightIcon className="size-4.5" />
 							</button>
-						</div>
-
-						{queryNorm ? (
-							<div className="flex shrink-0 flex-col gap-1">
-								{filteredSettings.length > 0 ? (
-									filteredSettings.map(({ item, cat, secLabel }) => (
-										<button
-											key={item.id}
-											type="button"
-											onClick={() => {
-												jumpToSetting(item);
-												setMenuFilter("");
-											}}
-											className="flex flex-col gap-0.5 px-3 py-2 rounded-lg text-left hover:bg-[#8881] cursor-pointer duration-150"
-										>
-											<span className="flex items-center gap-2 text-[13px] font-semibold text-(--text-primary)">
-												<span className="text-(--accent)">{categoryIcon(cat.key, "size-3.5 shrink-0")}</span>
-												<HolyText text={item.label} />
-											</span>
-											<span className="pl-5.5 flex items-center gap-1 text-[11px] text-(--text-tertiary)">
-												<HolyText text={cat.name} />
-												{secLabel !== cat.name && (
-													<>
-														{/* Breadcrumb separator. */}
-														<span aria-hidden="true">›</span>
-														<HolyText text={secLabel} />
-													</>
-												)}
-											</span>
-										</button>
-									))
-								) : (
-									<HolyText as="p" className="px-3 py-3 text-xs text-(--text-tertiary)" text="No matching settings." />
-								)}
+							<button
+								ref={collapsedSearchRef}
+								{...collapsedSearchAttrs}
+								type="button"
+								onClick={() => {
+									setSidebarCollapsed(false);
+									window.setTimeout(() => searchInputElRef.current?.focus(), 60);
+								}}
+								className="flex shrink-0 items-center justify-center size-10 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881] cursor-pointer duration-150"
+							>
+								<MagnifyingGlassIcon className="size-4.5" />
+							</button>
+							<span aria-hidden="true" className={`shrink-0 w-6 h-px my-0.5 ${dark ? "bg-[#ffffff18]" : "bg-[#00000018]"}`} />
+							<div className="flex shrink-0 flex-col items-center gap-1">
+								{SETTINGS_NAV.map(cat => (
+									<CollapsedNavButton key={cat.key} label={cat.name} active={page === cat.key} onClick={() => selectCategory(cat.key)}>
+										{categoryIcon(cat.key)}
+									</CollapsedNavButton>
+								))}
 							</div>
-						) : (
-							<div className="flex shrink-0 flex-col gap-1">
-								{SETTINGS_NAV.map(cat => {
-									const on = page === cat.key;
-									return (
-										<div key={cat.key} className="flex flex-col">
+						</>
+					) : (
+						<>
+							<div className="flex shrink-0 items-center gap-1.5">
+								<div className={`flex flex-1 min-w-0 items-center gap-2 px-3 py-2 rounded-lg text-sm duration-150 ${dark ? "bg-[#ffffff0d] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]" : "bg-[#00000010] focus-within:inset-shadow-[0_0_0_1.5px_var(--accent)]"}`}>
+									<MagnifyingGlassIcon className="size-4 shrink-0 text-(--text-tertiary)" />
+									{/* User's filter query: a form value. */}
+									<input
+										ref={el => {
+											searchInputElRef.current = el;
+											filterInputRef(el);
+										}}
+										{...filterInputAttrs}
+										type="text"
+										value={menuFilter}
+										onChange={e => setMenuFilter(e.target.value)}
+										onKeyDown={e => {
+											if (e.key === "Enter" && filteredSettings.length > 0) {
+												jumpToSetting(filteredSettings[0].item);
+												setMenuFilter("");
+											} else if (e.key === "Escape" && menuFilter) {
+												setMenuFilter("");
+											}
+										}}
+										className="min-w-0 flex-1 bg-transparent text-sm font-medium text-(--text-primary) outline-none"
+									/>
+									{menuFilter && (
+										<button ref={clearFilterRef} {...clearFilterAttrs} type="button" onClick={() => setMenuFilter("")} className="shrink-0 rounded-full p-0.5 text-(--text-tertiary) hover:text-(--text-primary) cursor-pointer">
+											<XMarkIcon className="size-4" />
+										</button>
+									)}
+								</div>
+								<button
+									ref={sidebarToggleRef}
+									{...sidebarToggleAttrs}
+									type="button"
+									aria-expanded={true}
+									onClick={() => setSidebarCollapsed(true)}
+									className={`flex shrink-0 items-center justify-center size-9 rounded-lg text-(--text-secondary) hover:text-(--text-primary) cursor-pointer duration-150 ${dark ? "bg-[#ffffff0d] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#0000001a]"}`}
+								>
+									<ChevronLeftIcon className="size-4" />
+								</button>
+							</div>
+
+							{queryNorm ? (
+								<div className="flex shrink-0 flex-col gap-1">
+									{filteredSettings.length > 0 ? (
+										filteredSettings.map(({ item, cat, secLabel }) => (
 											<button
+												key={item.id}
 												type="button"
-												aria-current={on ? "page" : undefined}
-												onClick={() => selectCategory(cat.key)}
-												className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold text-left cursor-pointer duration-150 ${
-													on ? "bg-(--accent)/15 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"
-												}`}
+												onClick={() => {
+													jumpToSetting(item);
+													setMenuFilter("");
+												}}
+												className="flex flex-col gap-0.5 px-3 py-2 rounded-lg text-left hover:bg-[#8881] cursor-pointer duration-150"
 											>
-												{categoryIcon(cat.key)}
-												<HolyText className="flex-1 truncate" text={cat.name} />
-												{cat.key === "network" && (
-													/* Active proxy engine name: a data value. */
-													<span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${on ? "bg-(--accent)/20 text-(--accent)" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"}`}>
-														{ENGINE_NAMES[engine]}
-													</span>
-												)}
-												{cat.key === "app" && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-(--accent)" />}
+												<span className="flex items-center gap-2 text-[13px] font-semibold text-(--text-primary)">
+													<span className="text-(--accent)">{categoryIcon(cat.key, "size-3.5 shrink-0")}</span>
+													<HolyText text={item.label} />
+												</span>
+												<span className="pl-5.5 flex items-center gap-1 text-[11px] text-(--text-tertiary)">
+													<HolyText text={cat.name} />
+													{secLabel !== cat.name && (
+														<>
+															{/* Breadcrumb separator. */}
+															<span aria-hidden="true">›</span>
+															<HolyText text={secLabel} />
+														</>
+													)}
+												</span>
 											</button>
-											<div className={`grid transition-[grid-template-rows] duration-200 ease-out ${on ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
-												<div className="min-h-0 overflow-hidden">
-													<div className={`ml-4 pl-2.5 mt-1.5 mb-2 flex flex-col gap-1 border-l-2 ${dark ? "border-[#ffffff16]" : "border-[#00000016]"}`}>
-														{cat.sections.map(sec => {
-															const secOn = activeSection === sec.id;
-															return (
-																<button
-																	key={sec.id}
-																	type="button"
-																	onClick={() => jumpToSection(cat.key, sec)}
-																	className={`flex items-center px-3 py-2 rounded-lg text-left text-[13px] cursor-pointer duration-150 ${
-																		secOn ? "font-semibold text-(--text-primary) bg-[#8881]" : "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-[#8881]"
-																	}`}
-																>
-																	<HolyText text={sec.label} />
-																</button>
-															);
-														})}
+										))
+									) : (
+										<HolyText as="p" className="px-3 py-3 text-xs text-(--text-tertiary)" text="No matching settings." />
+									)}
+								</div>
+							) : (
+								<div className="flex shrink-0 flex-col gap-1">
+									{SETTINGS_NAV.map(cat => {
+										const on = page === cat.key;
+										return (
+											<div key={cat.key} className="flex flex-col">
+												<button
+													type="button"
+													aria-current={on ? "page" : undefined}
+													onClick={() => selectCategory(cat.key)}
+													className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold text-left cursor-pointer duration-150 ${on ? "bg-(--accent)/15 text-(--accent)" : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-[#8881]"}`}
+												>
+													{categoryIcon(cat.key)}
+													<HolyText className="flex-1 truncate" text={cat.name} />
+													{cat.key === "network" && (
+														/* Active proxy engine name: a data value. */
+														<span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${on ? "bg-(--accent)/20 text-(--accent)" : dark ? "bg-[#ffffff10] text-(--text-tertiary)" : "bg-[#00000012] text-(--text-tertiary)"}`}>{ENGINE_NAMES[engine]}</span>
+													)}
+													{cat.key === "app" && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-(--accent)" />}
+												</button>
+												<div className={`grid transition-[grid-template-rows] duration-200 ease-out ${on ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+													<div className="min-h-0 overflow-hidden">
+														<div className={`ml-4 pl-2.5 mt-1.5 mb-2 flex flex-col gap-1 border-l-2 ${dark ? "border-[#ffffff16]" : "border-[#00000016]"}`}>
+															{cat.sections.map(sec => {
+																const secOn = activeSection === sec.id;
+																return (
+																	<button
+																		key={sec.id}
+																		type="button"
+																		onClick={() => jumpToSection(cat.key, sec)}
+																		className={`flex items-center px-3 py-2 rounded-lg text-left text-[13px] cursor-pointer duration-150 ${secOn ? "font-semibold text-(--text-primary) bg-[#8881]" : "text-(--text-tertiary) hover:text-(--text-primary) hover:bg-[#8881]"}`}
+																	>
+																		<HolyText text={sec.label} />
+																	</button>
+																);
+															})}
+														</div>
 													</div>
 												</div>
 											</div>
-										</div>
-									);
-								})}
-							</div>
-						)}
-					</>
-				)}
-			</nav>
+										);
+									})}
+								</div>
+							)}
+						</>
+					)}
+				</nav>
 
-			<div ref={scrollRef} onScroll={handleScrollSpy} className="relative flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden h-full">
-				{Object.entries(pages).map(([key, pageComponent]) => (
-					<div
-						key={key}
-						data-settings-page={key}
-						className={
-							"inset-0 flex flex-col min-w-0 gap-2 p-3.5 @tab-sm/tab:px-6 @tab-sm/tab:pt-6 pb-[55vh] rounded-lg duration-150 min-h-full" +
-							" " +
-							`
+				<div ref={scrollRef} onScroll={handleScrollSpy} className="relative flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden h-full">
+					{Object.entries(pages).map(([key, pageComponent]) => (
+						<div
+							key={key}
+							data-settings-page={key}
+							className={
+								"inset-0 flex flex-col min-w-0 gap-2 p-3.5 @tab-sm/tab:px-6 @tab-sm/tab:pt-6 pb-[55vh] rounded-lg duration-150 min-h-full" +
+								" " +
+								`
                             ${page === key ? "" : "absolute -translate-y-2.5 opacity-0 pointer-events-none overflow-hidden invisible"}
                         `
-						}
-					>
-						{pageComponent}
-					</div>
-				))}
-			</div>
+							}
+						>
+							{pageComponent}
+						</div>
+					))}
+				</div>
 
-			{/* Mobile Floating Dock */}
-			<SettingsFloatingDock page={page} onSelect={selectCategory} categoryIcon={categoryIcon} />
+				{/* Mobile Floating Dock */}
+				<SettingsFloatingDock page={page} onSelect={selectCategory} categoryIcon={categoryIcon} />
 
-			{creatorDraft && (
-				<ThemeCreator
-					initial={creatorDraft}
-					baseThemes={themes}
-					onClose={() => setCreatorDraft(null)}
-					onSaved={() => {
-						void refreshThemes();
-					}}
-				/>
-			)}
+				{creatorDraft && (
+					<ThemeCreator
+						initial={creatorDraft}
+						baseThemes={themes}
+						onClose={() => setCreatorDraft(null)}
+						onSaved={() => {
+							void refreshThemes();
+						}}
+					/>
+				)}
 			</div>
 		</div>
 	);
@@ -2074,22 +1872,9 @@ const SettingsSection = ({ id, title, titleClassName = "text-2xl font-bold", bod
 };
 
 /** Floating bottom segmented pill dock for narrow/mobile screens with a smooth sliding accent thumb. */
-const SettingsFloatingDock = ({
-	page,
-	onSelect,
-	categoryIcon,
-}: {
-	page: SettingsPageKey;
-	onSelect: (key: SettingsPageKey) => void;
-	categoryIcon: (key: SettingsPageKey, className?: string) => React.ReactNode;
-}) => (
+const SettingsFloatingDock = ({ page, onSelect, categoryIcon }: { page: SettingsPageKey; onSelect: (key: SettingsPageKey) => void; categoryIcon: (key: SettingsPageKey, className?: string) => React.ReactNode }) => (
 	<div className="@tab-sm/tab:hidden pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
-		<SlidingPillGroup
-			value={page}
-			role="tablist"
-			className="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-(--secondary)/90 backdrop-blur-md inset-shadow-(--inset-shadow-primary) shadow-xl max-w-full overflow-x-auto"
-			thumbClassName="rounded-full bg-(--accent)"
-		>
+		<SlidingPillGroup value={page} role="tablist" className="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-(--secondary)/90 backdrop-blur-md inset-shadow-(--inset-shadow-primary) shadow-xl max-w-full overflow-x-auto" thumbClassName="rounded-full bg-(--accent)">
 			{SETTINGS_NAV.map(cat => {
 				const on = page === cat.key;
 				return (
@@ -2100,9 +1885,7 @@ const SettingsFloatingDock = ({
 						aria-selected={on}
 						data-pill-value={cat.key}
 						onClick={() => onSelect(cat.key)}
-						className={`relative z-10 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer duration-150 ${
-							on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"
-						}`}
+						className={`relative z-10 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer duration-150 ${on ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
 					>
 						{categoryIcon(cat.key, "size-4 shrink-0")}
 						<HolyText text={cat.name} />

@@ -9,15 +9,7 @@ export const EMPTY_SLOT_PREFIX = "__split_empty__:";
 export const isEmptySplitSlot = (id: string): boolean => id.startsWith(EMPTY_SLOT_PREFIX);
 export const createEmptySplitSlot = (uid: string): string => `${EMPTY_SLOT_PREFIX}${uid}`;
 
-export type SplitPreset =
-	| "cols2"
-	| "rows2"
-	| "masterRight2"
-	| "cols3"
-	| "masterBottom2"
-	| "grid2x2"
-	| "masterRight3"
-	| "cols4";
+export type SplitPreset = "cols2" | "rows2" | "masterRight2" | "cols3" | "masterBottom2" | "grid2x2" | "masterRight3" | "cols4";
 
 export interface SplitGroup {
 	id: string;
@@ -69,8 +61,7 @@ export const SPLIT_PRESETS_BY_COUNT: Record<2 | 3 | 4, readonly SplitPresetOptio
 	],
 };
 
-export const clampRatio = (value: number, min = 0.22, max = 0.78): number =>
-	Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : 0.5;
+export const clampRatio = (value: number, min = 0.22, max = 0.78): number => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : 0.5);
 
 export const defaultPresetForCount = (count: number): SplitPreset => {
 	if (count >= 4) return "grid2x2";
@@ -85,13 +76,7 @@ export const normalizePreset = (count: number, preset: SplitPreset): SplitPreset
 };
 
 /** Computes normalized [0..1] tile rects and draggable dividers for a split group. */
-export const computeSplitGeometry = (
-	count: number,
-	rawPreset: SplitPreset,
-	rawSplitX = 0.5,
-	rawSplitY = 0.5,
-	rawSplitX2 = 0.67,
-): { rects: SplitRect[]; dividers: SplitDivider[] } => {
+export const computeSplitGeometry = (count: number, rawPreset: SplitPreset, rawSplitX = 0.5, rawSplitY = 0.5, rawSplitX2 = 0.67): { rects: SplitRect[]; dividers: SplitDivider[] } => {
 	const sx = clampRatio(rawSplitX);
 	const sy = clampRatio(rawSplitY);
 	const preset = normalizePreset(count, rawPreset);

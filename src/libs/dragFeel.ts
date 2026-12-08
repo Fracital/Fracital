@@ -16,13 +16,7 @@ export const edgeScrollSpeedX = (x: number, box: DOMRect) => (x < box.left + EDG
 /** The nearest ancestor that actually scrolls along `axis`. */
 export const scrollParent = (el: HTMLElement | null, axis: "y" | "x" = "y") => {
 	let box = el?.parentElement ?? null;
-	while (
-		box &&
-		!(axis === "x"
-			? /(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth
-			: /(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)
-	)
-		box = box.parentElement;
+	while (box && !(axis === "x" ? /(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth : /(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
 	return box;
 };
 

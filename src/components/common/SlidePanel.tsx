@@ -91,15 +91,7 @@ interface SlidePanelProps {
  *   - For `side="left"`, `justify-end` glues the leading right edge of the full-size panel to
  *     the growing left-edge slot so the whole panel glides smoothly rightward from the left edge.
  */
-export function SlidePanel({
-	open,
-	side,
-	unmountOnClose = true,
-	className = "flex",
-	collapsedClassName = "",
-	stackBelowLg = false,
-	children,
-}: SlidePanelProps) {
+export function SlidePanel({ open, side, unmountOnClose = true, className = "flex", collapsedClassName = "", stackBelowLg = false, children }: SlidePanelProps) {
 	const presence = useSlidePresence(open);
 	const visible = unmountOnClose ? presence.shown : open;
 	const outerRef = useRef<HTMLDivElement>(null);
@@ -133,14 +125,7 @@ export function SlidePanel({
 
 	if (!horizontal) {
 		return (
-			<div
-				ref={outerRef}
-				aria-hidden={!visible}
-				inert={!visible}
-				className={`grid shrink-0 min-h-0 transition-[grid-template-rows,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-					visible ? "grid-rows-[1fr]" : `grid-rows-[0fr] pointer-events-none ${collapsedClassName}`
-				}`}
-			>
+			<div ref={outerRef} aria-hidden={!visible} inert={!visible} className={`grid shrink-0 min-h-0 transition-[grid-template-rows,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${visible ? "grid-rows-[1fr]" : `grid-rows-[0fr] pointer-events-none ${collapsedClassName}`}`}>
 				<div className="min-w-0 min-h-0 overflow-hidden">{children}</div>
 			</div>
 		);
@@ -151,10 +136,8 @@ export function SlidePanel({
 			ref={outerRef}
 			aria-hidden={!visible}
 			inert={!visible}
-			style={{ width: visible ? (width || undefined) : 0 }}
-			className={`${className} shrink-0 h-full min-h-0 overflow-hidden ${
-				ready ? "transition-[width,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" : "transition-none"
-			} ${side === "left" ? "justify-end" : "justify-start"} ${visible ? "" : `pointer-events-none ${collapsedClassName}`}`}
+			style={{ width: visible ? width || undefined : 0 }}
+			className={`${className} shrink-0 h-full min-h-0 overflow-hidden ${ready ? "transition-[width,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" : "transition-none"} ${side === "left" ? "justify-end" : "justify-start"} ${visible ? "" : `pointer-events-none ${collapsedClassName}`}`}
 		>
 			<div ref={innerRef} className="shrink-0 h-full min-h-0 flex">
 				{children}

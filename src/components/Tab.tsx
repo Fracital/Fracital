@@ -337,11 +337,7 @@ const TabRow = ({ title, url, id, icon, topKey, orientation = "vertical", compac
 				<div className={`flex w-full min-w-0 items-center gap-1.5 duration-150 ${collapsed ? "justify-center" : "justify-between"} ${mirrored ? "flex-row-reverse" : ""}`}>
 					<div className={`relative flex min-w-0 items-center gap-1.5 *:pointer-events-none *:shrink-0 ${collapsed ? "flex-none" : "flex-1"} ${mirrored ? "flex-row-reverse" : ""}`} title={currTitle}>
 						{iconNode}
-						{collapsed && splitBadge && (
-							<span className="absolute -top-1 -left-1 flex size-3.5 items-center justify-center rounded-full bg-(--accent) text-[9px] font-bold leading-none text-white">
-								{splitBadge.idx + 1}
-							</span>
-						)}
+						{collapsed && splitBadge && <span className="absolute -top-1 -left-1 flex size-3.5 items-center justify-center rounded-full bg-(--accent) text-[9px] font-bold leading-none text-white">{splitBadge.idx + 1}</span>}
 						{collapsed && showSpeaker && (
 							<span className={`absolute -bottom-1 ${tabsLeft ? "-right-1.5" : "-left-1.5"} flex size-3.5 items-center justify-center rounded-full bg-(--secondary) text-(--text-primary)`}>{speakerMuted ? <SpeakerXMarkIcon className="size-2.5" /> : <SpeakerWaveIcon className="size-2.5" />}</span>
 						)}
@@ -359,11 +355,7 @@ const TabRow = ({ title, url, id, icon, topKey, orientation = "vertical", compac
 							<HolyText text={currTitle} ellipsis />
 						</span>
 						{!collapsed && splitBadge && (
-							<span
-								className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-mono leading-none shrink-0 ${
-									isCurrent ? "bg-white/20 text-white" : splitBadge.active ? "bg-(--accent)/25 text-(--accent)" : "bg-(--text-primary)/12 text-(--text-secondary)"
-								}`}
-							>
+							<span className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-mono leading-none shrink-0 ${isCurrent ? "bg-white/20 text-white" : splitBadge.active ? "bg-(--accent)/25 text-(--accent)" : "bg-(--text-primary)/12 text-(--text-secondary)"}`}>
 								{splitSlotGlyph(splitBadge.idx)}
 							</span>
 						)}
@@ -420,9 +412,7 @@ const TabRow = ({ title, url, id, icon, topKey, orientation = "vertical", compac
 							closeTab(id);
 						}}
 						className={`absolute top-0.5 right-0.5 z-10 flex size-3.5 items-center justify-center rounded-full shadow-xs cursor-pointer opacity-0 scale-75 pointer-events-none group-hover/tab:opacity-100 group-hover/tab:scale-100 group-hover/tab:pointer-events-auto focus-visible:opacity-100 focus-visible:scale-100 focus-visible:pointer-events-auto transition-[opacity,scale,background-color,color] duration-150 hover:scale-110 ${
-							isDark
-								? "bg-(--secondary) text-(--text-secondary) hover:bg-red-500/90 hover:text-white ring-1 ring-white/20"
-								: "bg-(--secondary) text-(--text-secondary) hover:bg-red-500/90 hover:text-white ring-1 ring-black/15"
+							isDark ? "bg-(--secondary) text-(--text-secondary) hover:bg-red-500/90 hover:text-white ring-1 ring-white/20" : "bg-(--secondary) text-(--text-secondary) hover:bg-red-500/90 hover:text-white ring-1 ring-black/15"
 						}`}
 					>
 						<XMarkIcon className="size-2.5 stroke-current stroke-[2.5] pointer-events-none" />

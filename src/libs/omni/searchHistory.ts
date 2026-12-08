@@ -23,9 +23,7 @@ function readStored(): SearchHistoryEntry[] {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed
-			.filter((e): e is SearchHistoryEntry => !!e && typeof e.query === "string" && typeof e.key === "string" && typeof e.count === "number" && typeof e.lastAt === "number")
-			.slice(0, MAX_ENTRIES);
+		return parsed.filter((e): e is SearchHistoryEntry => !!e && typeof e.query === "string" && typeof e.key === "string" && typeof e.count === "number" && typeof e.lastAt === "number").slice(0, MAX_ENTRIES);
 	} catch {
 		return [];
 	}
@@ -58,9 +56,7 @@ export const useSearchHistory = create<SearchHistoryState>((set, get) => ({
 		const now = Date.now();
 		const existing = get().entries;
 		const hit = existing.find(e => e.key === key);
-		const next = hit
-			? [{ query: cleaned, key, count: hit.count + 1, lastAt: now }, ...existing.filter(e => e.key !== key)]
-			: [{ query: cleaned, key, count: 1, lastAt: now }, ...existing].slice(0, MAX_ENTRIES);
+		const next = hit ? [{ query: cleaned, key, count: hit.count + 1, lastAt: now }, ...existing.filter(e => e.key !== key)] : [{ query: cleaned, key, count: 1, lastAt: now }, ...existing].slice(0, MAX_ENTRIES);
 		writeStored(next);
 		set({ entries: next });
 	},

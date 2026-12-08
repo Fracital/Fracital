@@ -1,32 +1,10 @@
-import {
-	BugAntIcon,
-	CheckCircleIcon,
-	ChevronUpIcon,
-	LightBulbIcon,
-	LockClosedIcon,
-	MagnifyingGlassIcon,
-	MusicalNoteIcon,
-	SparklesIcon,
-	TrashIcon,
-	UserCircleIcon,
-	WrenchScrewdriverIcon,
-} from "@heroicons/react/24/solid";
+import { BugAntIcon, CheckCircleIcon, ChevronUpIcon, LightBulbIcon, LockClosedIcon, MagnifyingGlassIcon, MusicalNoteIcon, SparklesIcon, TrashIcon, UserCircleIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
-import {
-	feedbackApi,
-	type FeatureRequest,
-	REQUEST_CATEGORIES,
-	REQUEST_STATUS_LABELS,
-	REQUEST_TYPE_META,
-	REQUEST_TYPES,
-	type RequestCategory,
-	type RequestStatus,
-	type RequestType,
-} from "../libs/feedback";
+import { feedbackApi, type FeatureRequest, REQUEST_CATEGORIES, REQUEST_STATUS_LABELS, REQUEST_TYPE_META, REQUEST_TYPES, type RequestCategory, type RequestStatus, type RequestType } from "../libs/feedback";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useSettingsStore, useTabsStore } from "../store";
 
@@ -280,14 +258,10 @@ export default function Feedback() {
 									type="button"
 									data-pill-value={key}
 									onClick={() => setBoardTab(key)}
-									className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-										active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"
-									}`}
+									className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${active ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 								>
 									<HolyText text={label} />
-									{key !== "all" && count > 0 && (
-										<span className={`px-1.5 py-px rounded text-[10px] font-bold tabular-nums ${active ? (dark ? "bg-black/15" : "bg-white/20") : dark ? "bg-[#ffffff14]" : "bg-[#00000010]"}`}>{count}</span>
-									)}
+									{key !== "all" && count > 0 && <span className={`px-1.5 py-px rounded text-[10px] font-bold tabular-nums ${active ? (dark ? "bg-black/15" : "bg-white/20") : dark ? "bg-[#ffffff14]" : "bg-[#00000010]"}`}>{count}</span>}
 								</button>
 							);
 						})}
@@ -309,11 +283,7 @@ export default function Feedback() {
 									<UserCircleIcon className="size-4 text-(--accent) shrink-0" />
 									<HolyText text="Sign in to submit or upvote requests" />
 								</span>
-								<button
-									type="button"
-									onClick={openAccount}
-									className="px-2.5 py-1 rounded-md text-xs font-semibold bg-(--accent) text-white cursor-pointer hover:brightness-110 duration-150 shrink-0"
-								>
+								<button type="button" onClick={openAccount} className="px-2.5 py-1 rounded-md text-xs font-semibold bg-(--accent) text-white cursor-pointer hover:brightness-110 duration-150 shrink-0">
 									<HolyText text="Sign in" />
 								</button>
 							</div>
@@ -333,11 +303,7 @@ export default function Feedback() {
 											type="button"
 											onClick={() => setReqType(t)}
 											className={`flex flex-col gap-0.5 p-2.5 rounded-lg border text-left cursor-pointer duration-150 ${
-												active
-													? "bg-(--accent)/15 border-(--accent) text-(--text-primary)"
-													: dark
-														? "bg-[#ffffff07] border-[#ffffff18] hover:border-[#ffffff2e] text-(--text-secondary)"
-														: "bg-[#00000004] border-[#00000018] hover:border-[#0000002e] text-(--text-secondary)"
+												active ? "bg-(--accent)/15 border-(--accent) text-(--text-primary)" : dark ? "bg-[#ffffff07] border-[#ffffff18] hover:border-[#ffffff2e] text-(--text-secondary)" : "bg-[#00000004] border-[#00000018] hover:border-[#0000002e] text-(--text-secondary)"
 											}`}
 										>
 											<span className="flex items-center gap-1.5 text-xs font-bold text-(--text-primary)">
@@ -431,11 +397,7 @@ export default function Feedback() {
 								<MagnifyingGlassIcon className="size-4 opacity-60 shrink-0" />
 								<input ref={searchAttr.ref} {...searchAttr.placeholder} value={query} onChange={e => setQuery(e.target.value)} className="flex-1 bg-transparent outline-none text-sm" />
 							</div>
-							<SlidingPillGroup
-								value={sort}
-								className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`}
-								thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}
-							>
+							<SlidingPillGroup value={sort} className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border ${dark ? "bg-[#ffffff09] border-[#ffffff1c]" : "bg-[#00000008] border-[#0000001a]"}`} thumbClassName={dark ? "rounded-md bg-white" : "rounded-md bg-black"}>
 								{(
 									[
 										["votes", "Top Voted"],
@@ -447,9 +409,7 @@ export default function Feedback() {
 										type="button"
 										data-pill-value={k}
 										onClick={() => setSort(k)}
-										className={`relative z-10 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${
-											sort === k ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"
-										}`}
+										className={`relative z-10 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer duration-150 ${sort === k ? (dark ? "text-black" : "text-white") : dark ? "text-(--text-secondary) hover:text-white" : "text-(--text-secondary) hover:text-black"}`}
 									>
 										<HolyText text={label} />
 									</button>
@@ -464,13 +424,7 @@ export default function Feedback() {
 									type="button"
 									onClick={() => setTypeFilter("all")}
 									className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-										typeFilter === "all"
-											? dark
-												? "bg-white text-black border-transparent"
-												: "bg-black text-white border-transparent"
-											: dark
-												? "bg-[#ffffff08] border-[#ffffff18] text-(--text-secondary) hover:text-white"
-												: "bg-[#00000005] border-[#00000018] text-(--text-secondary) hover:text-black"
+										typeFilter === "all" ? (dark ? "bg-white text-black border-transparent" : "bg-black text-white border-transparent") : dark ? "bg-[#ffffff08] border-[#ffffff18] text-(--text-secondary) hover:text-white" : "bg-[#00000005] border-[#00000018] text-(--text-secondary) hover:text-black"
 									}`}
 								>
 									<HolyText text="All Types" />
@@ -484,11 +438,7 @@ export default function Feedback() {
 											type="button"
 											onClick={() => setTypeFilter(t)}
 											className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer duration-150 ${
-												active
-													? "bg-(--accent)/15 border-(--accent) text-(--accent)"
-													: dark
-														? "bg-[#ffffff08] border-[#ffffff18] text-(--text-secondary) hover:text-white"
-														: "bg-[#00000005] border-[#00000018] text-(--text-secondary) hover:text-black"
+												active ? "bg-(--accent)/15 border-(--accent) text-(--accent)" : dark ? "bg-[#ffffff08] border-[#ffffff18] text-(--text-secondary) hover:text-white" : "bg-[#00000005] border-[#00000018] text-(--text-secondary) hover:text-black"
 											}`}
 										>
 											<Icon className="size-3" />
@@ -533,9 +483,7 @@ export default function Feedback() {
 													Icon: LightBulbIcon,
 													badge: dark ? "bg-[#ffffff10] text-(--text-secondary)" : "bg-[#0000000d] text-(--text-secondary)",
 													heading: hasActiveFilters ? "No matching personal requests" : "You haven't submitted any requests yet",
-													detail: hasActiveFilters
-														? "Try clearing your search or type filter to see all of your submissions."
-														: "Use the form to share a feature idea, improvement, or bug report — your requests and replies will show up here.",
+													detail: hasActiveFilters ? "Try clearing your search or type filter to see all of your submissions." : "Use the form to share a feature idea, improvement, or bug report — your requests and replies will show up here.",
 													action: hasActiveFilters ? { label: "Clear filters", onClick: clearFilters, accent: false } : null,
 												}
 											: boardTab === "planned"
@@ -543,36 +491,22 @@ export default function Feedback() {
 														Icon: SparklesIcon,
 														badge: dark ? "bg-purple-500/18 text-purple-300" : "bg-purple-500/14 text-purple-700",
 														heading: hasActiveFilters ? "No planned items match these filters" : "Nothing on the planned roadmap yet",
-														detail: hasActiveFilters
-															? "Try clearing your search or switching type filters to see all planned items."
-															: "Ideas the team is reviewing or planning to build next will appear here.",
-														action: hasActiveFilters
-															? { label: "Clear filters", onClick: clearFilters, accent: false }
-															: tabCounts.all > 0
-																? { label: "Browse Public Board", onClick: () => setBoardTab("all"), accent: false }
-																: null,
+														detail: hasActiveFilters ? "Try clearing your search or switching type filters to see all planned items." : "Ideas the team is reviewing or planning to build next will appear here.",
+														action: hasActiveFilters ? { label: "Clear filters", onClick: clearFilters, accent: false } : tabCounts.all > 0 ? { label: "Browse Public Board", onClick: () => setBoardTab("all"), accent: false } : null,
 													}
 												: boardTab === "shipped"
 													? {
 															Icon: CheckCircleIcon,
 															badge: dark ? "bg-emerald-500/18 text-emerald-300" : "bg-emerald-500/14 text-emerald-700",
 															heading: hasActiveFilters ? "No shipped items match these filters" : "No shipped requests yet",
-															detail: hasActiveFilters
-																? "Try clearing your search or switching type filters to see all shipped updates."
-																: "Completed community requests and fixes will show up here once they roll out.",
-															action: hasActiveFilters
-																? { label: "Clear filters", onClick: clearFilters, accent: false }
-																: tabCounts.all > 0
-																	? { label: "Browse Public Board", onClick: () => setBoardTab("all"), accent: false }
-																	: null,
+															detail: hasActiveFilters ? "Try clearing your search or switching type filters to see all shipped updates." : "Completed community requests and fixes will show up here once they roll out.",
+															action: hasActiveFilters ? { label: "Clear filters", onClick: clearFilters, accent: false } : tabCounts.all > 0 ? { label: "Browse Public Board", onClick: () => setBoardTab("all"), accent: false } : null,
 														}
 													: {
 															Icon: LightBulbIcon,
 															badge: dark ? "bg-amber-500/18 text-amber-300" : "bg-amber-500/14 text-amber-700",
 															heading: hasActiveFilters ? "No requests match these filters" : "No public requests yet",
-															detail: hasActiveFilters
-																? "Try adjusting your search query or clearing the selected type filter."
-																: "Be the first to suggest a feature, improvement, or bug fix using the submission form.",
+															detail: hasActiveFilters ? "Try adjusting your search query or clearing the selected type filter." : "Be the first to suggest a feature, improvement, or bug fix using the submission form.",
 															action: hasActiveFilters ? { label: "Clear filters", onClick: clearFilters, accent: false } : null,
 														};
 								const EmptyIcon = emptyState.Icon;
@@ -590,11 +524,7 @@ export default function Feedback() {
 												type="button"
 												onClick={emptyState.action.onClick}
 												className={`mt-1 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${
-													emptyState.action.accent
-														? "bg-(--accent) text-white hover:brightness-110"
-														: dark
-															? "bg-[#ffffff12] hover:bg-[#ffffff1e] text-(--text-primary)"
-															: "bg-[#0000000e] hover:bg-[#00000018] text-(--text-primary)"
+													emptyState.action.accent ? "bg-(--accent) text-white hover:brightness-110" : dark ? "bg-[#ffffff12] hover:bg-[#ffffff1e] text-(--text-primary)" : "bg-[#0000000e] hover:bg-[#00000018] text-(--text-primary)"
 												}`}
 											>
 												<HolyText text={emptyState.action.label} />
@@ -634,9 +564,7 @@ export default function Feedback() {
 														<TypeIcon className="size-2.5" />
 														<HolyText text={REQUEST_TYPE_META[req.type].short} />
 													</span>
-													<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000c] text-(--text-secondary)"}`}>
-														{req.category}
-													</span>
+													<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-[#ffffff12] text-(--text-secondary)" : "bg-[#0000000c] text-(--text-secondary)"}`}>{req.category}</span>
 													<span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${statusBadgeCls(req.status, dark)}`}>
 														<HolyText text={REQUEST_STATUS_LABELS[req.status]} />
 													</span>

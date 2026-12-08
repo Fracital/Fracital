@@ -290,20 +290,7 @@ export async function saveUserExtension(input: SaveUserExtensionInput): Promise<
 }
 
 /** Installs (or updates in place) an extension from the Web Store and enables it immediately. */
-export async function installStoreExtension(input: {
-	storeId: string;
-	storeSlug: string;
-	name: string;
-	description: string;
-	author: string;
-	version: string;
-	matches: string[];
-	css?: string;
-	js?: string;
-	blockRules?: string[];
-	runAt?: ExtensionRunAt;
-	accentColor?: string;
-}): Promise<UserExtensionRecord> {
+export async function installStoreExtension(input: { storeId: string; storeSlug: string; name: string; description: string; author: string; version: string; matches: string[]; css?: string; js?: string; blockRules?: string[]; runAt?: ExtensionRunAt; accentColor?: string }): Promise<UserExtensionRecord> {
 	const current = await listUserExtensions();
 	const existing = current.find(e => e.storeId === input.storeId);
 	return saveUserExtension({
