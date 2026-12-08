@@ -375,31 +375,31 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 		const viewer = await viewerOf(c, ctx.pool, ctx.auth);
 		const { kind, q, brightness, sort, featured, mine, by, limit, offset } = parsed.data;
 
-		const where: string[] = ["i.kind = $2"];
-		const params: unknown[] = [viewer.id, kind];
+		const where: string[] = ["i.kind = $1"];
+		const whereParams: unknown[] = [kind];
 
 		if (mine && viewer.id) {
-			params.push(viewer.id);
-			where.push(`i.user_id = $${params.length}`);
+			whereParams.push(viewer.id);
+			where.push(`i.user_id = $${whereParams.length}`);
 			where.push("i.status <> 'removed'");
 		} else {
 			where.push("i.status = 'published'");
 		}
 
 		if (brightness) {
-			params.push(brightness);
-			where.push(`i.brightness = $${params.length}`);
+			whereParams.push(brightness);
+			where.push(`i.brightness = $${whereParams.length}`);
 		}
 		if (featured) {
 			where.push("i.featured = true");
 		}
 		if (by) {
-			params.push(by.trim().replace(/^@/, ""));
-			where.push(`(lower(coalesce(um.username, '')) = lower($${params.length}) or i.user_id = $${params.length})`);
+			whereParams.push(by.trim().replace(/^@/, ""));
+			where.push(`(lower(coalesce(um.username, '')) = lower($${whereParams.length}) or i.user_id = $${whereParams.length})`);
 		}
 		if (q) {
-			params.push(`%${q.toLowerCase()}%`);
-			const p = `$${params.length}`;
+			whereParams.push(`%${q.toLowerCase()}%`);
+			const p = `$${whereParams.length}`;
 			where.push(`(lower(i.name) like ${p} or lower(i.description) like ${p} or lower(u.name) like ${p} or lower(coalesce(um.username, '')) like ${p} or exists (select 1 from unnest(i.tags) t where t like ${p}))`);
 		}
 
@@ -407,23 +407,23 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 		try {
 			const countRes = await ctx.pool.query<{ total: string }>(
 				`select count(*) as total from fracital_store_items i join "user" u on u.id = i.user_id left join fracital_user_meta um on um.user_id = i.user_id where ${whereSql}`,
-				params.slice(1),
+				whereParams,
 			);
 			const total = Number(countRes.rows[0]?.total ?? 0);
 
-			params.push(limit, offset);
-			const limitParam = `$${params.length - 1}`;
-			const offsetParam = `$${params.length}`;
+			const viewerParam = `$${whereParams.length + 1}`;
+			const limitParam = `$${whereParams.length + 2}`;
+			const offsetParam = `$${whereParams.length + 3}`;
 			const { rows } = await ctx.pool.query<StoreRow>(
 				`select i.*, u.name as author_name, u.image as author_image, um.username as author_username,
-					exists (select 1 from fracital_store_likes l where l.item_id = i.id and l.user_id = $1) as liked
+					exists (select 1 from fracital_store_likes l where l.item_id = i.id and l.user_id = ${viewerParam}::text) as liked
 				 from fracital_store_items i
 				 join "user" u on u.id = i.user_id
 				 left join fracital_user_meta um on um.user_id = i.user_id
 				 where ${whereSql}
 				 order by ${SORTS[sort]}
 				 limit ${limitParam} offset ${offsetParam}`,
-				params,
+				[...whereParams, viewer.id, limit, offset],
 			);
 
 			return c.json({

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Hono } from "hono";
+import type { Pool } from "pg";
+import type { Env } from "./accounts.ts";
 import {
 	normalizeExtensionPatterns,
 	normalizeStoreTags,
 	publishExtensionSchema,
 	publishThemeSchema,
+	registerStoreRoutes,
 	slugifyStoreName,
 	validateExtensionCss,
 	validateExtensionJs,
@@ -108,4 +112,67 @@ test("normalizeExtensionPatterns and publishExtensionSchema validate site matche
 		css: "body {}",
 	});
 	assert.equal(noMatches.success, false);
+});
+
+test("GET /api/store binds exact $1..$N SQL placeholders for both count and rows queries", async () => {
+	const seen: { sql: string; params: unknown[] }[] = [];
+	const mockPool = {
+		query: async (sql: string, params: unknown[] = []) => {
+			seen.push({ sql, params });
+			const nums = [...sql.matchAll(/\$(\d+)/g)].map(m => Number(m[1]));
+			const max = nums.length ? Math.max(...nums) : 0;
+			assert.equal(max, params.length, `SQL placeholder max $${max} !== params.length ${params.length}: ${sql}`);
+			for (let i = 1; i <= max; i++) {
+				assert.ok(nums.includes(i), `Missing placeholder $${i} in SQL: ${sql}`);
+			}
+			if (sql.includes("count(*) as total")) return { rows: [{ total: "1" }] };
+			return {
+				rows: [
+					{
+						id: "item-1",
+						slug: "ocean-mist",
+						kind: "theme",
+						status: "published",
+						user_id: "u1",
+						name: "Ocean Mist",
+						description: "Cool tones",
+						version: "1.0.0",
+						brightness: "dark",
+						tags: ["dark"],
+						payload: { palette: {} },
+						featured: false,
+						installs_count: 5,
+						likes_count: 2,
+						moderation_note: "",
+						created_at: new Date("2026-12-08T00:00:00Z"),
+						updated_at: new Date("2026-12-08T00:00:00Z"),
+						author_name: "Alice",
+						author_image: null,
+						author_username: "alice",
+						liked: false,
+					},
+				],
+			};
+		},
+	} as unknown as Pool;
+
+	const app = new Hono<Env>();
+	registerStoreRoutes(app, {
+		init: async () => ({
+			pool: mockPool,
+			auth: { api: { getSession: async () => null } },
+		}),
+		down: c => c.json({ error: "down" }, 503),
+	});
+
+	for (const qs of ["kind=theme", "kind=extension&sort=newest", "kind=theme&brightness=dark&q=ocean&by=alice&featured=1"]) {
+		seen.length = 0;
+		const res = await app.request(`http://localhost/api/store?${qs}`);
+		assert.equal(res.status, 200, `GET /api/store?${qs} returned ${res.status}`);
+		const body = (await res.json()) as { items: unknown[]; total: number; available: boolean };
+		assert.equal(body.available, true);
+		assert.equal(body.total, 1);
+		assert.equal(body.items.length, 1);
+		assert.equal(seen.length, 2);
+	}
 });
