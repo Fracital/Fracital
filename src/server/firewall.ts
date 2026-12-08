@@ -1,12 +1,30 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Context, MiddlewareHandler } from "hono";
 import { createFirewall, type FirewallServer, type FirewallSubmission } from "@sysce/estrogen/firewall/server";
 import { AD_FRAME_PATH } from "./ad-tag";
 import { chatPath } from "./chat-relay";
+import { discoverCloakSites } from "./cloak-routing";
 
 export const FIREWALL_VERIFY_PATH = "/__estrogen_fw/verify";
 
 const STATIC_EXT_RE = /\.(?:js|mjs|cjs|css|wasm|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|json|bin|swf|map|txt|xml|mp3|mp4|webm|ogg|wav|pdf)$/i;
+
+let cloakIconMap: Map<string, string> | null = null;
+
+/** Resolve the favicon URL for a host so decoy sites show their own icon and direct hosts show /icon.svg. */
+export function resolveSiteIconUrl(hostname: string): string {
+	if (!cloakIconMap) {
+		cloakIconMap = new Map();
+		for (const [host, root] of discoverCloakSites().hostRoots) {
+			const icon = existsSync(resolve(root, "favicon.svg")) ? "/favicon.svg" : "/favicon.ico";
+			cloakIconMap.set(host, icon);
+		}
+	}
+	const normalized = hostname.toLowerCase().replace(/^www\./, "");
+	return cloakIconMap.get(hostname.toLowerCase()) || cloakIconMap.get(normalized) || "/icon.svg";
+}
 
 /**
  * Resolve the firewall HMAC secret from environment (>= 16 bytes).
@@ -94,12 +112,33 @@ export function firewallMiddleware(fw: FirewallServer): MiddlewareHandler {
 		if (!forwardedHost && rawHost.startsWith("127.0.0.1:") && /^curl\//i.test(ua)) {
 			return next();
 		}
-		const cookie = c.req.header("cookie");
-		if (await fw.hasClearance(cookie, ua)) {
+		const decision = await fw.checkRequest({
+			cookie: c.req.header("cookie"),
+			userAgent: ua,
+			accept: c.req.header("accept"),
+			acceptLanguage: c.req.header("accept-language"),
+			secFetchMode: c.req.header("sec-fetch-mode"),
+			secFetchDest: c.req.header("sec-fetch-dest"),
+		});
+		if (decision.action === "allow") {
 			return next();
 		}
+		if (decision.action === "block") {
+			const { html, rayId } = fw.renderBlockedHtml(decision.rayId);
+			return new Response(html, {
+				status: 403,
+				headers: {
+					"Content-Type": "text/html; charset=utf-8",
+					"Cache-Control": "no-store",
+					"X-Ray-ID": rayId,
+				},
+			});
+		}
 		const host = requestHostname(forwardedHost || rawHost);
-		const { html, rayId } = await fw.renderInterstitialHtml({ siteName: host });
+		const { html, rayId } = await fw.renderInterstitialHtml({
+			siteName: host,
+			siteIconUrl: resolveSiteIconUrl(host),
+		});
 		return new Response(html, {
 			status: 403,
 			headers: {

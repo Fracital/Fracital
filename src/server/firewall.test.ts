@@ -19,7 +19,7 @@ test("shouldGateRequest gates HTML page routes and skips verify, API, ad, and st
 	assert.equal(shouldGateRequest("GET", "/favicon.ico"), false);
 });
 
-test("firewall middleware returns 403 interstitial without clearance, rejects bot score, and clears valid PoW", async () => {
+test("firewall middleware blocks curl/headerless clients, challenges browsers, rejects blocked UA PoW, and clears valid PoW", async () => {
 	const fw = createSiteFirewall({ secret: "test-firewall-secret-at-least-32-bytes-long", secureCookie: false });
 	const app = new Hono();
 	app.post(FIREWALL_VERIFY_PATH, firewallVerifyHandler(fw));
@@ -27,18 +27,61 @@ test("firewall middleware returns 403 interstitial without clearance, rejects bo
 	app.get("/", c => c.html("<h1>Real Site</h1>"));
 
 	const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
+	const browserHeaders = {
+		host: "fracit.al",
+		"user-agent": ua,
+		accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+		"accept-language": "en-US,en;q=0.9",
+		"sec-fetch-mode": "navigate",
+		"sec-fetch-dest": "document",
+	};
 
-	// 1. Unauthenticated request gets 403 dark interstitial with Ray ID
-	const blocked = await app.request("http://fracit.al/", { headers: { host: "fracit.al", "user-agent": ua } });
-	assert.equal(blocked.status, 403);
-	assert.equal(blocked.headers.get("cache-control"), "no-store");
-	const rayId = blocked.headers.get("x-ray-id") || "";
+	// 1. CLI client (curl) on non-loopback host gets hard-blocked 403 Access denied page
+	const curlBlocked = await app.request("http://fracit.al/", {
+		headers: { host: "fracit.al", "user-agent": "curl/8.5.0", accept: "*/*" },
+	});
+	assert.equal(curlBlocked.status, 403);
+	assert.equal(curlBlocked.headers.get("cache-control"), "no-store");
+	assert.match(curlBlocked.headers.get("x-ray-id") || "", /^[0-9a-f]{16}$/);
+	const curlHtml = await curlBlocked.text();
+	assert.ok(curlHtml.includes("Access denied"));
+	assert.ok(!curlHtml.includes("Just a moment..."));
+
+	// 2. Loopback terp deploy-gate curl healthcheck is still allowed
+	const healthRes = await app.request("http://127.0.0.1:8080/", {
+		headers: { host: "127.0.0.1:8080", "user-agent": "curl/8.5.0", accept: "*/*" },
+	});
+	assert.equal(healthRes.status, 200);
+	assert.ok((await healthRes.text()).includes("Real Site"));
+
+	// 3. Unauthenticated browser request gets 403 obfuscated interstitial with Ray ID
+	const challenged = await app.request("http://fracit.al/", { headers: browserHeaders });
+	assert.equal(challenged.status, 403);
+	assert.equal(challenged.headers.get("cache-control"), "no-store");
+	const rayId = challenged.headers.get("x-ray-id") || "";
 	assert.match(rayId, /^[0-9a-f]{16}$/);
-	const html = await blocked.text();
+	const html = await challenged.text();
 	assert.ok(html.includes("Just a moment..."));
-	assert.ok(html.includes("fracit.al"));
 
-	// 2. Bot submission (high score / webdriver verdict) fails with 403
+	// 4. Blocked UA (curl) cannot get clearance even with a valid PoW
+	const chCurl = await fw.issueChallenge();
+	const curlPow = await solvePow(chCurl.rayId, chCurl.nonce, chCurl.difficulty);
+	const curlVerifyRes = await app.request(`http://fracit.al${FIREWALL_VERIFY_PATH}`, {
+		method: "POST",
+		headers: { "content-type": "application/json", "user-agent": "curl/8.5.0" },
+		body: JSON.stringify({
+			...chCurl,
+			counter: curlPow.counter,
+			verdict: "human",
+			score: 0,
+			trusted: true,
+		}),
+	});
+	assert.equal(curlVerifyRes.status, 403);
+	assert.equal(curlVerifyRes.headers.get("set-cookie"), null);
+	assert.equal(((await curlVerifyRes.json()) as { ok: boolean }).ok, false);
+
+	// 5. Bot submission (high score / webdriver verdict) fails with 403
 	const chBot = await fw.issueChallenge();
 	const botPow = await solvePow(chBot.rayId, chBot.nonce, chBot.difficulty);
 	const botRes = await app.request(`http://fracit.al${FIREWALL_VERIFY_PATH}`, {
@@ -56,7 +99,7 @@ test("firewall middleware returns 403 interstitial without clearance, rejects bo
 	const botJson = (await botRes.json()) as { ok: boolean };
 	assert.equal(botJson.ok, false);
 
-	// 3. Valid human PoW submission succeeds with Set-Cookie and grants clearance
+	// 6. Valid human PoW submission succeeds with Set-Cookie and grants clearance
 	const chOk = await fw.issueChallenge();
 	const okPow = await solvePow(chOk.rayId, chOk.nonce, chOk.difficulty);
 	const okRes = await app.request(`http://fracit.al${FIREWALL_VERIFY_PATH}`, {
@@ -76,7 +119,7 @@ test("firewall middleware returns 403 interstitial without clearance, rejects bo
 	const cookiePair = setCookie.split(";")[0];
 
 	const cleared = await app.request("http://fracit.al/", {
-		headers: { host: "fracit.al", "user-agent": ua, cookie: cookiePair },
+		headers: { ...browserHeaders, cookie: cookiePair },
 	});
 	assert.equal(cleared.status, 200);
 	assert.ok((await cleared.text()).includes("Real Site"));
