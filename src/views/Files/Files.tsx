@@ -33,7 +33,7 @@ import { useSlidePresence } from "../../components/common/SlidePanel";
 import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
 import { useHolyAttr } from "../../libs/holy-attr";
 import { openInStudio } from "../../libs/studioNav";
-import { markBaseGameRemoved } from "../../libs/updater";
+import { BUNDLED_BASE_GAME_IDS } from "../../libs/updater";
 import { useFilesStore, useSettingsStore, useTabsStore } from "../../store";
 import { GamesPath } from "../../types";
 import { joinPath, normalizePath } from "./pathUtils";
@@ -691,34 +691,68 @@ const Files = ({ query }: FilesProps) => {
 		}
 	};
 
+	const isBaseGameFolder = async (folderPath: string): Promise<boolean> => {
+		const gamesRoot = GamesPath.replace(/\/+$/, "");
+		const gamesPrefix = `${gamesRoot}/`;
+		if (!folderPath.startsWith(gamesPrefix)) return false;
+		const rel = folderPath.slice(gamesPrefix.length);
+		if (!rel || rel.includes("/")) return false;
+		if (BUNDLED_BASE_GAME_IDS.has(rel.toLowerCase())) return true;
+		try {
+			const meta = JSON.parse(await window.fr.fs.promises.readFile(`${folderPath}/index.json`, "utf8")) as { baseGameId?: unknown };
+			return typeof meta.baseGameId === "string" && meta.baseGameId.trim().length > 0;
+		} catch {
+			return false;
+		}
+	};
+
 	const deletePaths = async (paths: string[]) => {
 		if (paths.length === 0) return;
+		const gamesRoot = GamesPath.replace(/\/+$/, "");
+		const gamesPrefix = `${gamesRoot}/`;
 		let removed = 0;
+		let protectedHits = 0;
+		let offloadedSwfs = 0;
+		const actuallyRemovedDirs = new Set<string>();
+
 		for (const p of paths) {
-			if (p === "/") continue;
+			if (p === "/" || p === gamesRoot) {
+				if (p === gamesRoot) protectedHits++;
+				continue;
+			}
 			try {
 				const st = await window.fr.fs.promises.stat(p);
 				if (st.isDirectory()) {
-					const gamesPrefix = `${GamesPath.replace(/\/+$/, "")}/`;
-					let removedBaseGameId: string | null = null;
-					if (p.startsWith(gamesPrefix)) {
-						const rel = p.slice(gamesPrefix.length);
-						if (rel && !rel.includes("/")) {
-							removedBaseGameId = rel;
-							try {
-								const meta = JSON.parse(await window.fr.fs.promises.readFile(`${p}/index.json`, "utf8")) as { baseGameId?: unknown };
-								if (typeof meta.baseGameId === "string" && meta.baseGameId.trim()) removedBaseGameId = meta.baseGameId.trim();
-							} catch {
-								// Fall back to the folder name.
+					if (await isBaseGameFolder(p)) {
+						// Base game metadata (index.json) is non-deletable: remove only downloaded .swf binaries inside.
+						const entries: string[] = await window.fr.fs.promises.readdir(p);
+						let removedAny = false;
+						for (const fileName of entries) {
+							if (fileName.toLowerCase().endsWith(".swf")) {
+								await window.fr.fs.promises.unlink(`${p}/${fileName}`);
+								removedAny = true;
+								offloadedSwfs++;
 							}
 						}
+						if (removedAny) removed++;
+						else protectedHits++;
+						continue;
 					}
 					await window.fr.sh.promises.rm(p, { recursive: true, force: true });
-					if (removedBaseGameId) await markBaseGameRemoved(removedBaseGameId);
+					actuallyRemovedDirs.add(p);
+					removed++;
 				} else {
+					// Block deleting index.json inside a base game folder.
+					if (p.startsWith(gamesPrefix) && p.endsWith("/index.json")) {
+						const parentDir = p.slice(0, -"/index.json".length);
+						if (await isBaseGameFolder(parentDir)) {
+							protectedHits++;
+							continue;
+						}
+					}
 					await window.fr.fs.promises.unlink(p);
+					removed++;
 				}
-				removed++;
 			} catch (err) {
 				console.error("Failed to delete:", p, err);
 			}
@@ -728,11 +762,19 @@ const Files = ({ query }: FilesProps) => {
 			for (const p of paths) next.delete(p);
 			return next;
 		});
-		if (removed > 0) {
-			flashStatus(`Deleted ${removed} ${removed === 1 ? "item" : "items"}`);
+		if (protectedHits > 0 && removed === 0) {
+			flashStatus("Base game metadata can't be deleted — only the game file can.", "error");
+		} else if (removed > 0) {
+			if (offloadedSwfs > 0) {
+				flashStatus(protectedHits > 0 ? "Removed game file(s); base metadata kept" : `Removed downloaded game ${offloadedSwfs === 1 ? "file" : "files"} (metadata kept)`);
+			} else if (protectedHits > 0) {
+				flashStatus(`Deleted ${removed} ${removed === 1 ? "item" : "items"} (base game metadata kept)`);
+			} else {
+				flashStatus(`Deleted ${removed} ${removed === 1 ? "item" : "items"}`);
+			}
 			// If a pane was inside a deleted folder, pop back to /
-			if (paths.some(p => dirA === p || dirA.startsWith(`${p}/`))) setDirA("/");
-			if (paths.some(p => dirB === p || dirB.startsWith(`${p}/`))) setDirB("/");
+			if ([...actuallyRemovedDirs].some(p => dirA === p || dirA.startsWith(`${p}/`))) setDirA("/");
+			if ([...actuallyRemovedDirs].some(p => dirB === p || dirB.startsWith(`${p}/`))) setDirB("/");
 			await refreshAll();
 		}
 	};

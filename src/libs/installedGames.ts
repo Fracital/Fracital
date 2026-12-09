@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { GamesPath } from "../types";
+import { BUNDLED_BASE_GAME_IDS } from "./updater";
 
 export interface InstalledGame {
 	/** The folder name, also the id in about:games?g=. */
@@ -113,7 +114,7 @@ async function readFolder(folderName: string): Promise<InstalledGame | null> {
 		tags: Array.isArray(metadata.tags) ? metadata.tags.filter((t): t is string => typeof t === "string") : undefined,
 		gameFile,
 		swfUrl,
-		baseGameId: typeof metadata.baseGameId === "string" && metadata.baseGameId.trim() ? metadata.baseGameId.trim() : undefined,
+		baseGameId: typeof metadata.baseGameId === "string" && metadata.baseGameId.trim() ? metadata.baseGameId.trim() : BUNDLED_BASE_GAME_IDS.has(folderName.toLowerCase()) ? folderName.toLowerCase() : undefined,
 		cached: type === "flash" ? Boolean(localSwf) : true,
 		createdAt: metadata.createdAt,
 		modifiedAt: metadata.modifiedAt,

@@ -4,5 +4,9 @@
 	"author": "Flipline Studios",
 	"version": "1.0.0",
 	"type": "flash",
-	"tags": ["time-management", "cooking", "restaurant", "flash", "simulator", "og"]
+	"tags": ["time-management", "cooking", "restaurant", "flash", "simulator", "og"],
+	"gameFile": "papasfreezeria.swf",
+	"thumbnail": "https://raw.githubusercontent.com/Fracital/g/main/games/papasfreeze/index.png",
+	"swfUrl": "https://raw.githubusercontent.com/Fracital/g/main/games/papasfreeze/papasfreezeria.swf",
+	"baseGameId": "papasfreeze"
 }

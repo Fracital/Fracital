@@ -21,6 +21,7 @@ import { readSettingsFile, updateSettingsFile } from "./settingsFile";
 import { dirExists, fileExists, GamesPath, SettingsPath, StaticThemePath, ThemePath } from "../types";
 
 export const OFFICIAL_GAME_STORE_URL = "https://raw.githubusercontent.com/Fracital/g/main/store.json";
+export const BUNDLED_BASE_GAME_IDS = new Set(["papasfreeze", "portal2d", "run3"]);
 
 const STATE_PATH = "/.updater.json";
 
@@ -521,12 +522,13 @@ const swfFileNameFromUrl = (swfUrl: string, fallbackId: string): string => {
 
 /**
  * Pure planner deciding which Fracital/g base games should be added as lightweight metadata folders
- * under `/games/<id>/index.json`. Skips existing folders, duplicate titles, and user-deleted games.
+ * under `/games/<id>/index.json`. Skips existing folders and duplicate titles; base game metadata
+ * is non-deletable (only downloaded `.swf` binaries are removable).
  */
-export function planBaseGamesSync(params: { catalog: readonly RemoteBaseGame[]; existingFolders: readonly string[]; existingTitles: readonly string[]; removedGames: readonly string[]; nowIso?: string }): PlannedBaseGame[] {
+export function planBaseGamesSync(params: { catalog: readonly RemoteBaseGame[]; existingFolders: readonly string[]; existingTitles: readonly string[]; removedGames?: readonly string[]; nowIso?: string }): PlannedBaseGame[] {
 	const folders = new Set(params.existingFolders.map(f => f.trim().toLowerCase()));
 	const titles = new Set(params.existingTitles.map(t => t.trim().toLowerCase()).filter(Boolean));
-	const removed = new Set(params.removedGames.map(r => r.trim().toLowerCase()));
+	const removed = new Set((params.removedGames ?? []).map(r => r.trim().toLowerCase()));
 	const now = params.nowIso ?? new Date().toISOString();
 	const planned: PlannedBaseGame[] = [];
 
@@ -571,6 +573,33 @@ export function planBaseGamesSync(params: { catalog: readonly RemoteBaseGame[]; 
 	return planned;
 }
 
+/** Backfills missing baseGameId/swfUrl/gameFile/thumbnail onto an existing base game folder's index.json without clobbering user edits. */
+export function backfillBaseGameMeta(existing: Record<string, unknown>, entry: RemoteBaseGame): { next: Record<string, unknown>; changed: boolean } {
+	const id = typeof entry.id === "string" ? entry.id.trim() : "";
+	const swfUrl = typeof entry.swfUrl === "string" ? entry.swfUrl.trim() : "";
+	if (!id || !/^https?:\/\//i.test(swfUrl)) return { next: existing, changed: false };
+	const next: Record<string, unknown> = { ...existing };
+	let changed = false;
+	if (typeof next.baseGameId !== "string" || !next.baseGameId.trim()) {
+		next.baseGameId = id;
+		changed = true;
+	}
+	if (typeof next.swfUrl !== "string" || !/^https?:\/\//i.test(next.swfUrl.trim())) {
+		next.swfUrl = swfUrl;
+		changed = true;
+	}
+	if (typeof next.gameFile !== "string" || !next.gameFile.trim()) {
+		next.gameFile = swfFileNameFromUrl(swfUrl, id);
+		changed = true;
+	}
+	const thumb = typeof entry.thumbnail === "string" && /^https?:\/\//i.test(entry.thumbnail.trim()) ? entry.thumbnail.trim() : "";
+	if (thumb && (typeof next.thumbnail !== "string" || !next.thumbnail.trim())) {
+		next.thumbnail = thumb;
+		changed = true;
+	}
+	return { next, changed };
+}
+
 let baseGamesSyncPromise: Promise<number> | null = null;
 
 /**
@@ -605,7 +634,6 @@ export function ensureBaseGamesSynced(): Promise<number> {
 			await window.fr.fs.promises.mkdir(GamesPath);
 		}
 
-		const state = await readState();
 		let existingFolders: string[] = [];
 		try {
 			existingFolders = await window.fr.fs.promises.readdir(GamesPath);
@@ -613,24 +641,40 @@ export function ensureBaseGamesSynced(): Promise<number> {
 			existingFolders = [];
 		}
 
+		const catalogById = new Map<string, RemoteBaseGame>();
+		for (const entry of catalog) {
+			if (typeof entry.id === "string" && entry.id.trim()) catalogById.set(entry.id.trim().toLowerCase(), entry);
+		}
+
 		const existingTitles: string[] = [];
+		let backfilled = 0;
 		for (const folder of existingFolders) {
 			try {
-				const raw = await window.fr.fs.promises.readFile(`${GamesPath}/${folder}/index.json`, "utf8");
-				const meta = JSON.parse(raw) as { title?: unknown };
+				const metaPath = `${GamesPath}/${folder}/index.json`;
+				const raw = await window.fr.fs.promises.readFile(metaPath, "utf8");
+				const meta = JSON.parse(raw) as Record<string, unknown>;
 				if (typeof meta.title === "string" && meta.title.trim()) existingTitles.push(meta.title);
+				const catalogEntry = catalogById.get(folder.trim().toLowerCase());
+				if (catalogEntry) {
+					const { next, changed } = backfillBaseGameMeta(meta, catalogEntry);
+					if (changed) {
+						await window.fr.fs.promises.writeFile(metaPath, JSON.stringify(next, null, 2), "utf8");
+						backfilled++;
+					}
+				}
 			} catch {
 				// Ignore unreadable or non-game folders.
 			}
 		}
 
+		// Base game metadata is non-deletable (users delete only the downloaded .swf binary),
+		// so every Fracital/g game's lightweight index.json is always kept in /games/.
 		const toAdd = planBaseGamesSync({
 			catalog,
 			existingFolders,
 			existingTitles,
-			removedGames: state.removedGames ?? [],
 		});
-		if (toAdd.length === 0) return 0;
+		if (toAdd.length === 0 && backfilled === 0) return 0;
 
 		let added = 0;
 		for (const entry of toAdd) {
@@ -646,8 +690,8 @@ export function ensureBaseGamesSynced(): Promise<number> {
 			}
 		}
 
-		if (added > 0) {
-			log(`base games: synced ${added} from Fracital/g`);
+		if (added > 0 || backfilled > 0) {
+			if (added > 0) log(`base games: synced ${added} from Fracital/g`);
 			const { refreshInstalledGames } = await import("./installedGames");
 			void refreshInstalledGames();
 		}

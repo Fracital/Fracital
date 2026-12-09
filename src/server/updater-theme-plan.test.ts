@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { mergeBuiltinThemeMeta, planBaseGamesSync, planBuiltinThemeUpdate, PROMPT_UPDATER_VERSION, shortHash, shouldAutoRolloutUpdates } from "../libs/updater";
+import { backfillBaseGameMeta, mergeBuiltinThemeMeta, planBaseGamesSync, planBuiltinThemeUpdate, PROMPT_UPDATER_VERSION, shortHash, shouldAutoRolloutUpdates } from "../libs/updater";
 
 const TARGET_META = {
 	name: "Light",
@@ -175,7 +175,7 @@ describe("planBaseGamesSync", () => {
 		assert.equal(planned[0].metadata.baseGameId, "btd5");
 	});
 
-	it("respects removedGames so user-deleted base games are never re-added", () => {
+	it("respects removedGames when explicitly provided", () => {
 		const planned = planBaseGamesSync({
 			catalog,
 			existingFolders: ["run3"],
@@ -187,5 +187,21 @@ describe("planBaseGamesSync", () => {
 			planned.map(p => p.id),
 			["happywheels"],
 		);
+	});
+
+	it("backfills baseGameId and swfUrl onto existing bundled folders without overwriting user edits", () => {
+		const res = backfillBaseGameMeta(
+			{ title: "My Custom Run 3", description: "User note", type: "flash" },
+			catalog[0],
+		);
+		assert.equal(res.changed, true);
+		assert.equal(res.next.title, "My Custom Run 3");
+		assert.equal(res.next.description, "User note");
+		assert.equal(res.next.baseGameId, "run3");
+		assert.equal(res.next.swfUrl, "https://raw.githubusercontent.com/Fracital/g/main/games/run3/run3.swf");
+		assert.equal(res.next.gameFile, "run3.swf");
+
+		const second = backfillBaseGameMeta(res.next, catalog[0]);
+		assert.equal(second.changed, false);
 	});
 });

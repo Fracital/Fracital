@@ -52,7 +52,7 @@ import { flashSwfFileName, gameSaveKey, prepareGame, syncGame, trackGameSession,
 import { useHolyAttr } from "../libs/holy-attr";
 import { ensureInstalledGames, type InstalledGame, loadGameData, refreshInstalledGames, toggleFavorite as toggleFavoriteGame, useFavoriteGames, useInstalledGames } from "../libs/installedGames";
 import { ensureBundledGames } from "../libs/init";
-import { ensureBaseGamesSynced, markBaseGameRemoved } from "../libs/updater";
+import { ensureBaseGamesSynced } from "../libs/updater";
 import { useSettingsStore, useTabsStore } from "../store";
 import { GamesPath } from "../types";
 
@@ -550,12 +550,29 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 		};
 	}, []);
 
+	const isBaseGame = (game: Game) => Boolean(game.baseGameId);
+
 	const deleteGame = async (game: Game, skipConfirm = false) => {
-		if (!skipConfirm && !confirm(`Delete ${game.title}? This will remove the game folder from your library.`)) return;
+		const base = isBaseGame(game);
+		if (base && !game.cached) return;
+		if (
+			!skipConfirm &&
+			!confirm(base ? `Remove the downloaded game file for ${game.title}? The game will stay in your library and re-download the next time you play it.` : `Delete ${game.title}? This will remove the game folder from your library.`)
+		) {
+			return;
+		}
 		setDeleting(true);
 		try {
 			const folderPath = `${GamesPath}/${game.folderName}`;
-			if (window.fr?.sh?.promises?.rm) {
+			if (base) {
+				// Base game metadata (index.json) is non-deletable; remove only the downloaded .swf game binary.
+				const entries: string[] = await window.fr.fs.promises.readdir(folderPath);
+				for (const fileName of entries) {
+					if (fileName.toLowerCase().endsWith(".swf")) {
+						await window.fr.fs.promises.unlink(`${folderPath}/${fileName}`);
+					}
+				}
+			} else if (window.fr?.sh?.promises?.rm) {
 				await window.fr.sh.promises.rm(folderPath, { recursive: true, force: true });
 			} else {
 				const entries = await window.fr.fs.promises.readdir(folderPath);
@@ -564,11 +581,10 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 				}
 				await window.fr.fs.promises.rmdir(folderPath);
 			}
-			await markBaseGameRemoved(game.baseGameId ?? game.folderName);
 			if (selectedGame?.folderName === game.folderName) {
 				selectGame(null);
 			}
-			if (inspectedId === game.id) {
+			if (!base && inspectedId === game.id) {
 				setInspectedId(null);
 				setMobileInspectorOpen(false);
 			}
@@ -969,6 +985,12 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 								<ClipboardIcon className="size-3.5 shrink-0" />
 							</button>
 						</div>
+						{isBaseGame(game) && (
+							<div className="flex items-center justify-between gap-2">
+								<HolyText text="Storage" />
+								<HolyText className="text-(--text-secondary)" text={game.cached ? "Downloaded" : "Downloads on play"} />
+							</div>
+						)}
 						{game.createdAt && (
 							<div className="flex items-center justify-between gap-2">
 								<HolyText text="Added" />
@@ -988,24 +1010,26 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 						<PencilIcon className="size-3.5" />
 						<HolyText text="Edit" />
 					</button>
-					<button
-						type="button"
-						disabled={deleting}
-						onClick={() => {
-							if (deleting) return;
-							if (!isConfirming) {
-								setConfirmDeleteId(game.id);
-							} else {
-								void deleteGame(game, true);
-							}
-						}}
-						className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
-							isConfirming ? "bg-red-500 text-white hover:bg-red-600" : dark ? "bg-red-500/15 hover:bg-red-500/25 text-red-400" : "bg-red-500/15 hover:bg-red-500/25 text-red-600"
-						}`}
-					>
-						<TrashIcon className="size-3.5" />
-						<HolyText text={isConfirming ? "Confirm?" : "Delete"} />
-					</button>
+					{(!isBaseGame(game) || game.cached) && (
+						<button
+							type="button"
+							disabled={deleting}
+							onClick={() => {
+								if (deleting) return;
+								if (!isConfirming) {
+									setConfirmDeleteId(game.id);
+								} else {
+									void deleteGame(game, true);
+								}
+							}}
+							className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 disabled:opacity-50 ${
+								isConfirming ? "bg-red-500 text-white hover:bg-red-600" : dark ? "bg-red-500/15 hover:bg-red-500/25 text-red-400" : "bg-red-500/15 hover:bg-red-500/25 text-red-600"
+							}`}
+						>
+							<TrashIcon className="size-3.5" />
+							<HolyText text={isConfirming ? "Confirm?" : isBaseGame(game) ? "Remove download" : "Delete"} />
+						</button>
+					)}
 				</div>
 			</div>
 		);
@@ -1439,12 +1463,16 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 											onClick: () => toggleFavorite(cardMenu.game),
 										},
 										{ title: <HolyText text="Edit" />, icon: <PencilIcon className="size-4.5" />, onClick: () => openEditFor(cardMenu.game) },
-										{ title: "", icon: null, isSeparator: true, onClick: () => {} },
-										{
-											title: <HolyText text="Delete" className="text-red-400" />,
-											icon: <TrashIcon className="size-4.5 text-red-400" />,
-											onClick: () => void deleteGame(cardMenu.game),
-										},
+										...(!isBaseGame(cardMenu.game) || cardMenu.game.cached
+											? [
+													{ title: "", icon: null, isSeparator: true, onClick: () => {} },
+													{
+														title: <HolyText text={isBaseGame(cardMenu.game) ? "Remove download" : "Delete"} className="text-red-400" />,
+														icon: <TrashIcon className="size-4.5 text-red-400" />,
+														onClick: () => void deleteGame(cardMenu.game),
+													},
+												]
+											: []),
 									] satisfies MenuItem[]
 								}
 							/>
@@ -1883,17 +1911,19 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 										<PencilIcon className="size-3.5" />
 										<HolyText text="Edit" />
 									</button>
-									<button
-										type="button"
-										onClick={() => {
-											if (deleting) return;
-											void deleteGame(selectedGame);
-										}}
-										className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-red-500/18 hover:bg-red-500/28 text-red-400" : "bg-red-500/18 hover:bg-red-500/28 text-red-600"}`}
-									>
-										<TrashIcon className="size-3.5" />
-										<HolyText text="Delete" />
-									</button>
+									{(!isBaseGame(selectedGame) || selectedGame.cached) && (
+										<button
+											type="button"
+											onClick={() => {
+												if (deleting) return;
+												void deleteGame(selectedGame);
+											}}
+											className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-red-500/18 hover:bg-red-500/28 text-red-400" : "bg-red-500/18 hover:bg-red-500/28 text-red-600"}`}
+										>
+											<TrashIcon className="size-3.5" />
+											<HolyText text={isBaseGame(selectedGame) ? "Remove download" : "Delete"} />
+										</button>
+									)}
 								</div>
 
 								{/* Cloud Save Card */}

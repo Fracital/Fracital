@@ -110,6 +110,11 @@ const copyBundledGames = async (flashGames: Record<string, string>, refreshGames
 		const isText = textExtensions.includes(extension);
 		const exists = await fileExists(destinationPath);
 		if (exists && !refreshGames) continue;
+		// Respect a user removing a downloaded base game .swf to free space: once the game's
+		// index.json is already present on a non-refresh boot, leave the .swf offloaded until played.
+		if (!exists && !refreshGames && extension === "swf" && pathParts.length >= 2) {
+			if (await fileExists(`${GamesPath}/${pathParts[0]}/index.json`)) continue;
+		}
 
 		// A game that can't be fetched (or is cut off mid-download) is skipped; it must not stop the rest of init.
 		let text = "";

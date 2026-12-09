@@ -4,5 +4,9 @@
 	"author": "Joseph Cloutier",
 	"version": "1.0.0",
 	"type": "flash",
-	"tags": ["endless-runner", "platformer", "arcade", "flash", "og"]
+	"tags": ["endless-runner", "platformer", "arcade", "flash", "og"],
+	"gameFile": "run3.swf",
+	"thumbnail": "https://raw.githubusercontent.com/Fracital/g/main/games/run3/index.png",
+	"swfUrl": "https://raw.githubusercontent.com/Fracital/g/main/games/run3/run3.swf",
+	"baseGameId": "run3"
 }

@@ -2,7 +2,7 @@ import { ArrowDownTrayIcon, ArrowPathIcon, CheckIcon, ChevronDownIcon, Exclamati
 import { createId } from "@paralleldrive/cuid2";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHolyAttr } from "../libs/holy-attr";
-import { OFFICIAL_GAME_STORE_URL, unmarkBaseGameRemoved } from "../libs/updater";
+import { OFFICIAL_GAME_STORE_URL } from "../libs/updater";
 import { useSettingsStore } from "../store";
 import { GamesPath } from "../types";
 import { HolyText } from "./common/HolyText";
@@ -595,9 +595,6 @@ export const GameInstaller = ({ header, inspectorOpen: controlledInspectorOpen, 
 			};
 
 			await window.fr.fs.promises.writeFile(`${folderPath}/index.json`, JSON.stringify(metadata, null, 2));
-			if (game.storeName === "Official Store") {
-				await unmarkBaseGameRemoved(game.id);
-			}
 
 			setProgress(prev => ({ ...prev, [game.id]: 100 }));
 			setCompleted(prev => new Set([...prev, game.id]));
