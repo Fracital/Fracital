@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { AudioDiskCache, contentTypeForExt, extForContentType, parseByteRange, resolveYtDlpPath, selectInnertubeAudio } from "./music-stream.ts";
+import { AudioDiskCache, contentTypeForExt, extForContentType, isBotBlockError, parseByteRange, resolveYtDlpPath, selectInnertubeAudio } from "./music-stream.ts";
 
 test("selectInnertubeAudio prefers highest-bitrate audio/mp4 over audio/webm and ignores HLS", () => {
 	const picked = selectInnertubeAudio([
@@ -86,4 +86,12 @@ test("resolveYtDlpPath prefers explicit option, then YT_DLP_PATH, then youtube-d
 		if (prev === undefined) delete process.env.YT_DLP_PATH;
 		else process.env.YT_DLP_PATH = prev;
 	}
+});
+
+test("isBotBlockError detects YouTube bot-check and rate-limit responses", () => {
+	assert.equal(isBotBlockError("ERROR: [youtube] kl1axH-jMy4: Sign in to confirm you're not a bot."), true);
+	assert.equal(isBotBlockError("innertube LOGIN_REQUIRED"), true);
+	assert.equal(isBotBlockError("HTTP Error 429: Too Many Requests"), true);
+	assert.equal(isBotBlockError("Requested format is not available"), false);
+	assert.equal(isBotBlockError(undefined), false);
 });

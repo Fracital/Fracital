@@ -61,9 +61,16 @@ const VISIONOS_CLIENT_VERSION = "1.02";
 const STREAM_URL_TTL = 15 * 60_000;
 const VISITOR_DATA_TTL = 25 * 60_000;
 const FAILED_VIDEO_TTL = 5 * 60_000;
+const YOUTUBE_BOT_COOLDOWN_MS = 90_000;
 const MAX_CACHED_KEYS = 5000;
 const MAX_DISK_ENTRY_BYTES = 35 * 1024 * 1024;
 const DEFAULT_DISK_CACHE_MB = 512;
+
+const BOT_BLOCK_RE = /sign in to confirm|not a bot|login_required|too many requests|\b429\b/i;
+
+export function isBotBlockError(detail: string | undefined): boolean {
+	return Boolean(detail && BOT_BLOCK_RE.test(detail));
+}
 
 export type StreamSource = "disk" | "innertube" | "yt-dlp" | "soundcloud";
 
@@ -590,8 +597,15 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 	let visitorDataCache: { value: string; at: number } | null = null;
 	let visitorDataPromise: Promise<string | null> | null = null;
 
-	// Counters for /api/music/health observability
+	// Counters and health diagnostics for /api/music/health observability
 	const counters = { diskHits: 0, innertubeHits: 0, ytDlpHits: 0, soundcloudHits: 0, failovers: 0 };
+	const ytDlpSource = options.ytDlpPath ? "option" : process.env.YT_DLP_PATH?.trim() ? "env" : ytDlpPath.includes("youtube-dl-exec") ? "bundled" : "path";
+	let youtubeBlockedUntil = 0;
+	let lastError: string | null = null;
+	const recordError = (detail: string) => {
+		lastError = detail.replace(/https?:\/\/\S+/g, "<url>").slice(0, 160);
+	};
+	const isYoutubeCooledDown = () => Date.now() < youtubeBlockedUntil;
 
 	// Concurrency limiter for yt-dlp Python subprocesses (fallback tier only)
 	const YT_DLP_MAX = 4;
@@ -703,7 +717,10 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 				return resolveViaInnertube(videoId, false);
 			}
 			if (status !== "OK") {
-				console.warn(`[music-stream] innertube ${videoId}: ${status || "no-status"}${data?.playabilityStatus?.reason ? ` (${data.playabilityStatus.reason.slice(0, 120)})` : ""}`);
+				const reason = data?.playabilityStatus?.reason ? ` (${data.playabilityStatus.reason.slice(0, 120)})` : "";
+				const detail = `innertube ${status || "no-status"}${reason}`;
+				recordError(detail);
+				console.warn(`[music-stream] innertube ${videoId}: ${status || "no-status"}${reason}`);
 				return null;
 			}
 			const picked = selectInnertubeAudio(data?.streamingData?.adaptiveFormats || []);
@@ -719,58 +736,100 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 				at: Date.now(),
 			};
 		} catch (err) {
-			console.warn(`[music-stream] innertube ${videoId} error:`, err instanceof Error ? err.message : String(err));
+			const msg = err instanceof Error ? err.message : String(err);
+			recordError(`innertube: ${msg}`);
+			console.warn(`[music-stream] innertube ${videoId} error:`, msg);
 			return null;
 		}
 	};
 
-	/** Tier 2: yt-dlp fallback with visionos client first, then default client (with optional cookies/proxy). */
-	const resolveViaYtDlp = async (videoId: string): Promise<ResolvedStream | null> => {
+	/** Tier 2: yt-dlp fallback using Node's own binary for EJS JS-challenge solving (plus android_vr, cookies, and proxy). */
+	const resolveViaYtDlp = async (videoId: string): Promise<{ stream: ResolvedStream | null; botBlocked: boolean }> => {
 		const url = `https://www.youtube.com/watch?v=${videoId}`;
-		const baseArgs = ["-j", "--no-playlist", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio/best", ...(proxyUrl ? ["--proxy", proxyUrl] : [])];
-		const attempts: string[][] = [
-			[...baseArgs, "--extractor-args", "youtube:player_client=visionos", url],
-			[...baseArgs, ...(cookiesFile ? ["--cookies", cookiesFile] : []), url],
+		const args = [
+			"-j",
+			"--no-playlist",
+			"--no-warnings",
+			"--force-ipv4",
+			"--js-runtimes",
+			`node:${process.execPath}`,
+			"--format",
+			"bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio/best",
+			...(cookiesFile ? [] : ["--extractor-args", "youtube:player_client=android_vr,default"]),
+			...(proxyUrl ? ["--proxy", proxyUrl] : []),
+			...(cookiesFile ? ["--cookies", cookiesFile] : []),
+			url,
 		];
 
-		for (const args of attempts) {
-			try {
-				const stdout = await ytDlpSlot(async () => {
-					const { stdout: out } = await execFileAsync(ytDlpPath, args, { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
-					return out;
-				});
-				const info = JSON.parse(stdout.trim().split("\n")[0]) as YtDlpJson;
-				const picked = pickFromYtDlpJson(info);
-				if (!picked) continue;
-				counters.ytDlpHits++;
-				return {
-					...picked,
-					source: "yt-dlp",
-					at: Date.now(),
-				};
-			} catch (err) {
-				if ((err as { busy?: boolean })?.busy) throw err;
-				const detail = ((err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err))).trim().split("\n")[0]?.slice(0, 180);
-				console.warn(`[music-stream] yt-dlp (${ytDlpPath}) failed for ${videoId}: ${detail}`);
-			}
-		}
-		return null;
-	};
-
-	/** Tier 4: SoundCloud progressive-HTTP fallback when every YouTube candidate fails. */
-	const resolveViaSoundCloud = async (title: string, artist: string, duration?: number): Promise<ResolvedStream | null> => {
-		const query = `${artist} ${title}`.trim();
-		if (!query) return null;
-		const args = ["-j", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]", ...(proxyUrl ? ["--proxy", proxyUrl] : []), `scsearch3:${query}`];
 		try {
 			const stdout = await ytDlpSlot(async () => {
 				const { stdout: out } = await execFileAsync(ytDlpPath, args, { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
 				return out;
 			});
-			const entries = stdout
+			const jsonLine = stdout
+				.trim()
+				.split("\n")
+				.find(l => l.startsWith("{"));
+			if (!jsonLine) return { stream: null, botBlocked: false };
+			const info = JSON.parse(jsonLine) as YtDlpJson;
+			const picked = pickFromYtDlpJson(info);
+			if (!picked) return { stream: null, botBlocked: false };
+			counters.ytDlpHits++;
+			youtubeBlockedUntil = 0;
+			return {
+				stream: {
+					...picked,
+					source: "yt-dlp",
+					at: Date.now(),
+				},
+				botBlocked: false,
+			};
+		} catch (err) {
+			if ((err as { busy?: boolean })?.busy) throw err;
+			const detail = ((err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err)))
 				.trim()
 				.split("\n")
 				.filter(Boolean)
+				.pop()
+				?.slice(0, 180) || "yt-dlp failed";
+			recordError(`yt-dlp: ${detail}`);
+			console.warn(`[music-stream] yt-dlp (${ytDlpSource}) failed for ${videoId}: ${detail}`);
+			return { stream: null, botBlocked: isBotBlockError(detail) };
+		}
+	};
+
+	/** Tier 4: SoundCloud progressive-HTTP fallback when YouTube fails or is rate-limited. */
+	const resolveViaSoundCloud = async (title: string, artist: string, duration?: number): Promise<ResolvedStream | null> => {
+		const query = `${artist} ${title}`.trim();
+		if (!query) return null;
+		const args = [
+			"-i",
+			"-j",
+			"--no-warnings",
+			"--force-ipv4",
+			"--format",
+			"bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]",
+			...(proxyUrl ? ["--proxy", proxyUrl] : []),
+			`scsearch5:${query}`,
+		];
+		let stdout = "";
+		try {
+			stdout = await ytDlpSlot(async () => {
+				const { stdout: out } = await execFileAsync(ytDlpPath, args, { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
+				return out;
+			});
+		} catch (err) {
+			if ((err as { busy?: boolean })?.busy) return null;
+			// With -i (--ignore-errors), yt-dlp still exits 1 when one search hit is DRM-protected
+			// even though stdout carries JSON lines for the playable hits.
+			stdout = String((err as { stdout?: string })?.stdout || "");
+			if (!stdout.includes("{")) return null;
+		}
+		try {
+			const entries = stdout
+				.trim()
+				.split("\n")
+				.filter(l => l.startsWith("{"))
 				.map(line => {
 					try {
 						return JSON.parse(line) as YtDlpJson;
@@ -810,17 +869,23 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 			if (pending) return pending;
 		}
 		const run = (async () => {
-			// Skip direct Innertube when a custom proxy is configured (yt-dlp honors MUSIC_PROXY_URL)
-			// or when a caller already saw Innertube's CDN URL fail upstream (e.g. 403 on datacenter IP).
-			const fromInnertube = proxyUrl || skipInnertube ? null : await resolveViaInnertube(videoId);
+			// Skip unauthenticated Innertube when a custom proxy or cookies file is configured
+			// (yt-dlp honors both MUSIC_PROXY_URL and YT_DLP_COOKIES), or when a caller already
+			// saw Innertube's CDN URL fail upstream (e.g. 403 on datacenter IP).
+			const fromInnertube = proxyUrl || cookiesFile || skipInnertube ? null : await resolveViaInnertube(videoId);
 			if (fromInnertube) {
+				youtubeBlockedUntil = 0;
 				cacheSetLru(streamUrlCache, videoId, fromInnertube);
 				return fromInnertube;
 			}
-			const fromYtDlp = await resolveViaYtDlp(videoId);
+			const { stream: fromYtDlp, botBlocked } = await resolveViaYtDlp(videoId);
 			if (fromYtDlp) {
 				cacheSetLru(streamUrlCache, videoId, fromYtDlp);
 				return fromYtDlp;
+			}
+			if (botBlocked) {
+				youtubeBlockedUntil = Date.now() + YOUTUBE_BOT_COOLDOWN_MS;
+				throw Object.assign(new Error("YouTube is temporarily rate-limiting this server"), { botBlocked: true });
 			}
 			throw new Error(`Unable to resolve audio stream for ${videoId}`);
 		})().finally(() => {
@@ -976,10 +1041,11 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 
 		// Filter out recently failed videoIds first, but keep them as a last resort if everything failed.
 		const freshCandidates = candidates.filter(v => !isRecentlyFailed(v));
-		const tryList = (freshCandidates.length ? freshCandidates : candidates).slice(0, 3);
+		const tryList = (freshCandidates.length ? freshCandidates : candidates).slice(0, 2);
 
 		if (req.warm) {
-			for (const vid of tryList) {
+			if (isYoutubeCooledDown()) return { kind: "warmed" };
+			for (const vid of tryList.slice(0, 1)) {
 				try {
 					const resolved = await resolveStreamForVideo(vid, false);
 					cacheSetLru(trackWorkingVideoCache, cacheKey, vid);
@@ -992,42 +1058,47 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 			return { kind: "warmed" };
 		}
 
-		// 2. Try ranked YouTube candidates (up to 3) with automatic failover.
+		// 2. Try ranked YouTube candidates (up to 2) unless YouTube is currently in bot-block cooldown.
 		let lastErr: unknown = null;
-		for (let i = 0; i < tryList.length; i++) {
-			const vid = tryList[i];
-			if (i > 0) counters.failovers++;
-			try {
-				let resolved = await resolveStreamForVideo(vid, Boolean(req.fresh && i === 0));
-				let upstream = await fetchUpstream(resolved, req.range);
-				if (!upstream) {
-					// If Innertube returned a CDN URL that upstream rejected (e.g. 403 on datacenter IP),
-					// fall through directly to yt-dlp rather than retrying Innertube again; otherwise
-					// refresh an expired cached URL once before moving to the next candidate.
-					const fallbackToYtDlp = resolved.source === "innertube";
-					if (fallbackToYtDlp || !req.fresh) {
-						streamUrlCache.delete(vid);
-						resolved = await resolveStreamForVideo(vid, true, fallbackToYtDlp);
-						upstream = await fetchUpstream(resolved, req.range);
+		if (!isYoutubeCooledDown()) {
+			for (let i = 0; i < tryList.length; i++) {
+				const vid = tryList[i];
+				if (i > 0) counters.failovers++;
+				try {
+					let resolved = await resolveStreamForVideo(vid, Boolean(req.fresh && i === 0));
+					let upstream = await fetchUpstream(resolved, req.range);
+					if (!upstream) {
+						// If Innertube returned a CDN URL that upstream rejected (e.g. 403 on datacenter IP),
+						// fall through directly to yt-dlp rather than retrying Innertube again; otherwise
+						// refresh an expired cached URL once before moving to the next candidate.
+						const fallbackToYtDlp = resolved.source === "innertube";
+						if (fallbackToYtDlp || !req.fresh) {
+							streamUrlCache.delete(vid);
+							resolved = await resolveStreamForVideo(vid, true, fallbackToYtDlp);
+							upstream = await fetchUpstream(resolved, req.range);
+						}
 					}
-				}
-				if (!upstream) {
+					if (!upstream) {
+						markFailed(vid);
+						if (trackWorkingVideoCache.get(cacheKey) === vid) trackWorkingVideoCache.delete(cacheKey);
+						continue;
+					}
+					cacheSetLru(trackWorkingVideoCache, cacheKey, vid);
+					// Fill disk cache in background so subsequent seeks/replays/listeners hit local disk.
+					diskCache.fillInBackground(vid, resolved);
+					return buildStreamResponse(upstream, resolved.contentType);
+				} catch (err) {
+					lastErr = err;
+					if ((err as { busy?: boolean })?.busy) {
+						return { kind: "error", status: 503, message: "The music server is busy, try again in a moment" };
+					}
 					markFailed(vid);
 					if (trackWorkingVideoCache.get(cacheKey) === vid) trackWorkingVideoCache.delete(cacheKey);
-					continue;
+					if ((err as { botBlocked?: boolean })?.botBlocked) break;
 				}
-				cacheSetLru(trackWorkingVideoCache, cacheKey, vid);
-				// Fill disk cache in background so subsequent seeks/replays/listeners hit local disk.
-				diskCache.fillInBackground(vid, resolved);
-				return buildStreamResponse(upstream, resolved.contentType);
-			} catch (err) {
-				lastErr = err;
-				if ((err as { busy?: boolean })?.busy) {
-					return { kind: "error", status: 503, message: "The music server is busy, try again in a moment" };
-				}
-				markFailed(vid);
-				if (trackWorkingVideoCache.get(cacheKey) === vid) trackWorkingVideoCache.delete(cacheKey);
 			}
+		} else {
+			lastErr = new Error("YouTube is temporarily rate-limiting this server");
 		}
 
 		// 3. Cross-source fallback: SoundCloud progressive HTTP audio.
@@ -1057,6 +1128,11 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 			streams: streamUrlCache.size,
 			disk: diskCache.stats(),
 			hits: { ...counters },
+			ytDlp: ytDlpSource,
+			hasProxy: Boolean(proxyUrl),
+			hasCookies: Boolean(cookiesFile),
+			youtubeBlocked: isYoutubeCooledDown(),
+			lastError,
 		}),
 	};
 }
