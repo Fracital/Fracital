@@ -18,7 +18,9 @@
 import { create } from "zustand";
 import { bootLayoutSettings, readBootLayout, readBootTheme } from "./bootCache";
 import { readSettingsFile, updateSettingsFile } from "./settingsFile";
-import { dirExists, fileExists, SettingsPath, StaticThemePath, ThemePath } from "../types";
+import { dirExists, fileExists, GamesPath, SettingsPath, StaticThemePath, ThemePath } from "../types";
+
+export const OFFICIAL_GAME_STORE_URL = "https://raw.githubusercontent.com/Fracital/g/main/store.json";
 
 const STATE_PATH = "/.updater.json";
 
@@ -156,6 +158,8 @@ interface UpdaterState {
 	links?: string[];
 	/** Built-in theme folder ids the user explicitly deleted, so boot doesn't re-add them. */
 	removedThemes?: string[];
+	/** Official Fracital/g base game ids the user explicitly deleted, so boot doesn't re-add them. */
+	removedGames?: string[];
 	/** Hashes of stock built-in theme CSS last written by the updater, so user-edited CSS is never overwritten. */
 	themeCssHashes?: Record<string, string>;
 	/** Signature of the bundled game files last copied into the virtual drive. */
@@ -414,6 +418,7 @@ async function readState(): Promise<UpdaterState> {
 			games: state.games,
 			links: Array.isArray(state.links) ? state.links : undefined,
 			removedThemes: Array.isArray(state.removedThemes) ? state.removedThemes : [],
+			removedGames: Array.isArray(state.removedGames) ? state.removedGames : [],
 			themeCssHashes: isRecord(state.themeCssHashes) ? (state.themeCssHashes as Record<string, string>) : {},
 		};
 	} catch {
@@ -436,6 +441,227 @@ export async function markBundledThemeRemoved(id: string): Promise<void> {
 	} catch (err) {
 		console.warn(`updater: couldn't record removed theme ${key}`, err);
 	}
+}
+
+/** Records a Fracital/g base game as deleted by the user so future boots don't re-add it. */
+export async function markBaseGameRemoved(id: string): Promise<void> {
+	const key = id.trim().toLowerCase();
+	if (!key || !window.fr?.fs) return;
+	try {
+		const state = await readState();
+		const next = new Set((state.removedGames ?? []).map(g => g.toLowerCase()));
+		if (next.has(key)) return;
+		next.add(key);
+		state.removedGames = [...next];
+		await writeState(state);
+	} catch (err) {
+		console.warn(`updater: couldn't record removed game ${key}`, err);
+	}
+}
+
+/** Clears a game from removedGames (e.g. when the user explicitly re-installs it from the Store). */
+export async function unmarkBaseGameRemoved(id: string): Promise<void> {
+	const key = id.trim().toLowerCase();
+	if (!key || !window.fr?.fs) return;
+	try {
+		const state = await readState();
+		const prev = state.removedGames ?? [];
+		const next = prev.filter(g => g.toLowerCase() !== key);
+		if (next.length === prev.length) return;
+		state.removedGames = next;
+		await writeState(state);
+	} catch (err) {
+		console.warn(`updater: couldn't clear removed game ${key}`, err);
+	}
+}
+
+export interface RemoteBaseGame {
+	id: string;
+	title: string;
+	description?: string;
+	author?: string;
+	version?: string;
+	type?: string;
+	tags?: unknown;
+	thumbnail?: string;
+	swfUrl?: string;
+}
+
+export interface PlannedBaseGame {
+	id: string;
+	folderName: string;
+	gameFile: string;
+	metadata: {
+		title: string;
+		description: string;
+		type: "flash";
+		author?: string;
+		version: string;
+		tags: string[];
+		thumbnail?: string;
+		gameFile: string;
+		swfUrl: string;
+		baseGameId: string;
+		createdAt: string;
+		modifiedAt: string;
+	};
+}
+
+const SAFE_GAME_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+const swfFileNameFromUrl = (swfUrl: string, fallbackId: string): string => {
+	try {
+		const seg = new URL(swfUrl).pathname.split("/").pop()?.trim();
+		if (seg && /^[a-z0-9._-]+\.swf$/i.test(seg)) return seg;
+	} catch {
+		// Fall back below.
+	}
+	return `${fallbackId}.swf`;
+};
+
+/**
+ * Pure planner deciding which Fracital/g base games should be added as lightweight metadata folders
+ * under `/games/<id>/index.json`. Skips existing folders, duplicate titles, and user-deleted games.
+ */
+export function planBaseGamesSync(params: {
+	catalog: readonly RemoteBaseGame[];
+	existingFolders: readonly string[];
+	existingTitles: readonly string[];
+	removedGames: readonly string[];
+	nowIso?: string;
+}): PlannedBaseGame[] {
+	const folders = new Set(params.existingFolders.map(f => f.trim().toLowerCase()));
+	const titles = new Set(params.existingTitles.map(t => t.trim().toLowerCase()).filter(Boolean));
+	const removed = new Set(params.removedGames.map(r => r.trim().toLowerCase()));
+	const now = params.nowIso ?? new Date().toISOString();
+	const planned: PlannedBaseGame[] = [];
+
+	for (const entry of params.catalog) {
+		const id = typeof entry.id === "string" ? entry.id.trim() : "";
+		const title = typeof entry.title === "string" ? entry.title.trim() : "";
+		const type = (entry.type ?? "flash").toLowerCase();
+		const swfUrl = typeof entry.swfUrl === "string" ? entry.swfUrl.trim() : "";
+		if (!id || !SAFE_GAME_ID_RE.test(id) || !title || type !== "flash" || !/^https?:\/\//i.test(swfUrl)) continue;
+
+		const idKey = id.toLowerCase();
+		const titleKey = title.toLowerCase();
+		if (removed.has(idKey) || folders.has(idKey) || titles.has(titleKey)) continue;
+
+		folders.add(idKey);
+		titles.add(titleKey);
+		const gameFile = swfFileNameFromUrl(swfUrl, id);
+		const thumbnail = typeof entry.thumbnail === "string" && /^https?:\/\//i.test(entry.thumbnail.trim()) ? entry.thumbnail.trim() : undefined;
+		const tags = Array.isArray(entry.tags) ? entry.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0) : [];
+
+		planned.push({
+			id,
+			folderName: id,
+			gameFile,
+			metadata: {
+				title,
+				description: typeof entry.description === "string" ? entry.description.trim() : "",
+				type: "flash",
+				...(typeof entry.author === "string" && entry.author.trim() ? { author: entry.author.trim() } : {}),
+				version: typeof entry.version === "string" && entry.version.trim() ? entry.version.trim() : "1.0.0",
+				tags,
+				...(thumbnail ? { thumbnail } : {}),
+				gameFile,
+				swfUrl,
+				baseGameId: id,
+				createdAt: now,
+				modifiedAt: now,
+			},
+		});
+	}
+
+	return planned;
+}
+
+let baseGamesSyncPromise: Promise<number> | null = null;
+
+/**
+ * Silently syncs curated Flash games from `Fracital/g`'s `store.json` into `/games/<id>/index.json`
+ * as lightweight metadata stubs (~15 KB total); each game's `.swf` downloads and caches on first play.
+ * Respects `removedGames` so deleted games stay deleted, and never blocks app startup.
+ */
+export function ensureBaseGamesSynced(): Promise<number> {
+	if (typeof window === "undefined" || !window.fr?.fs) return Promise.resolve(0);
+	if (baseGamesSyncPromise) return baseGamesSyncPromise;
+
+	let run: Promise<number> | null = null;
+	run = (async () => {
+		const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+		const timer = controller ? window.setTimeout(() => controller.abort(), 12_000) : 0;
+		let catalog: RemoteBaseGame[] = [];
+		try {
+			const res = await fetch(OFFICIAL_GAME_STORE_URL, controller ? { signal: controller.signal } : undefined);
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const parsed = (await res.json()) as { games?: unknown };
+			if (!Array.isArray(parsed?.games)) return 0;
+			catalog = parsed.games as RemoteBaseGame[];
+		} catch (err) {
+			console.warn("updater: couldn't reach Fracital/g catalog (will retry later):", err);
+			if (baseGamesSyncPromise === run) baseGamesSyncPromise = null;
+			return 0;
+		} finally {
+			if (timer) window.clearTimeout(timer);
+		}
+
+		if (!(await dirExists(GamesPath))) {
+			await window.fr.fs.promises.mkdir(GamesPath);
+		}
+
+		const state = await readState();
+		let existingFolders: string[] = [];
+		try {
+			existingFolders = await window.fr.fs.promises.readdir(GamesPath);
+		} catch {
+			existingFolders = [];
+		}
+
+		const existingTitles: string[] = [];
+		for (const folder of existingFolders) {
+			try {
+				const raw = await window.fr.fs.promises.readFile(`${GamesPath}/${folder}/index.json`, "utf8");
+				const meta = JSON.parse(raw) as { title?: unknown };
+				if (typeof meta.title === "string" && meta.title.trim()) existingTitles.push(meta.title);
+			} catch {
+				// Ignore unreadable or non-game folders.
+			}
+		}
+
+		const toAdd = planBaseGamesSync({
+			catalog,
+			existingFolders,
+			existingTitles,
+			removedGames: state.removedGames ?? [],
+		});
+		if (toAdd.length === 0) return 0;
+
+		let added = 0;
+		for (const entry of toAdd) {
+			const dir = `${GamesPath}/${entry.folderName}`;
+			try {
+				if (!(await dirExists(dir))) {
+					await window.fr.fs.promises.mkdir(dir);
+				}
+				await window.fr.fs.promises.writeFile(`${dir}/index.json`, JSON.stringify(entry.metadata, null, 2), "utf8");
+				added++;
+			} catch (err) {
+				console.warn(`updater: couldn't write base game metadata for ${entry.id}`, err);
+			}
+		}
+
+		if (added > 0) {
+			log(`base games: synced ${added} from Fracital/g`);
+			const { refreshInstalledGames } = await import("./installedGames");
+			void refreshInstalledGames();
+		}
+		return added;
+	})();
+
+	baseGamesSyncPromise = run;
+	return run;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

@@ -21,6 +21,12 @@ export interface InstalledGame {
 	tags?: string[];
 	/** HTML5: the entry file; Flash: the .swf. */
 	gameFile?: string;
+	/** Remote SWF URL for lazy-cached Flash games (downloaded to folderPath/gameFile on first play). */
+	swfUrl?: string;
+	/** Official Fracital/g catalog id when synced as a base game. */
+	baseGameId?: string;
+	/** True when the game binary/entry file is already stored locally in Filer. */
+	cached?: boolean;
 	createdAt?: string;
 	modifiedAt?: string;
 }
@@ -42,6 +48,8 @@ interface GameMetadata {
 	type?: string;
 	thumbnail?: string;
 	gameFile?: string;
+	swfUrl?: string;
+	baseGameId?: string;
 	author?: string;
 	version?: string;
 	description?: string;
@@ -49,6 +57,20 @@ interface GameMetadata {
 	createdAt?: string;
 	modifiedAt?: string;
 }
+
+const safeSwfFileName = (raw: string | undefined, swfUrl: string | undefined, fallbackId: string): string => {
+	const candidate = raw?.trim();
+	if (candidate && /^[a-z0-9._-]+\.swf$/i.test(candidate)) return candidate;
+	if (swfUrl) {
+		try {
+			const seg = new URL(swfUrl).pathname.split("/").pop()?.trim();
+			if (seg && /^[a-z0-9._-]+\.swf$/i.test(seg)) return seg;
+		} catch {
+			// Fall back below.
+		}
+	}
+	return `${fallbackId}.swf`;
+};
 
 async function readFolder(folderName: string): Promise<InstalledGame | null> {
 	const folderPath = `${GamesPath}/${folderName}`;
@@ -74,7 +96,9 @@ async function readFolder(folderName: string): Promise<InstalledGame | null> {
 		}
 	}
 	const type: "flash" | "html5" = metadata.type === "html5" ? "html5" : "flash";
-	const gameFile = type === "flash" ? entries.find(n => n.toLowerCase().endsWith(".swf")) : metadata.gameFile || "index.html";
+	const localSwf = type === "flash" ? entries.find(n => n.toLowerCase().endsWith(".swf")) : undefined;
+	const swfUrl = type === "flash" && typeof metadata.swfUrl === "string" && /^https?:\/\//i.test(metadata.swfUrl.trim()) ? metadata.swfUrl.trim() : undefined;
+	const gameFile = type === "flash" ? (localSwf ?? (swfUrl ? safeSwfFileName(metadata.gameFile, swfUrl, folderName) : undefined)) : metadata.gameFile || "index.html";
 	if (!gameFile || (type === "html5" && !entries.includes(gameFile))) return null;
 	return {
 		id: folderName,
@@ -88,6 +112,9 @@ async function readFolder(folderName: string): Promise<InstalledGame | null> {
 		description: metadata.description,
 		tags: Array.isArray(metadata.tags) ? metadata.tags.filter((t): t is string => typeof t === "string") : undefined,
 		gameFile,
+		swfUrl,
+		baseGameId: typeof metadata.baseGameId === "string" && metadata.baseGameId.trim() ? metadata.baseGameId.trim() : undefined,
+		cached: type === "flash" ? Boolean(localSwf) : true,
 		createdAt: metadata.createdAt,
 		modifiedAt: metadata.modifiedAt,
 	};
@@ -136,10 +163,70 @@ export function ensureInstalledGames() {
 	});
 }
 
-/** A Flash game's bytes, read when it opens. */
-export async function loadGameData(game: InstalledGame): Promise<ArrayBuffer> {
-	const data = await window.fr.fs.promises.readFile(`${game.folderPath}/${game.gameFile}`);
-	const bytes: Uint8Array = data instanceof Uint8Array ? data : data?.buffer instanceof ArrayBuffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+/**
+ * Reads a Flash game's bytes from Filer, or downloads and caches them on first play when the game
+ * was synced from Fracital/g as a lightweight metadata entry (`swfUrl`).
+ */
+export async function loadGameData(game: InstalledGame, onProgress?: (percent: number | null) => void): Promise<ArrayBuffer> {
+	const fileName = game.gameFile || safeSwfFileName(undefined, game.swfUrl, game.folderName);
+	const filePath = `${game.folderPath}/${fileName}`;
+	try {
+		const data = await window.fr.fs.promises.readFile(filePath);
+		const bytes: Uint8Array = data instanceof Uint8Array ? data : data?.buffer instanceof ArrayBuffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+		if (bytes.byteLength > 0) {
+			onProgress?.(100);
+			return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+		}
+	} catch (readErr) {
+		if (!game.swfUrl) throw readErr;
+	}
+
+	if (!game.swfUrl) throw new Error(`Missing SWF file for ${game.title}`);
+
+	onProgress?.(0);
+	const response = await fetch(game.swfUrl);
+	if (!response.ok) throw new Error(`Could not download ${game.title} (HTTP ${response.status})`);
+
+	const contentLength = Number.parseInt(response.headers.get("Content-Length") || "0", 10);
+	let bytes: Uint8Array;
+	const reader = response.body?.getReader();
+	if (reader) {
+		const chunks: Uint8Array[] = [];
+		let received = 0;
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (value) {
+				chunks.push(value);
+				received += value.byteLength;
+				onProgress?.(contentLength > 0 ? Math.min(99, Math.round((received / contentLength) * 100)) : null);
+			}
+		}
+		bytes = new Uint8Array(received);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+	} else {
+		bytes = new Uint8Array(await response.arrayBuffer());
+	}
+
+	if (bytes.byteLength === 0) throw new Error(`Downloaded SWF for ${game.title} was empty`);
+
+	// Cache locally in Filer so future plays are instant and work offline.
+	try {
+		if (window.fr?.fs && window.fr?.buffer) {
+			await window.fr.fs.promises.writeFile(filePath, window.fr.buffer.from(bytes));
+			useInstalledGames.setState(state => ({
+				games: state.games.map(g => (g.id === game.id ? { ...g, cached: true, gameFile: fileName } : g)),
+			}));
+		}
+	} catch (cacheErr) {
+		console.warn(`Could not cache ${game.title} locally (playing from memory):`, cacheErr);
+	}
+
+	onProgress?.(100);
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 

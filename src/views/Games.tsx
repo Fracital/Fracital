@@ -50,6 +50,7 @@ import { gameSaveKey, prepareGame, syncGame, trackGameSession, useGameSaveStore 
 import { useHolyAttr } from "../libs/holy-attr";
 import { ensureInstalledGames, type InstalledGame, loadGameData, refreshInstalledGames, toggleFavorite as toggleFavoriteGame, useFavoriteGames, useInstalledGames } from "../libs/installedGames";
 import { ensureBundledGames } from "../libs/init";
+import { ensureBaseGamesSynced, markBaseGameRemoved } from "../libs/updater";
 import { useSettingsStore, useTabsStore } from "../store";
 import { GamesPath } from "../types";
 
@@ -265,6 +266,9 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	const presenceTokenRef = useRef<symbol | null>(null);
 	// The player mounts only once the game's cloud save (if any) is in place.
 	const [savesReadyFor, setSavesReadyFor] = useState<string | null>(null);
+	const [swfProgress, setSwfProgress] = useState<number | null>(null);
+	const [swfError, setSwfError] = useState<string | null>(null);
+	const [swfRetryNonce, setSwfRetryNonce] = useState(0);
 	const savesReady = !!selectedGame && savesReadyFor === selectedGame.id;
 	const selectedSaveInfo = useGameSaveStore(s => (selectedGame ? s.saves[gameSaveKey(selectedGame.title)] : undefined));
 
@@ -292,12 +296,14 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	}, [selectedGame?.id, savesReady, active]);
 
 	useEffect(() => {
-		void ensureBundledGames().then(() => void refreshInstalledGames());
+		void Promise.all([ensureBundledGames(), ensureBaseGamesSynced()]).then(() => void refreshInstalledGames());
 	}, []);
 
 	useEffect(() => {
 		if (!selectedGame) {
 			setSwf(null);
+			setSwfProgress(null);
+			setSwfError(null);
 			return;
 		}
 		const id = selectedGame.id;
@@ -306,12 +312,19 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 		// Counted for the site once it's really been played, like a song after 30 seconds.
 		const eventTimer = window.setTimeout(() => void postGameEvent(selectedGame), 30_000);
 		setSwf(null);
+		setSwfProgress(null);
+		setSwfError(null);
 		if (selectedGame.type === "flash")
-			loadGameData(selectedGame)
+			loadGameData(selectedGame, pct => {
+				if (!cancelled) setSwfProgress(pct);
+			})
 				.then(data => {
 					if (!cancelled) setSwf(data);
 				})
-				.catch(err => console.error("Could not read the game:", err));
+				.catch(err => {
+					console.error("Could not read the game:", err);
+					if (!cancelled) setSwfError(err instanceof Error ? err.message : "Could not load game.");
+				});
 		void prepareGame(selectedGame).finally(() => {
 			if (!cancelled) setSavesReadyFor(id);
 		});
@@ -320,9 +333,11 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 			window.clearTimeout(eventTimer);
 			setSavesReadyFor(null);
 			setSwf(null);
+			setSwfProgress(null);
+			setSwfError(null);
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [selectedGame?.id]);
+	}, [selectedGame?.id, swfRetryNonce]);
 
 	useEffect(() => {
 		if (!selectedGame || !savesReady) return;
@@ -513,6 +528,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 			}
 
 			await window.fr.fs.promises.rmdir(folderPath);
+			await markBaseGameRemoved(game.baseGameId ?? game.folderName);
 			if (selectedGame?.folderName === game.folderName) {
 				selectGame(null);
 			}
@@ -1677,11 +1693,32 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 											{selectedGame.thumbnail ? <img src={selectedGame.thumbnail} alt="" className="size-16 rounded-2xl object-cover shadow-xl ring-1 ring-white/20" /> : <div className="size-12 border-4 border-(--accent) border-t-transparent rounded-full animate-spin" />}
 											<div className="flex flex-col items-center gap-1">
 												<span className="text-base font-bold text-(--text-primary)">{selectedGame.title}</span>
-												<HolyText className="text-xs font-medium text-(--text-secondary)" text={!savesReady ? "Syncing cloud saves…" : "Loading Flash game…"} />
+												{swfError ? (
+													<span className="text-xs font-medium text-red-400 max-w-xs">{swfError}</span>
+												) : (
+													<HolyText
+														className="text-xs font-medium text-(--text-secondary)"
+														text={!savesReady ? "Syncing cloud saves…" : selectedGame.cached === false ? "Downloading game for offline play…" : "Loading Flash game…"}
+													/>
+												)}
 											</div>
-											<div className="w-44 h-1.5 rounded-full bg-(--text-primary)/15 overflow-hidden">
-												<div className="h-full w-1/2 rounded-full bg-(--accent) animate-pulse" />
-											</div>
+											{swfError ? (
+												<button
+													type="button"
+													onClick={() => setSwfRetryNonce(n => n + 1)}
+													className="px-4 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
+												>
+													<HolyText text="Retry" />
+												</button>
+											) : (
+												<div className="w-44 h-1.5 rounded-full bg-(--text-primary)/15 overflow-hidden">
+													{swfProgress !== null ? (
+														<div className="h-full rounded-full bg-(--accent) transition-[width] duration-150" style={{ width: `${Math.max(8, Math.min(100, swfProgress))}%` }} />
+													) : (
+														<div className="h-full w-1/2 rounded-full bg-(--accent) animate-pulse" />
+													)}
+												</div>
+											)}
 										</div>
 									</div>
 								) : (

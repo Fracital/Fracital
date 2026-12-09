@@ -1,7 +1,7 @@
 import { dirExists, fileExists, GamesPath, MusicPath } from "../types";
 import { configureMusicApi } from "./music-service";
 import { readSettingsFile } from "./settingsFile";
-import { DEFAULT_QUICK_LINKS, registerBundledGamesUpdater, runUpdater } from "./updater";
+import { DEFAULT_QUICK_LINKS, ensureBaseGamesSynced, registerBundledGamesUpdater, runUpdater } from "./updater";
 
 export const quickLinks = DEFAULT_QUICK_LINKS;
 
@@ -75,6 +75,8 @@ export const init = async () => {
 		return ok;
 	});
 	window.gamesReady = Promise.resolve();
+	// Silently sync curated Flash game metadata from Fracital/g in the background (SWFs download on first play).
+	void ensureBaseGamesSynced();
 	console.log("%cFracital%c: %cinit%c()", "color: #fb74fe", "color: #ff7b72", "color: #c7a1f2", "color: #79c0ff");
 };
 

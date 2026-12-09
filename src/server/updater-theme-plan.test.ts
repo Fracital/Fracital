@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { mergeBuiltinThemeMeta, planBuiltinThemeUpdate, PROMPT_UPDATER_VERSION, shortHash, shouldAutoRolloutUpdates } from "../libs/updater";
+import { mergeBuiltinThemeMeta, planBaseGamesSync, planBuiltinThemeUpdate, PROMPT_UPDATER_VERSION, shortHash, shouldAutoRolloutUpdates } from "../libs/updater";
 
 const TARGET_META = {
 	name: "Light",
@@ -114,5 +114,78 @@ describe("shouldAutoRolloutUpdates", () => {
 	it("switches to self-accepting UpdateToast once PROMPT_UPDATER_VERSION is recorded", () => {
 		assert.equal(shouldAutoRolloutUpdates({ updaterVersion: PROMPT_UPDATER_VERSION }), false);
 		assert.equal(shouldAutoRolloutUpdates({ updaterVersion: PROMPT_UPDATER_VERSION + 1 }), false);
+	});
+});
+
+describe("planBaseGamesSync", () => {
+	const catalog = [
+		{
+			id: "run3",
+			title: "Run 3",
+			description: "Run through space tunnels.",
+			author: "Joseph Cloutier",
+			version: "1.0.0",
+			type: "flash",
+			tags: ["platformer", "og"],
+			thumbnail: "https://raw.githubusercontent.com/Fracital/g/main/games/run3/index.png",
+			swfUrl: "https://raw.githubusercontent.com/Fracital/g/main/games/run3/run3.swf",
+		},
+		{
+			id: "btd5",
+			title: "Bloons TD 5",
+			description: "Pop waves of bloons.",
+			author: "Ninja Kiwi",
+			version: "1.0.0",
+			type: "flash",
+			tags: ["tower-defense", "og"],
+			thumbnail: "https://raw.githubusercontent.com/Fracital/g/main/games/btd5/index.png",
+			swfUrl: "https://raw.githubusercontent.com/Fracital/g/main/games/btd5/btd5.swf",
+		},
+		{
+			id: "happywheels",
+			title: "Happy Wheels",
+			description: "Ragdoll obstacle courses.",
+			author: "Jim Bonacci",
+			version: "1.0.0",
+			type: "flash",
+			tags: ["physics"],
+			thumbnail: "https://raw.githubusercontent.com/Fracital/g/main/games/happywheels/index.png",
+			swfUrl: "https://raw.githubusercontent.com/Fracital/g/main/games/happywheels/happywheels.swf",
+		},
+		{
+			id: "../escape",
+			title: "Bad Path",
+			type: "flash",
+			swfUrl: "https://raw.githubusercontent.com/Fracital/g/main/games/bad/bad.swf",
+		},
+	];
+
+	it("adds missing Fracital/g games as metadata stubs while skipping existing, duplicate-title, deleted, and unsafe ids", () => {
+		const planned = planBaseGamesSync({
+			catalog,
+			existingFolders: ["run3", "cl-custom-folder"],
+			existingTitles: ["Run 3", "happy wheels"],
+			removedGames: [],
+			nowIso: "2026-12-09T00:00:00.000Z",
+		});
+		assert.equal(planned.length, 1);
+		assert.equal(planned[0].id, "btd5");
+		assert.equal(planned[0].gameFile, "btd5.swf");
+		assert.equal(planned[0].metadata.swfUrl, "https://raw.githubusercontent.com/Fracital/g/main/games/btd5/btd5.swf");
+		assert.equal(planned[0].metadata.baseGameId, "btd5");
+	});
+
+	it("respects removedGames so user-deleted base games are never re-added", () => {
+		const planned = planBaseGamesSync({
+			catalog,
+			existingFolders: ["run3"],
+			existingTitles: ["Run 3"],
+			removedGames: ["btd5"],
+			nowIso: "2026-12-09T00:00:00.000Z",
+		});
+		assert.deepEqual(
+			planned.map(p => p.id),
+			["happywheels"],
+		);
 	});
 });
