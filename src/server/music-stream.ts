@@ -786,12 +786,7 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 			};
 		} catch (err) {
 			if ((err as { busy?: boolean })?.busy) throw err;
-			const detail = ((err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err)))
-				.trim()
-				.split("\n")
-				.filter(Boolean)
-				.pop()
-				?.slice(0, 180) || "yt-dlp failed";
+			const detail = ((err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err))).trim().split("\n").filter(Boolean).pop()?.slice(0, 180) || "yt-dlp failed";
 			recordError(`yt-dlp: ${detail}`);
 			console.warn(`[music-stream] yt-dlp (${ytDlpSource}) failed for ${videoId}: ${detail}`);
 			return { stream: null, botBlocked: isBotBlockError(detail) };
@@ -802,16 +797,7 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 	const resolveViaSoundCloud = async (title: string, artist: string, duration?: number): Promise<ResolvedStream | null> => {
 		const query = `${artist} ${title}`.trim();
 		if (!query) return null;
-		const args = [
-			"-i",
-			"-j",
-			"--no-warnings",
-			"--force-ipv4",
-			"--format",
-			"bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]",
-			...(proxyUrl ? ["--proxy", proxyUrl] : []),
-			`scsearch5:${query}`,
-		];
+		const args = ["-i", "-j", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]", ...(proxyUrl ? ["--proxy", proxyUrl] : []), `scsearch5:${query}`];
 		let stdout = "";
 		try {
 			stdout = await ytDlpSlot(async () => {
