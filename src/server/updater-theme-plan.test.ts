@@ -190,10 +190,7 @@ describe("planBaseGamesSync", () => {
 	});
 
 	it("backfills baseGameId and swfUrl onto existing bundled folders without overwriting user edits", () => {
-		const res = backfillBaseGameMeta(
-			{ title: "My Custom Run 3", description: "User note", type: "flash" },
-			catalog[0],
-		);
+		const res = backfillBaseGameMeta({ title: "My Custom Run 3", description: "User note", type: "flash" }, catalog[0]);
 		assert.equal(res.changed, true);
 		assert.equal(res.next.title, "My Custom Run 3");
 		assert.equal(res.next.description, "User note");
