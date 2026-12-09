@@ -1768,27 +1768,16 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 												{swfError ? (
 													<span className="text-xs font-medium text-red-400 max-w-xs">{swfError}</span>
 												) : (
-													<HolyText
-														className="text-xs font-medium text-(--text-secondary)"
-														text={!savesReady ? "Syncing cloud saves…" : selectedGame.cached === false ? "Downloading game for offline play…" : "Loading Flash game…"}
-													/>
+													<HolyText className="text-xs font-medium text-(--text-secondary)" text={!savesReady ? "Syncing cloud saves…" : selectedGame.cached === false ? "Downloading game for offline play…" : "Loading Flash game…"} />
 												)}
 											</div>
 											{swfError ? (
-												<button
-													type="button"
-													onClick={() => setSwfRetryNonce(n => n + 1)}
-													className="px-4 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150"
-												>
+												<button type="button" onClick={() => setSwfRetryNonce(n => n + 1)} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer duration-150">
 													<HolyText text="Retry" />
 												</button>
 											) : (
 												<div className="w-44 h-1.5 rounded-full bg-(--text-primary)/15 overflow-hidden">
-													{swfProgress !== null ? (
-														<div className="h-full rounded-full bg-(--accent) transition-[width] duration-150" style={{ width: `${Math.max(8, Math.min(100, swfProgress))}%` }} />
-													) : (
-														<div className="h-full w-1/2 rounded-full bg-(--accent) animate-pulse" />
-													)}
+													{swfProgress !== null ? <div className="h-full rounded-full bg-(--accent) transition-[width] duration-150" style={{ width: `${Math.max(8, Math.min(100, swfProgress))}%` }} /> : <div className="h-full w-1/2 rounded-full bg-(--accent) animate-pulse" />}
 												</div>
 											)}
 										</div>

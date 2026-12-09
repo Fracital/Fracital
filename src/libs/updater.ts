@@ -523,13 +523,7 @@ const swfFileNameFromUrl = (swfUrl: string, fallbackId: string): string => {
  * Pure planner deciding which Fracital/g base games should be added as lightweight metadata folders
  * under `/games/<id>/index.json`. Skips existing folders, duplicate titles, and user-deleted games.
  */
-export function planBaseGamesSync(params: {
-	catalog: readonly RemoteBaseGame[];
-	existingFolders: readonly string[];
-	existingTitles: readonly string[];
-	removedGames: readonly string[];
-	nowIso?: string;
-}): PlannedBaseGame[] {
+export function planBaseGamesSync(params: { catalog: readonly RemoteBaseGame[]; existingFolders: readonly string[]; existingTitles: readonly string[]; removedGames: readonly string[]; nowIso?: string }): PlannedBaseGame[] {
 	const folders = new Set(params.existingFolders.map(f => f.trim().toLowerCase()));
 	const titles = new Set(params.existingTitles.map(t => t.trim().toLowerCase()).filter(Boolean));
 	const removed = new Set(params.removedGames.map(r => r.trim().toLowerCase()));
