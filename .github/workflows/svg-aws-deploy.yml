@@ -1,0 +1,144 @@
+name: Deploy SVG Loader to AWS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "svg/**"
+      - "src/server/cloak-endpoints.ts"
+      - ".github/workflows/svg-aws-deploy.yml"
+  schedule:
+    # Daily rebuild and sync so the AWS host stays up to date.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      domains:
+        description: "Optional comma-separated cloak domains (defaults to SVG_MIRROR_DOMAINS var or svg/encode.mjs defaults)"
+        required: false
+        type: string
+
+concurrency:
+  group: svg-aws-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build SVG loader
+        env:
+          SVG_MIRROR_DOMAINS: ${{ inputs.domains || vars.SVG_MIRROR_DOMAINS || '' }}
+        run: |
+          node svg/encode.mjs
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('svg/index.svg'); print('XML OK')"
+          ls -la svg/index.svg svg/index.html
+
+      - name: Upload SVG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: svg-loader
+          path: |
+            svg/index.svg
+            svg/index.html
+          retention-days: 14
+
+  deploy-s3:
+    needs: build
+    if: ${{ vars.AWS_SVG_BUCKET != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SVG artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: svg-loader
+          path: svg-out
+
+      - name: Configure AWS credentials (OIDC)
+        if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Configure AWS credentials (IAM keys)
+        if: ${{ vars.AWS_DEPLOY_ROLE_ARN == '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Sync SVG loader to S3
+        env:
+          BUCKET: ${{ vars.AWS_SVG_BUCKET }}
+          PREFIX: ${{ vars.AWS_SVG_PREFIX || '' }}
+        run: |
+          DEST="s3://${BUCKET}"
+          if [ -n "$PREFIX" ]; then
+            CLEAN_PREFIX="${PREFIX#/}"
+            CLEAN_PREFIX="${CLEAN_PREFIX%/}"
+            DEST="${DEST}/${CLEAN_PREFIX}"
+          fi
+          aws s3 cp svg-out/index.svg "${DEST}/index.svg" \
+            --content-type "image/svg+xml" \
+            --cache-control "no-cache, no-store, must-revalidate"
+          aws s3 cp svg-out/index.html "${DEST}/index.html" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache, no-store, must-revalidate"
+
+      - name: Invalidate CloudFront cache
+        if: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        env:
+          DIST_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "$DIST_ID" \
+            --paths "/index.svg" "/index.html" "/"
+
+  deploy-ec2:
+    needs: build
+    if: ${{ vars.AWS_EC2_HOST != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SVG artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: svg-loader
+          path: svg-out
+
+      - name: Sync SVG loader to EC2
+        env:
+          EC2_HOST: ${{ vars.AWS_EC2_HOST }}
+          EC2_USER: ${{ vars.AWS_EC2_USER || 'ubuntu' }}
+          EC2_PORT: ${{ vars.AWS_EC2_PORT || '22' }}
+          EC2_DIR: ${{ vars.AWS_EC2_DIR || '/var/www/svg' }}
+          EC2_KEY: ${{ secrets.AWS_EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_KEY" > ~/.ssh/id_ec2
+          chmod 600 ~/.ssh/id_ec2
+          ssh-keyscan -p "$EC2_PORT" -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_ec2 -p "$EC2_PORT" "${EC2_USER}@${EC2_HOST}" "mkdir -p '${EC2_DIR}'"
+          rsync -avz -e "ssh -i ~/.ssh/id_ec2 -p ${EC2_PORT}" \
+            svg-out/index.svg svg-out/index.html \
+            "${EC2_USER}@${EC2_HOST}:${EC2_DIR}/"
+          rm -f ~/.ssh/id_ec2
+
+      - name: Verify live endpoint
+        if: ${{ vars.AWS_SVG_HEALTH_URL != '' }}
+        env:
+          HEALTH_URL: ${{ vars.AWS_SVG_HEALTH_URL }}
+        run: |
+          curl -fsSI "$HEALTH_URL" | head -n 10

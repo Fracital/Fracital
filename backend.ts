@@ -48,6 +48,18 @@ export function fsrv() {
 
 	const port = Number.parseInt(process.env.PORT || "8080", 10);
 
+	// Lightweight CORS health probe for the SVG loader's mirror race.
+	// Mounted before the localhost-only cors() middleware so any origin (including
+	// file://, data:, and S3/EC2-hosted index.svg) can verify reachability.
+	app.on(["GET", "HEAD", "OPTIONS"], "/api/ping", (c) => {
+		c.header("Access-Control-Allow-Origin", "*");
+		c.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+		c.header("Cache-Control", "no-store");
+		if (c.req.method === "OPTIONS") return c.body(null, 204);
+		if (c.req.method === "HEAD") return c.body(null, 200);
+		return c.json({ ok: true }, 200);
+	});
+
 	app.use(
 		"*",
 		cors({
