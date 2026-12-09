@@ -597,8 +597,20 @@ const ProfileTab = ({ artistId, name, draft, set, catalog, onError }: { artistId
 const FontPicker = ({ artistId, name, font, onChange, onError }: { artistId: string; name: string; font: ArtistFont | null; onChange: (f: ArtistFont | null) => void; onError: (e: string) => void }) => {
 	const dark = useDark();
 	const input = useRef<HTMLInputElement>(null);
-	const [custom, setCustom] = useState(font?.source === "google" && !GOOGLE_FONTS.includes(font.family) ? font.family : "");
+	const isCustomGoogle = Boolean(font && font.source === "google" && !GOOGLE_FONTS.includes(font.family));
+	const [custom, setCustom] = useState(isCustomGoogle && font ? font.family : "");
+	const [customOpen, setCustomOpen] = useState(isCustomGoogle);
 	const [busy, setBusy] = useState(false);
+
+	useEffect(() => {
+		if (font && font.source === "google" && !GOOGLE_FONTS.includes(font.family)) {
+			setCustom(font.family);
+			setCustomOpen(true);
+		} else {
+			setCustomOpen(false);
+		}
+	}, [font]);
+
 	const upload = async (file: File | undefined) => {
 		if (!file) return;
 		setBusy(true);
@@ -606,6 +618,7 @@ const FontPicker = ({ artistId, name, font, onChange, onError }: { artistId: str
 		try {
 			const url = await panel.upload(artistId, file, "font");
 			const family = `${name.replace(/[^\p{L}\p{N} ]/gu, "").slice(0, 40) || "Artist"} Custom`;
+			setCustomOpen(false);
 			onChange({ family, source: "upload", url });
 		} catch (e) {
 			onError(e instanceof Error ? e.message : "Upload failed");
@@ -613,7 +626,7 @@ const FontPicker = ({ artistId, name, font, onChange, onError }: { artistId: str
 			setBusy(false);
 		}
 	};
-	const selectValue = !font ? "" : font.source === "upload" ? "__upload" : GOOGLE_FONTS.includes(font.family) ? font.family : "__custom";
+	const selectValue = customOpen ? "__custom" : !font ? "" : font.source === "upload" ? "__upload" : GOOGLE_FONTS.includes(font.family) ? font.family : "__custom";
 	return (
 		<div className="flex flex-col gap-1.5">
 			<span className="text-sm font-semibold">Font</span>
@@ -623,10 +636,18 @@ const FontPicker = ({ artistId, name, font, onChange, onError }: { artistId: str
 					value={selectValue}
 					onChange={e => {
 						const v = e.target.value;
-						if (v === "") onChange(null);
-						else if (v === "__upload") input.current?.click();
-						else if (v === "__custom") onChange(custom ? { family: custom, source: "google" } : font);
-						else onChange({ family: v, source: "google" });
+						if (v === "") {
+							setCustomOpen(false);
+							onChange(null);
+						} else if (v === "__upload" || v === "__upload_replace") {
+							input.current?.click();
+						} else if (v === "__custom") {
+							setCustomOpen(true);
+							if (custom.trim()) onChange({ family: custom.trim(), source: "google" });
+						} else {
+							setCustomOpen(false);
+							onChange({ family: v, source: "google" });
+						}
 					}}
 				>
 					<option value="">Default (Inter)</option>
@@ -636,14 +657,45 @@ const FontPicker = ({ artistId, name, font, onChange, onError }: { artistId: str
 						</option>
 					))}
 					<option value="__custom">Other Google Font…</option>
-					<option value="__upload">{font?.source === "upload" ? `Uploaded: ${font.family}` : "Upload a font file…"}</option>
+					{font?.source === "upload" ? (
+						<>
+							<option value="__upload">{`Uploaded: ${font.family}`}</option>
+							<option value="__upload_replace">Replace uploaded font…</option>
+						</>
+					) : (
+						<option value="__upload">Upload a font file…</option>
+					)}
 				</select>
-				<Button onClick={() => input.current?.click()} disabled={busy} title="Upload .woff2, .woff, .ttf or .otf">
+				<Button onClick={() => input.current?.click()} disabled={busy} title={font?.source === "upload" ? "Replace font (.woff2, .woff, .ttf or .otf)" : "Upload .woff2, .woff, .ttf or .otf"}>
 					<ArrowUpTrayIcon className="size-4" />
 				</Button>
 			</div>
-			{selectValue === "__custom" && <input className={inputCls(dark)} placeholder="Exact Google Fonts name, e.g. Major Mono Display" value={custom} onChange={e => setCustom(e.target.value)} onBlur={() => custom.trim() && onChange({ family: custom.trim(), source: "google" })} />}
-			<input ref={input} type="file" accept=".woff2,.woff,.ttf,.otf" className="hidden" onChange={e => upload(e.target.files?.[0])} />
+			{selectValue === "__custom" && (
+				<input
+					className={inputCls(dark)}
+					placeholder="Exact Google Fonts name, e.g. Major Mono Display"
+					value={custom}
+					onChange={e => setCustom(e.target.value)}
+					onBlur={() => custom.trim() && onChange({ family: custom.trim(), source: "google" })}
+					onKeyDown={e => {
+						if (e.key === "Enter" && custom.trim()) {
+							e.preventDefault();
+							onChange({ family: custom.trim(), source: "google" });
+						}
+					}}
+				/>
+			)}
+			<input
+				ref={input}
+				type="file"
+				accept=".woff2,.woff,.ttf,.otf"
+				className="hidden"
+				onChange={e => {
+					const file = e.target.files?.[0];
+					e.target.value = "";
+					void upload(file);
+				}}
+			/>
 			<div className={`mt-1 p-3 rounded-xl ${dark ? "bg-black/30" : "bg-white"}`} style={{ fontFamily: FONT_STACK(font) }}>
 				<div className={`text-3xl leading-tight ${font ? "font-normal" : "font-black"}`}>{name}</div>
 				<div className="text-sm opacity-75" style={{ fontFamily: TEXT_STACK }}>

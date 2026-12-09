@@ -104,13 +104,19 @@ export function loadTextFont() {
 	document.head.appendChild(link);
 }
 
-const loadedFonts = new Set<string>();
+const loadedFonts = new Map<string, { key: string; face?: FontFace }>();
 
 /** Loads an artist's font (Google Fonts or an uploaded file) so it can be used by family name. */
 export function loadArtistFont(font: ArtistFont | null | undefined) {
-	if (!font || loadedFonts.has(font.family)) return;
-	loadedFonts.add(font.family);
+	if (!font) return;
+	const key = font.source === "upload" ? `upload:${font.url ?? ""}` : `google:${font.family}`;
+	const prev = loadedFonts.get(font.family);
+	if (prev?.key === key) return;
+	if (prev?.face) {
+		document.fonts.delete(prev.face);
+	}
 	if (font.source === "google") {
+		loadedFonts.set(font.family, { key });
 		const link = document.createElement("link");
 		link.rel = "stylesheet";
 		link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font.family).replace(/%20/g, "+")}:wght@400;700;900&display=swap`;
@@ -118,10 +124,13 @@ export function loadArtistFont(font: ArtistFont | null | undefined) {
 	} else if (font.url) {
 		// Add before loading so document.fonts tracks it (fires "loadingdone" for anything sized to it).
 		const face = new FontFace(font.family, `url(${font.url})`);
+		loadedFonts.set(font.family, { key, face });
 		document.fonts.add(face);
 		face.load().catch(() => {
 			document.fonts.delete(face);
-			loadedFonts.delete(font.family);
+			if (loadedFonts.get(font.family)?.face === face) {
+				loadedFonts.delete(font.family);
+			}
 		});
 	}
 }
