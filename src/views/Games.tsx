@@ -553,10 +553,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	const deleteGame = async (game: Game, skipConfirm = false) => {
 		const base = isBaseGame(game);
 		if (base && !game.cached) return;
-		if (
-			!skipConfirm &&
-			!confirm(base ? `Remove the downloaded game file for ${game.title}? The game will stay in your library and re-download the next time you play it.` : `Delete ${game.title}? This will remove the game folder from your library.`)
-		) {
+		if (!skipConfirm && !confirm(base ? `Remove the downloaded game file for ${game.title}? The game will stay in your library and re-download the next time you play it.` : `Delete ${game.title}? This will remove the game folder from your library.`)) {
 			return;
 		}
 		setDeleting(true);
