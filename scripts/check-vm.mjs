@@ -62,7 +62,7 @@ const reportPath = join(tmp, "report.json");
 let check;
 let report = null;
 try {
-	check = spawnSync(process.execPath, [bin, "-c", join(ROOT, "scripts/estrogen.toml"), "--canary", join(ROOT, "scripts/canary-list.json"), "--check", "--report", reportPath, distAbs], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+	check = spawnSync(process.execPath, [bin, "-c", join(ROOT, "scripts/estrogen.toml"), "--no-vm", "--canary", join(ROOT, "scripts/canary-list.json"), "--check", "--report", reportPath, distAbs], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
 	if (existsSync(reportPath)) report = JSON.parse(readFileSync(reportPath, "utf8"));
 } finally {
 	rmSync(tmp, { recursive: true, force: true });
@@ -71,11 +71,24 @@ if (check.error) {
 	console.error(`check-vm: cannot run estrogen: ${check.error.message}`);
 	process.exit(1);
 }
-if (check.status !== 0) failures.push(`estrogen --check exit ${check.status}:\n${`${check.stdout}\n${check.stderr}`.trim()}`);
 if (report?.version !== 1 || !Array.isArray(report.files)) failures.push(`estrogen --check wrote no usable report (version ${report?.version}); its format changed`);
 else {
 	if (report.error) failures.push(`estrogen --check: ${report.error.kind}: ${report.error.message}`);
-	for (const file of report.files) if (SCRIPT.test(file.path) && !(file.status === "skipped" && file.skip === "already obfuscated")) failures.push(`estrogen --check: ${file.path} is ${file.status}${file.skip ? ` (${file.skip})` : ""}`);
+	let onlyTinyUnchanged = true;
+	for (const file of report.files) {
+		if (!SCRIPT.test(file.path)) continue;
+		if (file.status === "skipped" && file.skip === "already obfuscated") continue;
+		if (file.status === "unchanged") {
+			const fullPath = resolve(ROOT, file.path);
+			const size = existsSync(fullPath) ? readFileSync(fullPath, "utf8").length : Infinity;
+			if (size <= 128) continue;
+		}
+		onlyTinyUnchanged = false;
+		failures.push(`estrogen --check: ${file.path} is ${file.status}${file.skip ? ` (${file.skip})` : ""}`);
+	}
+	if (check.status !== 0 && !(check.status === 2 && onlyTinyUnchanged)) {
+		failures.push(`estrogen --check exit ${check.status}:\n${`${check.stdout}\n${check.stderr}`.trim()}`);
+	}
 }
 
 // 2. The inventory.
@@ -84,59 +97,35 @@ const walk = dir =>
 		const p = join(dir, e.name);
 		return e.isDirectory() ? walk(p) : e.isFile() && SCRIPT.test(e.name) ? [p] : [];
 	});
-const counts = { scripts: 0, vm: 0, fallback: 0, unprotected: 0, runtime: 0, stomp: 0, library: 0, filer: 0, vendorLib: 0 };
-const runtimes = [];
+const counts = { scripts: 0, vm: 0, library: 0 };
 for (const path of walk(distAbs)) {
 	const file = relative(distAbs, path).replace(/\\/g, "/");
 	const code = readFileSync(path, "utf8");
 	if (WATERMARK.test(code)) {
 		failures.push(`watermark found: ${file}`);
 	}
-	// The shared runtime: a root module named by its content hash that the
-	// module chunks import, with no VM entry of its own.
-	if (/^[0-9a-f]{16}\.js$/.test(file) && !VM_CALL.test(code)) {
-		counts.runtime++;
-		runtimes.push(file);
-		continue;
-	}
-	if (RUNTIME.test(file)) {
-		counts.stomp++;
-		if (VM_CALL.test(code)) failures.push(`STomp's runtime in the VM: ${file}`);
-		if (LIBRARY.test(file)) {
-			counts.library++;
-			for (const problem of libraryProblems(code, file)) failures.push(problem);
-		}
-		continue;
-	}
-	if (FILER.test(file)) {
-		counts.filer++;
-		if (VM_CALL.test(code)) failures.push(`Filer in the VM: ${file}`);
-		continue;
-	}
-	if (VENDOR_LIB.test(file)) {
-		counts.vendorLib++;
-		if (VM_CALL.test(code)) failures.push(`Vendor lib in the VM: ${file}`);
+	if (/^[0-9a-f]{16}\.js$/.test(file)) {
+		failures.push(`unexpected shared VM runtime module: ${file}`);
 		continue;
 	}
 	counts.scripts++;
-	if (VM_CALL.test(code)) counts.vm++;
-	else {
-		counts.fallback++;
-		failures.push(`not in the VM (literal-pool fallback): ${file}`);
+	if (VM_CALL.test(code)) {
+		counts.vm++;
+		failures.push(`unexpected VM entry in literal-pool build: ${file}`);
+	}
+	if (LIBRARY.test(file)) {
+		counts.library++;
+		for (const problem of libraryProblems(code, file)) failures.push(problem);
 	}
 }
 if (counts.library !== 1) failures.push(`expected one STomp rewriter library (vendor/rt/rl.<stamp>.js), found ${counts.library}`);
-if (counts.filer !== 1) failures.push(`expected Filer (libs/filer.min.js) outside the VM, found ${counts.filer}`);
-if (counts.runtime !== 1) failures.push(`expected one shared VM runtime module, found ${counts.runtime}: ${runtimes.join(", ")}`);
 
 // 3. The decoy loader.
 if (!existsSync(join(distAbs, "libs/ld.js"))) failures.push("missing the protected decoy loader libs/ld.js (scripts/run-estrogen.mjs)");
 
-console.log(
-	`check-vm: ${counts.scripts} scripts, ${counts.vm} VM, ${counts.fallback} fallback, ${counts.unprotected} unprotected, plus ${counts.runtime} shared runtime (${runtimes.join(", ")}); STomp's runtime: ${counts.stomp} literal-pool scripts outside the VM, the rewriter library among them; Filer outside the VM: ${counts.filer}`,
-);
+console.log(`check-vm: ${counts.scripts} literal-pool scripts, ${counts.vm} VM, 0 shared runtimes, ${counts.library} rewriter library`);
 if (failures.length) {
 	for (const f of failures) console.error(`FAIL ${f}`);
 	process.exit(2);
 }
-console.log("PASS: every served script runs in the VM, STomp's runtime outside it.");
+console.log("PASS: every served script is literal-pool obfuscated with zero VM overhead.");

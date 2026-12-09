@@ -255,53 +255,39 @@ text. It does not make anything secret from a user with devtools, and TLS is
 the only transport protection. Do not describe the DOM or the bundle as secret
 in any user-facing copy.
 
-**Builds stay in compile mode, and the guardrail is always on.**
+**Builds stay in obfuscated literal-pool mode (no bytecode VM), and the guardrail is always on.**
 
 - estrogen (`@sysce/estrogen`, pinned exactly; config `scripts/estrogen.toml`)
-  compiles every served script to its bytecode VM after the build: the Vite
-  chunks, the vendored engines, `sw.js`, `libs/` and the decoy loader. The main
-  exception is STomp's runtime, the classic scripts in `dist/vendor/rt/`
-  (`no_vm_globs` in the config), which takes estrogen's literal pool and name passes: a proxied
-  page's code runs through its document inject's hooks on nearly every
-  property access, and in the VM a Google search (its `/sorry/` reCAPTCHA
-  page) held the host tab for 30.7 s in Brave (2026-11-30). Its rewriter
-  library (`rl.<stamp>.js`) is protected a statement at a time and joined one
-  statement per line (`scripts/rewriter-library.mjs`), because the runtime
-  cuts the file's text by line and hands frames each function's text. Filer
-  (`libs/filer.min.js`, the in-browser filesystem) takes the same passes for
-  the same reason: a public library with none of the app's strings, whose work
-  in the VM froze Firefox for about 4.4 s on each load (0.5 s outside it,
-  2026-12-01). Both checks hold it, like STomp's runtime, to a literal-pool
-  file outside the VM. Before
-  it, `scripts/obfuscate-build.mjs --leave-app-chunks` does the proxy
+  runs its literal-pool string encryption and identifier-mangling passes
+  (`vm = false` / `--no-vm`) over every served script after the build: the Vite
+  chunks, the vendored engines, `sw.js`, `libs/` and the decoy loader. The
+  bytecode VM is disabled everywhere to eliminate interpreter stutters and keep
+  all app, engine, and transport code on native JIT. STomp's rewriter library
+  (`rl.<stamp>.js`) is still protected a statement at a time and joined one
+  statement per line (`scripts/rewriter-library.mjs`), because the runtime cuts
+  the file's text by line and hands frames each function's text. Before
+  estrogen, `scripts/obfuscate-build.mjs --leave-app-chunks` does the proxy
   transform of `vendor/`, `sw.js` and their wasm (one name map for scripts,
   wasm and stores) and the HTML/SVG shells; it leaves `assets/` to estrogen,
   since encrypting the app's strings in both passes breaks hydration. The old
   shield VM (`src/server/shield/`) is no longer in the build.
 - The leak gate is always on, with no flag to disable any part:
-  `scripts/run-estrogen.mjs` runs estrogen with `--max-function-source 4`
-  (the known 4 functions that keep their source text, only in the files it
-  lists) and reads its `--report`; this run is the only one that knows how
-  each file was protected. Any other script not compiled to the
-  VM, a literal-pool fallback included, fails, as does a script inside it that
-  is not a literal-pool file, and a rewriter library whose statements do not
-  read back the way the runtime reads them. (estrogen's own `--require-vm`
-  counts the `no_vm_globs` files as failures, so the script makes that check.)
-  `scripts/check-plaintext-leaks.mjs` scans every file in
-  `dist/` (any type, wasm and JSON included) for every canary in plain,
-  URL-encoded, escaped and base64 form (exit 2 on any hit; `--self-test`
-  plants each form); `scripts/check-dist-refs.mjs` checks references;
-  `scripts/check-vm.mjs` runs `estrogen --check` over the finished `dist/`
-  (it must exit 0) and checks every served script for estrogen's header and
-  VM entry (STomp's runtime: the header and no VM entry, and the rewriter
-  library read back as above), so a script added or changed after the
-  estrogen step fails too.
-  Inline `<script>` bodies in HTML get estrogen's literal pool, not the VM
-  (`--inline-vm` would cost about 7 KB gzip per page load; not adopted). The
-  canary list is
-  `scripts/canary-list.json`; add any newly sensitive literal to it (estrogen
-  also gets it, to keep its random output free of canaries). It lives in
-  `scripts/` so it is never itself emitted into the bundle.
+  `scripts/run-estrogen.mjs` runs estrogen with `--no-vm` and reads its
+  `--report`, verifying that every JS script (apart from tiny pure-import
+  stubs with nothing to rewrite) received literal-pool protection with zero VM
+  scripts and that the rewriter library reads back cleanly.
+  `scripts/check-plaintext-leaks.mjs` scans every file in `dist/` (any type,
+  wasm and JSON included) for every canary in plain, URL-encoded, escaped and
+  base64 form (exit 2 on any hit; `--self-test` plants each form);
+  `scripts/check-dist-refs.mjs` checks references; `scripts/check-vm.mjs` runs
+  `estrogen --check --no-vm` over the finished `dist/` and checks that every
+  served script is literal-pool obfuscated with zero VM entries, zero shared VM
+  runtimes, zero watermarks, a valid rewriter library, and `libs/ld.js`
+  present. Inline `<script>` bodies in HTML get estrogen's literal pool too.
+  The canary list is `scripts/canary-list.json`; add any newly sensitive
+  literal to it (estrogen also gets it, to keep its random output free of
+  canaries). It lives in `scripts/` so it is never itself emitted into the
+  bundle.
 - Chunk and asset names are content hashes only (`assets/[hash]`). Never add a
   fixed or module-derived bundle name; `check-dist-refs.mjs` hard-fails on one.
   `protect` rewrites the chunks and stylesheets after Vite hashed them, and

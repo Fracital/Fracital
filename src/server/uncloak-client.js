@@ -1,9 +1,9 @@
 (() => {
-	const UNCLOAK_STORAGE_KEY = "frx:on";
+	const OPEN_STORAGE_KEY = "frx:on";
 	const SPLASH_SEEN_KEY = "frx:seen";
 	const COOKIE_NAME = "frx_on";
 
-	const RETRY_STORAGE_KEY = "frx:uncloak-retry";
+	const RETRY_STORAGE_KEY = "frx:open-retry";
 
 	let opening = false;
 	let isOpen = false;
@@ -161,9 +161,9 @@
 			requestAnimationFrame(check);
 		});
 
-	const isUncloaked = () => {
+	const isAppOpen = () => {
 		try {
-			return sessionStorage.getItem(UNCLOAK_STORAGE_KEY) === "1";
+			return sessionStorage.getItem(OPEN_STORAGE_KEY) === "1";
 		} catch {
 			return false;
 		}
@@ -171,12 +171,12 @@
 
 	// Unlock lasts for the tab session only; the other keys are from the old
 	// persistent unlock and are cleared here.
-	const setUncloaked = val => {
+	const setAppOpen = val => {
 		try {
-			if (val) sessionStorage.setItem(UNCLOAK_STORAGE_KEY, "1");
-			else sessionStorage.removeItem(UNCLOAK_STORAGE_KEY);
+			if (val) sessionStorage.setItem(OPEN_STORAGE_KEY, "1");
+			else sessionStorage.removeItem(OPEN_STORAGE_KEY);
 			sessionStorage.removeItem(SPLASH_SEEN_KEY);
-			localStorage.removeItem(UNCLOAK_STORAGE_KEY);
+			localStorage.removeItem(OPEN_STORAGE_KEY);
 			localStorage.removeItem(SPLASH_SEEN_KEY);
 			document.cookie = `${COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
 		} catch {}
@@ -287,7 +287,7 @@
 
 	const close = () => {
 		cancelAutoOpen();
-		setUncloaked(false);
+		setAppOpen(false);
 		opening = false;
 		isOpen = false;
 		try {
@@ -366,7 +366,7 @@
 		if (opening || isOpen) return;
 		opening = true;
 
-		setUncloaked(true);
+		setAppOpen(true);
 		ensureHost();
 
 		if (isLoaded && currentHost) {
@@ -389,8 +389,7 @@
 
 		try {
 			// The per-domain app URL: the server puts `var __a0="<url>";` in front
-			// of this file (cloak-routing.ts), so the file itself is the same for
-			// every domain and is VM-compiled at build time.
+			// of this file, so the file itself is the same for every domain.
 			const response = await fetch(self.__a0, { cache: "no-store" });
 			if (!response.ok) throw new Error(`Unable to load page (${response.status})`);
 
@@ -526,7 +525,7 @@
 						script.async = false;
 						script.onload = resolveLoad;
 						script.onerror = () => {
-							console.error("[uncloak] script failed to load:", scriptUrl);
+							console.error("[loader] script failed to load:", scriptUrl);
 							resolveLoad();
 						};
 						document.head.appendChild(script);
@@ -543,7 +542,7 @@
 					try {
 						(0, eval)(code);
 					} catch (evalErr) {
-						console.error("[uncloak] inline script error:", evalErr);
+						console.error("[loader] inline script error:", evalErr);
 					}
 				}
 			});
@@ -565,7 +564,7 @@
 			const mounted = await waitForMount(rootDiv, 5000);
 			if (!mounted) {
 				// Shown overlay with an empty #root is the blank-overlay symptom.
-				// Auto-recover once per session with a clean reload (setUncloaked(true)
+				// Auto-recover once per session with a clean reload (setAppOpen(true)
 				// makes the reloaded page re-open automatically); if we've already
 				// retried, fall through to the failure path instead of looping.
 				if (canAutoRetry()) {
@@ -618,7 +617,7 @@
 
 	// bfcache restore: the page (and this IIFE's in-memory flags) can come back
 	// frozen mid-open. If the overlay isn't actually visible, clear the transient
-	// flags, re-arm Ctrl+E and re-open when still uncloaked, so a back/forward
+	// flags, re-arm Ctrl+E and re-open when still open, so a back/forward
 	// restore never strands the user on a stale half-open state.
 	addEventListener("pageshow", event => {
 		if (!event.persisted) return;
@@ -629,7 +628,7 @@
 		}
 		opening = false;
 		isOpen = false;
-		if (isUncloaked()) {
+		if (isAppOpen()) {
 			void open();
 		}
 	});
@@ -672,7 +671,7 @@
 		}
 	};
 
-	if (isUncloaked()) {
+	if (isAppOpen()) {
 		void open();
 	} else {
 		scheduleTouchAutoOpen();
