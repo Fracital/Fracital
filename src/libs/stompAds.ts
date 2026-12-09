@@ -9,14 +9,16 @@
  */
 
 import { createId } from "@paralleldrive/cuid2";
+import type { ProxyTransport } from "@mercuryworkshop/proxy-transports";
 import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoader, DirectRequestInfo } from "@sysce/stomp/direct";
 import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
-import { ensureStompRegistration, H3_MODULE, hostOf, resetStompRegistration, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE } from "./stompEngine";
+import { CORE_WASM_URL, DIRECT_MODULE, ensureStompRegistration, H3_MODULE, hostOf, resetStompRegistration, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE, useStompStore } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
@@ -109,6 +111,7 @@ export type AdFrameOriginState = "pending" | "ready" | "none";
 interface AdStompState {
 	mode: AdTransportMode;
 	status: AdStompStatus;
+	directLoader: DirectLoader | null;
 	controller: StompController | null;
 	frameId: string | null;
 	clientIp: string | null;
@@ -120,11 +123,12 @@ interface AdStompState {
 }
 
 export const useAdStompStore = create<AdStompState>()(() => ({
-	// On fracit.al itself, direct mode already runs on fracit.al (with STomp fallback if blocked).
-	// On any other domain (cloak domains, alt hosts), start directly in STomp mode so every ad
+	// On fracit.al itself, direct mode already runs on fracit.al (with DirectLoader fallback if blocked).
+	// On any other domain (cloak domains, alt hosts), start directly in proxied mode so every ad
 	// placement runs inside https://fracit.al/_/v instead of the current hostname.
 	mode: isOnCanonicalAdHost() ? "direct" : "stomp",
 	status: "idle",
+	directLoader: null,
 	controller: null,
 	frameId: null,
 	clientIp: null,
@@ -184,9 +188,12 @@ export function switchAdsToStomp(): void {
 			useAdStompStore.setState({ mode: "blocked" });
 			return;
 		}
-		void bootAdStomp().catch(() => {
-			useAdStompStore.setState({ mode: "blocked" });
-		});
+		// Prefer the zero-SW DirectLoader (@sysce/stomp/direct); fall back to SW StompController only if it fails.
+		void bootDirectAds()
+			.catch(() => bootAdStomp())
+			.catch(() => {
+				useAdStompStore.setState({ mode: "blocked" });
+			});
 	});
 }
 
@@ -366,6 +373,333 @@ const logAdRequest = (info: RequestEvent) => {
 	adRequestLog.push(info);
 	if (adRequestLog.length > AD_LOG_SIZE) adRequestLog.splice(0, adRequestLog.length - AD_LOG_SIZE);
 };
+
+const directRequestLog: DirectRequestInfo[] = [];
+const directErrorLog: DirectErrorEvent[] = [];
+let activeRewardedDirectFrame: DirectFrame | null = null;
+
+/** Sends a rewarded-ad lifecycle command directly to the mounted DirectFrame, if active. */
+export function sendRewardedFrameCommand(cmd: "show-rewarded" | "refresh-rewarded"): boolean {
+	if (!activeRewardedDirectFrame) return false;
+	try {
+		activeRewardedDirectFrame.postMessage({ __frAdCmd: cmd });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Shared SDK URLs pre-warmed into DirectLoader's rewritten-JS cache on boot. */
+const DIRECT_AD_PREFETCH_URLS = ["https://js.rev.iq/fracit.al", "https://securepubads.g.doubleclick.net/tag/js/gpt.js"];
+
+function installDirectAdFrameHooks(win: Window, ctx: DirectFrameInitContext): void {
+	const w = win as unknown as {
+		__frAdBridge?: (detail: Record<string, unknown>) => void;
+		__frDirectClickBound?: boolean;
+		googletag?: {
+			cmd?: Array<() => void>;
+			pubads?: () => {
+				addEventListener?: (type: string, fn: (e: Record<string, unknown>) => void) => unknown;
+				refresh?: (slots?: unknown[]) => void;
+			} | null;
+			destroySlots?: (slots?: unknown[]) => unknown;
+		};
+	};
+
+	if (!w.__frDirectClickBound) {
+		w.__frDirectClickBound = true;
+		win.addEventListener(
+			"click",
+			e => {
+				if (!e || !e.isTrusted) return;
+				const target = e.target as Element | null;
+				const el = target && typeof target.closest === "function" ? target.closest("a[href]") : null;
+				if (!el) return;
+				const raw = el.getAttribute("href") || "";
+				if (!raw || raw.startsWith("#") || /^javascript:/i.test(raw)) return;
+				const href = (el as HTMLAnchorElement).href || raw;
+				if (!/^https?:/i.test(href)) return;
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				void openAdUrl(href);
+			},
+			true,
+		);
+	}
+
+	if (!ctx.isTop || !/[?&]t=rewarded(?:&|$)/.test(ctx.url)) return;
+
+	let anchorTries = 0;
+	const ensureAnchor = () => {
+		try {
+			const doc = win.document;
+			if (!doc?.body) {
+				if (++anchorTries < 60) win.setTimeout(ensureAnchor, 50);
+				return;
+			}
+			if (doc.querySelector("[data-av-rewarded='true']")) return;
+			const btn = doc.createElement("button");
+			btn.setAttribute("data-av-rewarded", "true");
+			btn.setAttribute("aria-hidden", "true");
+			btn.tabIndex = -1;
+			btn.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
+			doc.body.appendChild(btn);
+		} catch {
+			// ignore
+		}
+	};
+	ensureAnchor();
+	win.document?.addEventListener("DOMContentLoaded", ensureAnchor, { once: true });
+	win.addEventListener("load", ensureAnchor, { once: true });
+
+	const g = (w.googletag = w.googletag || {});
+	g.cmd = g.cmd || [];
+	g.cmd.push(() => {
+		ensureAnchor();
+		const gt = w.googletag;
+		const p = gt && typeof gt.pubads === "function" ? gt.pubads() : null;
+		if (!p || !gt) return;
+		const origOn = p.addEventListener;
+		const origDestroy = gt.destroySlots;
+		let heldSlot: unknown = null;
+		let heldEntry: { show: () => boolean; adOnScreen: () => boolean; refresh: () => void } | null = null;
+		let activeSlot: unknown = null;
+		let visTimer = 0;
+		let shownAt = 0;
+		let earned = 0;
+		const notifyHost = (detail: Record<string, unknown>) => {
+			if (typeof w.__frAdBridge !== "function") return;
+			w.__frAdBridge({ tag: "rewarded", ...detail });
+		};
+		const stopVisPoll = () => {
+			if (visTimer) {
+				win.clearInterval(visTimer);
+				visTimer = 0;
+			}
+		};
+		const startVisPoll = (entry: { adOnScreen: () => boolean }) => {
+			stopVisPoll();
+			visTimer = win.setInterval(() => {
+				if (!activeSlot) {
+					stopVisPoll();
+					return;
+				}
+				notifyHost({ state: "rewarded-visible", visible: entry.adOnScreen() });
+			}, 450);
+		};
+		win.addEventListener("message", ev => {
+			const cmd = (ev?.data as { __frAdCmd?: string } | null)?.__frAdCmd;
+			if (!cmd || !heldEntry) return;
+			if (cmd === "show-rewarded") {
+				try {
+					const opened = heldEntry.show();
+					if (opened === false) notifyHost({ state: "rewarded-closed", seconds: 0 });
+					else startVisPoll(heldEntry);
+				} catch {
+					notifyHost({ state: "rewarded-closed", seconds: 0 });
+				}
+			} else if (cmd === "refresh-rewarded") {
+				heldEntry.refresh();
+			}
+		});
+		const hold = (e: Record<string, unknown>) => {
+			if (!e || e.__frHeld || typeof e.makeRewardedVisible !== "function") return;
+			e.__frHeld = true;
+			const rawShow = e.makeRewardedVisible as () => unknown;
+			e.makeRewardedVisible = () => true;
+			heldSlot = e.slot;
+			heldEntry = {
+				show: () => {
+					activeSlot = e.slot;
+					shownAt = Date.now();
+					earned = 0;
+					return rawShow.call(e) !== false;
+				},
+				adOnScreen: () => {
+					try {
+						const doc = win.document;
+						if (!doc) return false;
+						const frames = doc.querySelectorAll("iframe");
+						for (let i = 0; i < frames.length; i++) {
+							const r = frames[i].getBoundingClientRect();
+							if (r.width >= 200 && r.height >= 200) return true;
+						}
+					} catch {
+						// ignore
+					}
+					return false;
+				},
+				refresh: () => {
+					try {
+						p.refresh?.([e.slot]);
+					} catch {
+						// ignore
+					}
+				},
+			};
+			notifyHost({ state: "rewarded-ready" });
+		};
+		if (typeof origDestroy === "function") {
+			gt.destroySlots = (slots?: unknown[]) => {
+				if (heldSlot && (!slots || slots.includes(heldSlot))) {
+					heldSlot = null;
+					heldEntry = null;
+					activeSlot = null;
+					stopVisPoll();
+					notifyHost({ state: "rewarded-cleared" });
+				}
+				return origDestroy.call(gt, slots);
+			};
+		}
+		if (typeof origOn === "function") {
+			p.addEventListener = (type: string, fn: (e: Record<string, unknown>) => void) => {
+				if (type === "rewardedSlotReady" && typeof fn === "function") {
+					return origOn.call(p, type, ev => {
+						hold(ev);
+						return fn(ev);
+					});
+				}
+				return origOn.call(p, type, fn);
+			};
+			origOn.call(p, "rewardedSlotReady", hold);
+			origOn.call(p, "rewardedSlotGranted", ev => {
+				if (activeSlot && ev?.slot === activeSlot) {
+					earned = Math.max(1, Math.round((Date.now() - shownAt) / 1000));
+					notifyHost({ state: "rewarded-granted", seconds: earned });
+				}
+			});
+			origOn.call(p, "rewardedSlotClosed", ev => {
+				if (activeSlot && ev?.slot === activeSlot) {
+					stopVisPoll();
+					activeSlot = null;
+					notifyHost({ state: "rewarded-closed", seconds: earned });
+				}
+			});
+		}
+	});
+}
+
+type DirectModule = typeof import("@sysce/stomp/direct");
+type TransportCtor = new (opts: Record<string, unknown>) => ProxyTransport;
+
+let directBootPromise: Promise<DirectLoader> | undefined;
+
+/**
+ * Boots the zero-SW DirectLoader (`@sysce/stomp/direct`) for ad slots once (idempotent).
+ * Reuses a booted browsing StompController's compiled `core.wasm` when available,
+ * otherwise compiles `/vendor/rt/rx.<stamp>.wasm` directly, and pre-warms RevIQ + GPT
+ * into the shared rewritten-JS cache.
+ */
+export function bootDirectAds(): Promise<DirectLoader> {
+	directBootPromise ??= (async () => {
+		useAdStompStore.setState({ status: "booting", error: null });
+		try {
+			if (!wispURL) throw new Error("No relay URL");
+
+			const browsingCtrl = useStompStore.getState().controller as (StompController & { getWasmModule?: () => Promise<WebAssembly.Module | undefined> }) | null;
+			const [{ createDirectLoader }, transportMod, config, sharedWasm] = await Promise.all([
+				import(/* @vite-ignore */ DIRECT_MODULE) as Promise<DirectModule>,
+				import(/* @vite-ignore */ TRANSPORT_MODULE) as Promise<{ default: TransportCtor }>,
+				fetchAdConfig(),
+				browsingCtrl && typeof browsingCtrl.getWasmModule === "function" ? browsingCtrl.getWasmModule().catch(() => undefined) : Promise.resolve(undefined),
+			]);
+
+			const EpoxyTransport = transportMod.default;
+			const transport = new EpoxyTransport({ wisp: wispURL });
+			const id = `d-${createId().slice(0, 12)}`;
+
+			const loader = await createDirectLoader({
+				transport,
+				wasm: sharedWasm ?? CORE_WASM_URL,
+				obfuscateDom: true,
+				apiName: __STOMP_NAMES__.access,
+				frameBridge: "__frAdBridge",
+				defaultHeaders: config.ip ? { "X-Real-IP": config.ip } : undefined,
+				onFrameMessage: (data, frame) => {
+					if (!data || typeof data !== "object") return;
+					const msg = data as Record<string, unknown>;
+					if (msg.tag === "rewarded" && msg.state === "rewarded-ready") {
+						activeRewardedDirectFrame = frame;
+					} else if (msg.tag === "rewarded" && msg.state === "rewarded-cleared" && activeRewardedDirectFrame === frame) {
+						activeRewardedDirectFrame = null;
+					}
+					window.postMessage({ ...msg, __frAd: true, frameId: id }, "*");
+				},
+				onOpen: url => {
+					void openAdUrl(url);
+				},
+				onNavigate: url => {
+					try {
+						if (new URL(url).pathname === AD_FRAME_PATH) return true;
+					} catch {
+						return false;
+					}
+					void openAdUrl(url);
+					return false;
+				},
+				onFrameInit: installDirectAdFrameHooks,
+				onRequest: info => {
+					directRequestLog.push(info);
+					if (directRequestLog.length > AD_LOG_SIZE) directRequestLog.splice(0, directRequestLog.length - AD_LOG_SIZE);
+				},
+				onError: err => {
+					directErrorLog.push(err);
+					if (directErrorLog.length > 50) directErrorLog.splice(0, directErrorLog.length - 50);
+				},
+			});
+
+			void loader.prefetch(DIRECT_AD_PREFETCH_URLS, "script").catch(() => undefined);
+
+			useAdStompStore.setState({
+				status: "ready",
+				directLoader: loader,
+				frameId: id,
+				clientIp: config.ip,
+				adHost: config.adHost || CANONICAL_AD_HOST,
+			});
+			return loader;
+		} catch (error) {
+			directBootPromise = undefined;
+			const message = error instanceof Error ? error.message : String(error);
+			useAdStompStore.setState({ status: "failed", error: message });
+			throw error;
+		}
+	})();
+	return directBootPromise;
+}
+
+/**
+ * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `iframe` via DirectLoader,
+ * passing first-party `/_/v` HTML from the current origin so the initial Wisp HTML
+ * round-trip is skipped completely.
+ */
+export async function mountDirectAdFrame(loader: DirectLoader, iframe: HTMLIFrameElement, targetUrl: string): Promise<DirectFrame> {
+	let html: string | undefined;
+	try {
+		const parsed = new URL(targetUrl);
+		if (parsed.pathname === AD_FRAME_PATH) {
+			const res = await fetch(`${window.location.origin}${parsed.pathname}${parsed.search}`, {
+				credentials: "same-origin",
+				cache: "no-store",
+			});
+			if (res.ok) {
+				const text = await res.text();
+				if (text && text.includes("<html")) html = text;
+			}
+		}
+	} catch {
+		// Fall back to DirectLoader fetching the HTML over Wisp.
+	}
+	return loader.mount(iframe, targetUrl, html ? { html, preload: true } : { preload: true });
+}
+
+export function getDirectAdRequestLog(): readonly DirectRequestInfo[] {
+	return directRequestLog;
+}
+
+export function getDirectAdErrorLog(): readonly DirectErrorEvent[] {
+	return directErrorLog;
+}
 
 let adBootPromise: Promise<StompController> | undefined;
 

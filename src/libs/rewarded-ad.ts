@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { fetchAdConfig, useAdStompStore } from "./stompAds";
+import { fetchAdConfig, sendRewardedFrameCommand, useAdStompStore } from "./stompAds";
 
 /**
  * Rewarded ads (Google Publisher Tag, through the GPT the ad partner's tag loads), opened only when someone chooses to
@@ -77,8 +77,8 @@ if (typeof window !== "undefined") {
 		const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string; seconds?: number; visible?: boolean } | null;
 		const frameId = useAdStompStore.getState().frameId;
 		if (!data || data.__frAd !== true || !frameId || data.frameId !== frameId || data.tag !== "rewarded") return;
-		if (data.state === "rewarded-ready" && event.source && typeof (event.source as Window).postMessage === "function") {
-			const srcWin = event.source as Window;
+		if (data.state === "rewarded-ready" && (sendRewardedFrameCommand || (event.source && typeof (event.source as Window).postMessage === "function"))) {
+			const srcWin = event.source && event.source !== window && typeof (event.source as Window).postMessage === "function" ? (event.source as Window) : null;
 			frameVisible = false;
 			window.__heldRewarded = {
 				slot: {} as Slot,
@@ -86,15 +86,18 @@ if (typeof window !== "undefined") {
 				isLive: () => true,
 				adOnScreen: () => frameVisible,
 				refresh: () => {
+					if (sendRewardedFrameCommand("refresh-rewarded")) return;
 					try {
-						srcWin.postMessage({ __frAdCmd: "refresh-rewarded" }, "*");
+						srcWin?.postMessage({ __frAdCmd: "refresh-rewarded" }, "*");
 					} catch {
 						// ignore
 					}
 				},
 				show: () => {
 					frameVisible = false;
+					if (sendRewardedFrameCommand("show-rewarded")) return true;
 					try {
+						if (!srcWin) return false;
 						srcWin.postMessage({ __frAdCmd: "show-rewarded" }, "*");
 						return true;
 					} catch {

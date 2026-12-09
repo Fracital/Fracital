@@ -80,6 +80,10 @@ export const STOMP_ASSETS: Required<Assets> = {
 	omnibox: stamped("ob.js"),
 };
 export const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
+/** The No-SW direct iframe loader module (`@sysce/stomp/direct`), imported lazily for ad slots. */
+export const DIRECT_MODULE = `${STOMP_DIRECTORY}${stamped("dr.mjs")}`;
+/** The vendored core.wasm module shared by STomp and DirectLoader. */
+export const CORE_WASM_URL = `${STOMP_DIRECTORY}${STOMP_ASSETS.core}`;
 /** The epoxy transport module (Fracital build), imported by stomp's transport worker, never by a page. */
 export const TRANSPORT_MODULE = `${STOMP_DIRECTORY}${stamped("link.mjs")}`;
 /** stomp-h3 (HTTP/3 over the relay's UDP streams), loaded by the transport worker once an origin offers h3; copied by vite under a neutral name. */

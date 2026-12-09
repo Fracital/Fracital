@@ -1,9 +1,10 @@
+import type { DirectFrame } from "@sysce/stomp/direct";
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
 import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "../libs/fallbackCards";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdFrame, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
 import { HolyText } from "./common/HolyText";
 
@@ -106,6 +107,7 @@ const FallbackSidebarCard = ({ maxWidth = 300, className = "" }: { maxWidth?: nu
 export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, canShrink, showFallback, onFilled, onEmpty }: { name: string; fallbackSlot?: string; className?: string; maxWidth?: number; height?: number; canShrink?: boolean; showFallback?: boolean; onFilled?: () => void; onEmpty?: () => void }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
+	const directLoader = useAdStompStore(state => state.directLoader);
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);
 	const frameOrigin = useAdStompStore(state => state.frameOrigin);
@@ -113,6 +115,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 	const directRef = useRef<HTMLDivElement>(null);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
+	const directFrameRef = useRef<DirectFrame | null>(null);
 	const [activeName, setActiveName] = useState(name);
 	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
@@ -251,17 +254,37 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 	// so multiple STomp ad frames never freeze the main thread on initial open.
 	const staggerIndexRef = useRef<number | null>(null);
 	useEffect(() => {
-		if (!show || mode !== "stomp" || !controller || stompDead) return;
+		if (!show || mode !== "stomp" || (!directLoader && !controller) || stompDead) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
+		setStompFilled(false);
+		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
+		if (directLoader) {
+			let cancelled = false;
+			void mountDirectAdFrame(directLoader, iframe, target)
+				.then(frame => {
+					if (cancelled) {
+						frame.destroy();
+						return;
+					}
+					directFrameRef.current = frame;
+				})
+				.catch(() => {
+					if (!cancelled) setStompDead(true);
+				});
+			return () => {
+				cancelled = true;
+				directFrameRef.current?.destroy();
+				directFrameRef.current = null;
+			};
+		}
+		if (!controller) return;
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
 		if (staggerIndexRef.current === null) {
 			staggerIndexRef.current = stompSlotQueueIndex++;
 		}
-		setStompFilled(false);
-		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
 		const delay = STOMP_SLOT_FIRST_DELAY_MS + Math.min(staggerIndexRef.current, 4) * STOMP_SLOT_STEP_MS;
 		let idleId = 0;
 		const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
@@ -279,7 +302,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 			window.clearTimeout(timer);
 			if (idleId) win.cancelIdleCallback?.(idleId);
 		};
-	}, [show, mode, controller, activeName, maxWidth, tag, stompDead]);
+	}, [show, mode, directLoader, controller, activeName, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
 		if (!frameId || mode !== "stomp") return;
@@ -340,10 +363,12 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots: readonly string[]; maxWidth?: number; className?: string }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
+	const directLoader = useAdStompStore(state => state.directLoader);
 	const controller = useAdStompStore(state => state.controller);
 	const frameId = useAdStompStore(state => state.frameId);
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const stFrameRef = useRef<StompFrame | null>(null);
+	const directFrameRef = useRef<DirectFrame | null>(null);
 	const [filled, setFilled] = useState(false);
 	const [dead, setDead] = useState(false);
 	const rawId = useId();
@@ -355,16 +380,36 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	}, [show]);
 
 	useEffect(() => {
-		if (!show || mode !== "stomp" || !controller || dead || !slotKey) return;
+		if (!show || mode !== "stomp" || (!directLoader && !controller) || dead || !slotKey) return;
 		const iframe = iframeRef.current;
 		if (!iframe) return;
+		setFilled(false);
+		const target = buildAdFrameUrl({ slots: slotKey.split(","), maxWidth, tag });
+		if (directLoader) {
+			let cancelled = false;
+			void mountDirectAdFrame(directLoader, iframe, target)
+				.then(frame => {
+					if (cancelled) {
+						frame.destroy();
+						return;
+					}
+					directFrameRef.current = frame;
+				})
+				.catch(() => {
+					if (!cancelled) setDead(true);
+				});
+			return () => {
+				cancelled = true;
+				directFrameRef.current?.destroy();
+				directFrameRef.current = null;
+			};
+		}
+		if (!controller) return;
 		if (stFrameRef.current?.element !== iframe) {
 			stFrameRef.current = controller.createFrame(iframe);
 		}
-		setFilled(false);
-		const target = buildAdFrameUrl({ slots: slotKey.split(","), maxWidth, tag });
 		void stFrameRef.current.go(target).catch(() => setDead(true));
-	}, [show, mode, controller, slotKey, maxWidth, tag, dead]);
+	}, [show, mode, directLoader, controller, slotKey, maxWidth, tag, dead]);
 
 	useEffect(() => {
 		if (!frameId || mode !== "stomp") return;
