@@ -250,9 +250,7 @@ const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPrevie
 									e.stopPropagation();
 									onEdit(item);
 								}}
-								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${
-									appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"
-								}`}
+								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"}`}
 							>
 								<PencilSquareIcon className="size-4" />
 							</button>

@@ -575,14 +575,17 @@ const App = () => {
 			const start = () => {
 				if (!cancelled) void bootStomp().catch(() => undefined);
 			};
-			timer = window.setTimeout(() => {
-				if (cancelled) return;
-				if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
-					idleId = win.requestIdleCallback(start, { timeout: 2000 });
-				} else {
-					start();
-				}
-			}, IS_FIREFOX ? 2000 : 900);
+			timer = window.setTimeout(
+				() => {
+					if (cancelled) return;
+					if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
+						idleId = win.requestIdleCallback(start, { timeout: 2000 });
+					} else {
+						start();
+					}
+				},
+				IS_FIREFOX ? 2000 : 900,
+			);
 		};
 		void (window.appReady ? window.appReady.catch(() => undefined) : Promise.resolve()).then(schedule);
 		return () => {

@@ -205,12 +205,7 @@ const DIRECT_PROBE_MS = IS_LOW_SPEC ? 6000 : 5000;
 export function scheduleAdTransportProbe(): void {
 	if (probeStarted || probeScheduled || typeof window === "undefined") return;
 	probeScheduled = true;
-	const waitBoot = window.appReady
-		? Promise.race([
-				window.appReady.catch(() => undefined),
-				new Promise<void>(resolve => window.setTimeout(resolve, 2500)),
-			])
-		: Promise.resolve();
+	const waitBoot = window.appReady ? Promise.race([window.appReady.catch(() => undefined), new Promise<void>(resolve => window.setTimeout(resolve, 2500))]) : Promise.resolve();
 	void waitBoot.then(() => {
 		const delay = IS_FIREFOX || IS_LOW_SPEC ? 1400 : 700;
 		window.setTimeout(() => {
@@ -271,14 +266,17 @@ export function startAdTransportProbe(): void {
 		// Wait past first paint and idle before booting the second STomp ad controller so
 		// React + Filer + estrogen VM stay responsive on initial open (especially on
 		// Firefox where the SW shares the Isolated Web Content process).
-		window.setTimeout(() => {
-			const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
-			if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
-				win.requestIdleCallback(() => switchAdsToStomp(), { timeout: 1500 });
-			} else {
-				switchAdsToStomp();
-			}
-		}, IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400);
+		window.setTimeout(
+			() => {
+				const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+				if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
+					win.requestIdleCallback(() => switchAdsToStomp(), { timeout: 1500 });
+				} else {
+					switchAdsToStomp();
+				}
+			},
+			IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400,
+		);
 		return;
 	}
 
@@ -383,12 +381,7 @@ export function bootAdStomp(): Promise<StompController> {
 			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported");
 			if (!wispURL) throw new Error("No relay URL");
 
-			const [{ StompController, registration }, config, { AD_BRIDGE_PRE_HOOK, buildAdBridgePostHook }, { AD_TRANSPARENT_DOMAINS }] = await Promise.all([
-				ensureStompRegistration(),
-				fetchAdConfig(),
-				import("./stompAdHooks"),
-				import("./ad-domains"),
-			]);
+			const [{ StompController, registration }, config, { AD_BRIDGE_PRE_HOOK, buildAdBridgePostHook }, { AD_TRANSPARENT_DOMAINS }] = await Promise.all([ensureStompRegistration(), fetchAdConfig(), import("./stompAdHooks"), import("./ad-domains")]);
 
 			const id = `v-${createId().slice(0, 12)}`;
 			const rules = buildAdRequestRules(config.ip);

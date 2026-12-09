@@ -1,6 +1,27 @@
 import { faDiscord } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ArrowDownTrayIcon, ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PencilSquareIcon, PlayIcon, PuzzlePieceIcon, QueueListIcon, ShoppingBagIcon, SignalIcon, SparklesIcon, StarIcon, SwatchIcon } from "@heroicons/react/24/solid";
+import {
+	ArrowDownTrayIcon,
+	ChatBubbleOvalLeftIcon,
+	CheckBadgeIcon,
+	ChevronDownIcon,
+	EyeIcon,
+	EyeSlashIcon,
+	FireIcon,
+	HeartIcon,
+	LockClosedIcon,
+	MusicalNoteIcon,
+	PencilIcon,
+	PencilSquareIcon,
+	PlayIcon,
+	PuzzlePieceIcon,
+	QueueListIcon,
+	ShoppingBagIcon,
+	SignalIcon,
+	SparklesIcon,
+	StarIcon,
+	SwatchIcon,
+} from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
@@ -905,11 +926,7 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 											</div>
 											<div className="flex items-center gap-1.5">
 												{profile.own && (
-													<button
-														type="button"
-														onClick={() => handleEditOwnTheme(item)}
-														className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)"
-													>
+													<button type="button" onClick={() => handleEditOwnTheme(item)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)">
 														<PencilSquareIcon className="size-3.5" />
 														<HolyText text="Edit" />
 													</button>

@@ -48,9 +48,7 @@ function mount() {
 		} catch {
 			// continue when storage is blocked
 		}
-		void import("./libs/stompAds")
-			.then(m => m.scheduleAdTransportProbe())
-			.catch(() => undefined);
+		void import("./libs/stompAds").then(m => m.scheduleAdTransportProbe()).catch(() => undefined);
 	};
 	requestAnimationFrame(() => {
 		window.setTimeout(scheduleProbe, IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400);
