@@ -21,20 +21,13 @@ import { appPath } from "../src/server/cloak-endpoints.ts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
 
-export const DEFAULT_MIRROR_DOMAINS = [
-	"grovelandlibraryfriends.org",
-	"northcountyliteracyfoundation.org",
-	"thrivelearningcommunity.org",
-	"mindfullifecommunity.org",
-	"welllifehealth.org",
-	"coopsa.org",
-];
+export const DEFAULT_MIRROR_DOMAINS = ["grovelandlibraryfriends.org", "northcountyliteracyfoundation.org", "thrivelearningcommunity.org", "mindfullifecommunity.org", "welllifehealth.org", "coopsa.org"];
 
 function parseMirrorTargets(rawEnv) {
 	const entries = rawEnv
 		? rawEnv
 				.split(/[\s,]+/)
-				.map((s) => s.trim())
+				.map(s => s.trim())
 				.filter(Boolean)
 		: DEFAULT_MIRROR_DOMAINS;
 
@@ -56,7 +49,10 @@ function parseMirrorTargets(rawEnv) {
 			url = parsed.toString();
 			hostnames.push(parsed.hostname.toLowerCase());
 		} else {
-			const host = entry.toLowerCase().replace(/^www\./, "").replace(/\/.*$/, "");
+			const host = entry
+				.toLowerCase()
+				.replace(/^www\./, "")
+				.replace(/\/.*$/, "");
 			url = `https://${host}${appPath(host)}`;
 			hostnames.push(host);
 		}
@@ -241,7 +237,7 @@ function assertCleanOutput(label, content, hostnames) {
 function main() {
 	const { targets, hostnames } = parseMirrorTargets(process.env.SVG_MIRROR_DOMAINS);
 	const key = (process.env.SVG_XOR_KEY || "").trim() || randomBytes(12).toString("hex");
-	const encoded = targets.map((u) => xorEncode(u, key));
+	const encoded = targets.map(u => xorEncode(u, key));
 
 	for (let i = 0; i < targets.length; i++) {
 		if (xorDecode(encoded[i], key) !== targets[i]) {

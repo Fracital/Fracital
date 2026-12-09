@@ -51,7 +51,7 @@ export function fsrv() {
 	// Lightweight CORS health probe for the SVG loader's mirror race.
 	// Mounted before the localhost-only cors() middleware so any origin (including
 	// file://, data:, and S3/EC2-hosted index.svg) can verify reachability.
-	app.on(["GET", "HEAD", "OPTIONS"], "/api/ping", (c) => {
+	app.on(["GET", "HEAD", "OPTIONS"], "/api/ping", c => {
 		c.header("Access-Control-Allow-Origin", "*");
 		c.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
 		c.header("Cache-Control", "no-store");
