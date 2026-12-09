@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { AudioDiskCache, contentTypeForExt, extForContentType, isBotBlockError, parseByteRange, resolveYtDlpPath, selectInnertubeAudio } from "./music-stream.ts";
+import { AudioDiskCache, contentTypeForExt, extForContentType, isBotBlockError, parseAvailableAtMs, parseByteRange, resolveYtDlpPath, selectInnertubeAudio, waitForStreamAvailability } from "./music-stream.ts";
 
 test("selectInnertubeAudio prefers highest-bitrate audio/mp4 over audio/webm and ignores HLS", () => {
 	const picked = selectInnertubeAudio([
@@ -94,4 +94,15 @@ test("isBotBlockError detects YouTube bot-check and rate-limit responses", () =>
 	assert.equal(isBotBlockError("HTTP Error 429: Too Many Requests"), true);
 	assert.equal(isBotBlockError("Requested format is not available"), false);
 	assert.equal(isBotBlockError(undefined), false);
+});
+
+test("parseAvailableAtMs and waitForStreamAvailability handle YouTube ad-gate timestamps", async () => {
+	assert.equal(parseAvailableAtMs(undefined), undefined);
+	assert.equal(parseAvailableAtMs(0), undefined);
+	assert.equal(parseAvailableAtMs(1_796_796_771), 1_796_796_771_400);
+	const t0 = Date.now();
+	await waitForStreamAvailability(t0 - 100);
+	assert.ok(Date.now() - t0 < 50);
+	await waitForStreamAvailability(Date.now() + 40, 200);
+	assert.ok(Date.now() - t0 >= 30);
 });

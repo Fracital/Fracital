@@ -72,6 +72,22 @@ export function isBotBlockError(detail: string | undefined): boolean {
 	return Boolean(detail && BOT_BLOCK_RE.test(detail));
 }
 
+/**
+ * Converts yt-dlp's `available_at` (Unix seconds timestamp for YouTube server-side ad gates
+ * like `epbp=1`) to epoch milliseconds with a small clock-skew buffer.
+ */
+export function parseAvailableAtMs(value: unknown): number | undefined {
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 1_000_000_000) return undefined;
+	return Math.round(value * 1000) + 400;
+}
+
+/** Waits until a stream's YouTube `available_at` timestamp has elapsed (capped so requests never hang). */
+export async function waitForStreamAvailability(availableAt: number | undefined, maxWaitMs = 20_000): Promise<void> {
+	if (!availableAt) return;
+	const delay = Math.min(availableAt - Date.now(), maxWaitMs);
+	if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+}
+
 export type StreamSource = "disk" | "innertube" | "yt-dlp" | "soundcloud";
 
 export interface ResolvedStream {
@@ -82,6 +98,8 @@ export interface ResolvedStream {
 	ext: string;
 	source: Exclude<StreamSource, "disk">;
 	at: number;
+	/** Epoch ms when the CDN URL unlocks (YouTube `available_at` pre-roll gate). */
+	availableAt?: number;
 }
 
 export interface InnertubeFormat {
@@ -407,12 +425,21 @@ export class AudioDiskCache {
 			}
 		};
 		try {
+			await waitForStreamAvailability(stream.availableAt);
 			// Probe/fetch the first 1 MiB chunk; discovers total size from Content-Range (or falls back to full 200 stream).
 			const firstEnd = stream.contentLength && stream.contentLength > 0 ? Math.min(stream.contentLength - 1, CHUNK_BYTES - 1) : CHUNK_BYTES - 1;
-			const firstRes = await fetch(stream.url, {
+			let firstRes = await fetch(stream.url, {
 				headers: { ...stream.headers, Range: `bytes=0-${firstEnd}` },
 				signal: AbortSignal.timeout(20_000),
 			});
+			if (firstRes.status === 403 && stream.availableAt && Date.now() - stream.availableAt < 5_000) {
+				void firstRes.body?.cancel();
+				await new Promise<void>(resolve => setTimeout(resolve, 1_500));
+				firstRes = await fetch(stream.url, {
+					headers: { ...stream.headers, Range: `bytes=0-${firstEnd}` },
+					signal: AbortSignal.timeout(20_000),
+				});
+			}
 			if (!isPlayableAudioResponse(firstRes) || !firstRes.body) {
 				void firstRes.body?.cancel();
 				return;
@@ -505,6 +532,7 @@ interface YtDlpJson {
 	duration?: number;
 	filesize?: number;
 	filesize_approx?: number;
+	available_at?: number;
 	http_headers?: Record<string, string>;
 	formats?: Array<{
 		url?: string;
@@ -516,11 +544,12 @@ interface YtDlpJson {
 		tbr?: number;
 		filesize?: number;
 		filesize_approx?: number;
+		available_at?: number;
 		http_headers?: Record<string, string>;
 	}>;
 }
 
-function pickFromYtDlpJson(info: YtDlpJson): { url: string; headers: Record<string, string>; contentType: string; ext: string; contentLength?: number } | null {
+function pickFromYtDlpJson(info: YtDlpJson): { url: string; headers: Record<string, string>; contentType: string; ext: string; contentLength?: number; availableAt?: number } | null {
 	// If yt-dlp selected a direct HTTP audio URL directly on the root object, prefer it.
 	if (isDirectHttpUrl(info.url, info.protocol)) {
 		const ext = (info.ext || "m4a").toLowerCase();
@@ -531,6 +560,7 @@ function pickFromYtDlpJson(info: YtDlpJson): { url: string; headers: Record<stri
 			contentType: contentTypeForExt(ext),
 			ext: extForContentType(contentTypeForExt(ext)),
 			contentLength: Number.isFinite(len) && len > 0 ? len : undefined,
+			availableAt: parseAvailableAtMs(info.available_at),
 		};
 	}
 	// Otherwise scan `formats` for the best direct-HTTP audio-only format.
@@ -553,6 +583,7 @@ function pickFromYtDlpJson(info: YtDlpJson): { url: string; headers: Record<stri
 		contentType: contentTypeForExt(ext),
 		ext: extForContentType(contentTypeForExt(ext)),
 		contentLength: Number.isFinite(len) && len > 0 ? len : undefined,
+		availableAt: parseAvailableAtMs(best.available_at ?? info.available_at),
 	};
 }
 
@@ -988,15 +1019,23 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 
 	const fetchUpstream = async (stream: ResolvedStream, rangeHeader: string | undefined): Promise<Response | null> => {
 		try {
+			await waitForStreamAvailability(stream.availableAt);
 			const range = await upstreamRange(rangeHeader, stream.url, stream.headers, stream.contentLength);
 			const reqHeaders = range ? { ...stream.headers, Range: range } : stream.headers;
-			const upstream = await fetch(stream.url, { headers: reqHeaders, signal: AbortSignal.timeout(20_000) });
+			let upstream = await fetch(stream.url, { headers: reqHeaders, signal: AbortSignal.timeout(20_000) });
+			if (upstream.status === 403 && stream.availableAt && Date.now() - stream.availableAt < 5_000) {
+				void upstream.body?.cancel();
+				await new Promise<void>(resolve => setTimeout(resolve, 1_500));
+				upstream = await fetch(stream.url, { headers: reqHeaders, signal: AbortSignal.timeout(20_000) });
+			}
 			if (!isPlayableAudioResponse(upstream)) {
+				recordError(`upstream ${upstream.status} (${upstream.headers.get("content-type") || "no-ct"})`);
 				void upstream.body?.cancel();
 				return null;
 			}
 			return upstream;
-		} catch {
+		} catch (err) {
+			recordError(`upstream: ${err instanceof Error ? err.message : String(err)}`);
 			return null;
 		}
 	};
