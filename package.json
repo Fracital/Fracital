@@ -69,7 +69,7 @@
 		"@eslint/js": "^10.0.1",
 		"@noble/ciphers": "^2.4.0",
 		"@ruffle-rs/ruffle": "^0.7.1",
-		"@sysce/estrogen": "0.5.9-nightly.202612081947.g7a2d8e6",
+		"@sysce/estrogen": "0.5.9-nightly.202612082301.gf2bd6ac",
 		"@types/node": "^26.6.6",
 		"@types/nodemailer": "^8.0.2",
 		"@types/pg": "^8.23.1",

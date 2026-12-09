@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Context, MiddlewareHandler } from "hono";
-import { createFirewall, type FirewallServer, type FirewallSubmission } from "@sysce/estrogen/firewall/server";
+import { createFirewall, type FirewallDevGateInput, type FirewallServer, type FirewallSubmission } from "@sysce/estrogen/firewall/server";
 import { AD_FRAME_PATH } from "./ad-tag";
 import { chatPath } from "./chat-relay";
 import { discoverCloakSites } from "./cloak-routing";
 
 export const FIREWALL_VERIFY_PATH = "/__estrogen_fw/verify";
+export const FIREWALL_DEV_CONFIRM_PATH = "/__estrogen_fw/dev-confirm";
 
 const STATIC_EXT_RE = /\.(?:js|mjs|cjs|css|wasm|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|json|bin|swf|map|txt|xml|mp3|mp4|webm|ogg|wav|pdf)$/i;
 
@@ -51,7 +52,7 @@ export function requestHostname(rawHostHeader: string): string {
  */
 export function shouldGateRequest(method: string, pathname: string): boolean {
 	if (method !== "GET" && method !== "HEAD") return false;
-	if (pathname === FIREWALL_VERIFY_PATH) return false;
+	if (pathname === FIREWALL_VERIFY_PATH || pathname === FIREWALL_DEV_CONFIRM_PATH) return false;
 	if (pathname === AD_FRAME_PATH || pathname.startsWith(`${AD_FRAME_PATH}/`)) return false;
 	if (pathname.startsWith("/api/")) return false;
 	if (pathname.startsWith("/pipe/") || pathname.startsWith("/wisp/")) return false;
@@ -63,7 +64,7 @@ export function shouldGateRequest(method: string, pathname: string): boolean {
 	return true;
 }
 
-export function createSiteFirewall(overrides?: { secret?: string; secureCookie?: boolean }): FirewallServer {
+export function createSiteFirewall(overrides?: { secret?: string; secureCookie?: boolean; devGate?: boolean }): FirewallServer {
 	const secret = overrides?.secret && overrides.secret.length >= 16 ? overrides.secret : resolveFirewallSecret();
 	return createFirewall({
 		secret,
@@ -73,6 +74,8 @@ export function createSiteFirewall(overrides?: { secret?: string; secureCookie?:
 		mode: "managed",
 		difficulty: 14,
 		verifyPath: FIREWALL_VERIFY_PATH,
+		devConfirmPath: FIREWALL_DEV_CONFIRM_PATH,
+		...(overrides?.devGate !== undefined ? { devGate: overrides.devGate } : {}),
 		secureCookie: overrides?.secureCookie ?? process.env.FIREWALL_SECURE_COOKIE !== "0",
 	});
 }
@@ -94,6 +97,22 @@ export function firewallVerifyHandler(fw: FirewallServer) {
 		}
 		if (result.setCookie) c.header("Set-Cookie", result.setCookie);
 		return c.json({ ok: true, rayId: result.rayId }, 200);
+	};
+}
+
+/** POST /__estrogen_fw/dev-confirm handler for the opt-in dev-only fallback gate. */
+export function firewallDevConfirmHandler(fw: FirewallServer) {
+	return async (c: Context) => {
+		const body = (await c.req.json().catch(() => null)) as FirewallDevGateInput | null;
+		const ua = c.req.header("user-agent") || "";
+		const result = await fw.verifyDevGate(body, ua);
+		c.header("Cache-Control", "no-store");
+		if (result.rayId) c.header("X-Ray-ID", result.rayId);
+		if (result.ok && result.setCookie) {
+			c.header("Set-Cookie", result.setCookie);
+			return c.json({ ok: true, rayId: result.rayId }, 200);
+		}
+		return c.json({ ok: false, reason: result.reason }, 403);
 	};
 }
 

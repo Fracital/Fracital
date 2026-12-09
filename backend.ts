@@ -15,7 +15,7 @@ import { version } from "./package.json";
 import { holyWisp } from "holywisp";
 import { cloakMiddleware, isDecoyHost } from "./src/server/cloak-routing";
 import { findSponsorCardImage, parseSponsorCards, toClientSponsorCards } from "./src/server/ad-cards";
-import { createSiteFirewall, FIREWALL_VERIFY_PATH, firewallMiddleware, firewallVerifyHandler } from "./src/server/firewall";
+import { createSiteFirewall, FIREWALL_DEV_CONFIRM_PATH, FIREWALL_VERIFY_PATH, firewallDevConfirmHandler, firewallMiddleware, firewallVerifyHandler } from "./src/server/firewall";
 import { AD_FRAME_PATH, clientRealIp, injectAdTag, renderAdFrameHtml, resolveAdFrameOrigin } from "./src/server/ad-tag";
 import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage } from "./src/server/blog";
 import { type LegalPage, renderLegalPage } from "./src/server/legal";
@@ -534,6 +534,7 @@ export function fsrv() {
 	// ============================================================
 	const firewall = createSiteFirewall();
 	app.post(FIREWALL_VERIFY_PATH, firewallVerifyHandler(firewall));
+	app.post(FIREWALL_DEV_CONFIRM_PATH, firewallDevConfirmHandler(firewall));
 	app.use("*", firewallMiddleware(firewall));
 
 	// Cloak routing: hosts with a folder in ../cloaks-fracital get their decoy

@@ -130,6 +130,18 @@ regression, even if the site still works.
   is not shippable.
 - `npx tsc -p tsconfig.json --noEmit` should not add errors beyond the current
   baseline.
+- If you touched the Estrogen firewall gate (`src/server/firewall.ts`): run
+  `npm test` (which covers `src/server/firewall.test.ts`). Fracital and
+  `@sysce/estrogen` are both first-party products owned by the developer, so
+  agents are authorized by the developer to test the firewall gate end to end
+  on local and live Fracital/cloak hosts. For local and agentic development,
+  set `ESTROGEN_FIREWALL_DEV_GATE=1` (strictly ignored when
+  `NODE_ENV=production`) to enable the upstream `@sysce/estrogen` dev-only
+  fallback screen (`POST /__estrogen_fw/dev-confirm`): it has zero
+  proof-of-work and zero bot detection, is NOT a CAPTCHA, and clears into the
+  site with the normal `__estrogen_fw` HMAC cookie by clicking `.cb-container`
+  and then any `.option[data-traitor]` card (or POSTing `{ confirmed: true }`
+  to `/__estrogen_fw/dev-confirm` in integration tests).
 - If you touched the cloak system: run the backend on a spare port with
   `CLOAKS_DIR` set, then check with curl that a decoy `Host` returns the decoy
   page with the loader injected, that the loader and app shell return 200, and

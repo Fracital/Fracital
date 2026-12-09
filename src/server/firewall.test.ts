@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Hono } from "hono";
 import { solvePow } from "@sysce/estrogen/firewall";
-import { createSiteFirewall, FIREWALL_VERIFY_PATH, firewallMiddleware, firewallVerifyHandler, shouldGateRequest } from "./firewall";
+import { createSiteFirewall, FIREWALL_DEV_CONFIRM_PATH, FIREWALL_VERIFY_PATH, firewallDevConfirmHandler, firewallMiddleware, firewallVerifyHandler, shouldGateRequest } from "./firewall";
 
 test("shouldGateRequest gates HTML page routes and skips verify, API, ad, and static routes", () => {
 	assert.equal(shouldGateRequest("GET", "/"), true);
@@ -123,4 +123,71 @@ test("firewall middleware blocks curl/headerless clients, challenges browsers, r
 	});
 	assert.equal(cleared.status, 200);
 	assert.ok((await cleared.text()).includes("Real Site"));
+});
+
+test("upstream devGate serves non-CAPTCHA fallback screen and clears via verifyDevGate", async () => {
+	const fw = createSiteFirewall({ secret: "test-firewall-secret-at-least-32-bytes-long", secureCookie: false, devGate: true });
+	const app = new Hono();
+	app.post(FIREWALL_DEV_CONFIRM_PATH, firewallDevConfirmHandler(fw));
+	app.use("*", firewallMiddleware(fw));
+	app.get("/", c => c.html("<h1>Real Site</h1>"));
+
+	const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
+
+	const gated = await app.request("http://localhost:8080/", {
+		headers: { host: "localhost:8080", "user-agent": ua },
+	});
+	assert.equal(gated.status, 403);
+	const html = await gated.text();
+	assert.ok(html.includes(FIREWALL_DEV_CONFIRM_PATH));
+
+	const denied = await app.request(`http://localhost:8080${FIREWALL_DEV_CONFIRM_PATH}`, {
+		method: "POST",
+		headers: { host: "localhost:8080", "content-type": "application/json", "user-agent": ua },
+		body: JSON.stringify({ confirmed: false }),
+	});
+	assert.equal(denied.status, 403);
+	assert.equal(denied.headers.get("set-cookie"), null);
+
+	const confirm = await app.request(`http://localhost:8080${FIREWALL_DEV_CONFIRM_PATH}`, {
+		method: "POST",
+		headers: { host: "localhost:8080", "content-type": "application/json", "user-agent": ua },
+		body: JSON.stringify({ confirmed: true }),
+	});
+	assert.equal(confirm.status, 200);
+	const setCookie = confirm.headers.get("set-cookie") || "";
+	assert.ok(setCookie.includes("__estrogen_fw="));
+
+	const cleared = await app.request("http://localhost:8080/", {
+		headers: { host: "localhost:8080", "user-agent": ua, cookie: setCookie.split(";")[0] },
+	});
+	assert.equal(cleared.status, 200);
+	assert.ok((await cleared.text()).includes("Real Site"));
+});
+
+test("NODE_ENV=production ignores ESTROGEN_FIREWALL_DEV_GATE=1 and rejects dev-confirm", async () => {
+	const prevNodeEnv = process.env.NODE_ENV;
+	const prevDevGate = process.env.ESTROGEN_FIREWALL_DEV_GATE;
+	try {
+		process.env.NODE_ENV = "production";
+		process.env.ESTROGEN_FIREWALL_DEV_GATE = "1";
+		const fw = createSiteFirewall({ secret: "test-firewall-secret-at-least-32-bytes-long", secureCookie: false });
+		const app = new Hono();
+		app.post(FIREWALL_DEV_CONFIRM_PATH, firewallDevConfirmHandler(fw));
+		app.use("*", firewallMiddleware(fw));
+		app.get("/", c => c.html("<h1>Real Site</h1>"));
+
+		const res = await app.request(`http://fracit.al${FIREWALL_DEV_CONFIRM_PATH}`, {
+			method: "POST",
+			headers: { host: "fracit.al", "content-type": "application/json", "user-agent": "Mozilla/5.0" },
+			body: JSON.stringify({ confirmed: true }),
+		});
+		assert.equal(res.status, 403);
+		assert.equal(res.headers.get("set-cookie"), null);
+	} finally {
+		if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+		else process.env.NODE_ENV = prevNodeEnv;
+		if (prevDevGate === undefined) delete process.env.ESTROGEN_FIREWALL_DEV_GATE;
+		else process.env.ESTROGEN_FIREWALL_DEV_GATE = prevDevGate;
+	}
 });
