@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { AudioDiskCache, contentTypeForExt, extForContentType, parseByteRange, selectInnertubeAudio } from "./music-stream.ts";
+import { AudioDiskCache, contentTypeForExt, extForContentType, parseByteRange, resolveYtDlpPath, selectInnertubeAudio } from "./music-stream.ts";
 
 test("selectInnertubeAudio prefers highest-bitrate audio/mp4 over audio/webm and ignores HLS", () => {
 	const picked = selectInnertubeAudio([
@@ -70,5 +70,20 @@ test("AudioDiskCache stores, reads, refreshes LRU, and evicts oldest entries pas
 		assert.equal(cache.stats().bytes, 20);
 	} finally {
 		await fsp.rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("resolveYtDlpPath prefers explicit option, then YT_DLP_PATH, then youtube-dl-exec bundled binary", () => {
+	assert.equal(resolveYtDlpPath("/custom/bin/yt-dlp"), "/custom/bin/yt-dlp");
+	const prev = process.env.YT_DLP_PATH;
+	try {
+		process.env.YT_DLP_PATH = "/env/bin/yt-dlp";
+		assert.equal(resolveYtDlpPath(), "/env/bin/yt-dlp");
+		delete process.env.YT_DLP_PATH;
+		const resolved = resolveYtDlpPath();
+		assert.ok(resolved === "yt-dlp" || resolved.endsWith(path.join("youtube-dl-exec", "bin", process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp")), `unexpected yt-dlp path: ${resolved}`);
+	} finally {
+		if (prev === undefined) delete process.env.YT_DLP_PATH;
+		else process.env.YT_DLP_PATH = prev;
 	}
 });

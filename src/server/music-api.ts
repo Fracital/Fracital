@@ -12,7 +12,7 @@ import { renderLegalPage } from "./legal.ts";
 import { artistExtras } from "./artist-extras.ts";
 import { albumInfo, songCredits, songInfo } from "./song-info.ts";
 import { findArtistMusicVideos, findMusicVideo, isExplicitEdition, playbackHints } from "./youtube-match.ts";
-import { createMusicStreamer } from "./music-stream.ts";
+import { createMusicStreamer, resolveYtDlpPath } from "./music-stream.ts";
 import { FILTER_LISTS, type FilterListId, getFilterList, isFilterListId } from "./filter-lists.ts";
 import type { SimilarArtist } from "./music-radio.ts";
 
@@ -515,7 +515,7 @@ function registerMusicApi(server: { middlewares: ViteDevServer["middlewares"] },
 
 export function musicApi(options: { apiBase?: string; resolverPath?: string } = {}): Plugin {
 	const apiBase = (options.apiBase || "/api/music").replace(/\/$/, "");
-	const resolverPath = options.resolverPath || process.env.YT_DLP_PATH || "yt-dlp";
+	const resolverPath = resolveYtDlpPath(options.resolverPath);
 	return {
 		name: "fracital-music-api",
 		configureServer(server) {

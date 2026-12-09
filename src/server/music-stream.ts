@@ -21,11 +21,31 @@ import { execFile } from "node:child_process";
 import dns from "node:dns";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { upstreamRange } from "./stream-range.ts";
 import { findYoutubeMatches } from "./youtube-match.ts";
+
+/**
+ * Resolves the `yt-dlp` binary path: explicit option > `YT_DLP_PATH` env >
+ * `youtube-dl-exec`'s bundled binary (`node_modules/youtube-dl-exec/bin/yt-dlp`) > `yt-dlp` on PATH.
+ */
+export function resolveYtDlpPath(explicit?: string): string {
+	if (explicit?.trim()) return explicit.trim();
+	const envPath = process.env.YT_DLP_PATH?.trim();
+	if (envPath) return envPath;
+	try {
+		const req = createRequire(import.meta.url);
+		const pkgDir = path.dirname(req.resolve("youtube-dl-exec/package.json"));
+		const bundled = path.join(pkgDir, "bin", process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+		if (fs.existsSync(bundled)) return bundled;
+	} catch {
+		// Fall back to system PATH if youtube-dl-exec is absent.
+	}
+	return "yt-dlp";
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -548,7 +568,7 @@ async function lookupItunesTrack(id: string): Promise<{ title: string; artist: s
 export function createMusicStreamer(options: StreamerOptions = {}) {
 	dns.setDefaultResultOrder("ipv4first");
 
-	const ytDlpPath = options.ytDlpPath || process.env.YT_DLP_PATH || "yt-dlp";
+	const ytDlpPath = resolveYtDlpPath(options.ytDlpPath);
 	const proxyUrl = (options.proxyUrl ?? process.env.MUSIC_PROXY_URL ?? "").trim() || undefined;
 	const cookiesFile = (options.cookiesFile ?? process.env.YT_DLP_COOKIES ?? "").trim() || undefined;
 	const envCacheMb = process.env.MUSIC_CACHE_MAX_MB !== undefined ? Number(process.env.MUSIC_CACHE_MAX_MB) : DEFAULT_DISK_CACHE_MB;
@@ -682,7 +702,10 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 				await getVisitorData(true);
 				return resolveViaInnertube(videoId, false);
 			}
-			if (status !== "OK") return null;
+			if (status !== "OK") {
+				console.warn(`[music-stream] innertube ${videoId}: ${status || "no-status"}${data?.playabilityStatus?.reason ? ` (${data.playabilityStatus.reason.slice(0, 120)})` : ""}`);
+				return null;
+			}
 			const picked = selectInnertubeAudio(data?.streamingData?.adaptiveFormats || []);
 			if (!picked) return null;
 			counters.innertubeHits++;
@@ -695,7 +718,8 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 				source: "innertube",
 				at: Date.now(),
 			};
-		} catch {
+		} catch (err) {
+			console.warn(`[music-stream] innertube ${videoId} error:`, err instanceof Error ? err.message : String(err));
 			return null;
 		}
 	};
@@ -703,7 +727,7 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 	/** Tier 2: yt-dlp fallback with visionos client first, then default client (with optional cookies/proxy). */
 	const resolveViaYtDlp = async (videoId: string): Promise<ResolvedStream | null> => {
 		const url = `https://www.youtube.com/watch?v=${videoId}`;
-		const baseArgs = ["-j", "--no-playlist", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio", ...(proxyUrl ? ["--proxy", proxyUrl] : [])];
+		const baseArgs = ["-j", "--no-playlist", "--no-warnings", "--force-ipv4", "--format", "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio/best", ...(proxyUrl ? ["--proxy", proxyUrl] : [])];
 		const attempts: string[][] = [
 			[...baseArgs, "--extractor-args", "youtube:player_client=visionos", url],
 			[...baseArgs, ...(cookiesFile ? ["--cookies", cookiesFile] : []), url],
@@ -726,6 +750,8 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 				};
 			} catch (err) {
 				if ((err as { busy?: boolean })?.busy) throw err;
+				const detail = ((err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err))).trim().split("\n")[0]?.slice(0, 180);
+				console.warn(`[music-stream] yt-dlp (${ytDlpPath}) failed for ${videoId}: ${detail}`);
 			}
 		}
 		return null;
@@ -776,16 +802,17 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 		}
 	};
 
-	const resolveStreamForVideo = (videoId: string, fresh = false): Promise<ResolvedStream> => {
-		const cached = fresh ? undefined : streamUrlCache.get(videoId);
+	const resolveStreamForVideo = (videoId: string, fresh = false, skipInnertube = false): Promise<ResolvedStream> => {
+		const cached = fresh || skipInnertube ? undefined : streamUrlCache.get(videoId);
 		if (cached && Date.now() - cached.at < STREAM_URL_TTL) return Promise.resolve(cached);
-		if (!fresh) {
+		if (!fresh && !skipInnertube) {
 			const pending = resolvingStreams.get(videoId);
 			if (pending) return pending;
 		}
 		const run = (async () => {
-			// Skip direct Innertube when a custom proxy is configured (yt-dlp honors MUSIC_PROXY_URL).
-			const fromInnertube = proxyUrl ? null : await resolveViaInnertube(videoId);
+			// Skip direct Innertube when a custom proxy is configured (yt-dlp honors MUSIC_PROXY_URL)
+			// or when a caller already saw Innertube's CDN URL fail upstream (e.g. 403 on datacenter IP).
+			const fromInnertube = proxyUrl || skipInnertube ? null : await resolveViaInnertube(videoId);
 			if (fromInnertube) {
 				cacheSetLru(streamUrlCache, videoId, fromInnertube);
 				return fromInnertube;
@@ -973,11 +1000,16 @@ export function createMusicStreamer(options: StreamerOptions = {}) {
 			try {
 				let resolved = await resolveStreamForVideo(vid, Boolean(req.fresh && i === 0));
 				let upstream = await fetchUpstream(resolved, req.range);
-				if (!upstream && !req.fresh) {
-					// Cached googlevideo URL can expire or get rejected: refresh once before moving to next candidate.
-					streamUrlCache.delete(vid);
-					resolved = await resolveStreamForVideo(vid, true);
-					upstream = await fetchUpstream(resolved, req.range);
+				if (!upstream) {
+					// If Innertube returned a CDN URL that upstream rejected (e.g. 403 on datacenter IP),
+					// fall through directly to yt-dlp rather than retrying Innertube again; otherwise
+					// refresh an expired cached URL once before moving to the next candidate.
+					const fallbackToYtDlp = resolved.source === "innertube";
+					if (fallbackToYtDlp || !req.fresh) {
+						streamUrlCache.delete(vid);
+						resolved = await resolveStreamForVideo(vid, true, fallbackToYtDlp);
+						upstream = await fetchUpstream(resolved, req.range);
+					}
 				}
 				if (!upstream) {
 					markFailed(vid);
