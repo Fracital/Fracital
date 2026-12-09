@@ -33,7 +33,7 @@
 		"@mercuryworkshop/scramjet-controller": "^0.0.14",
 		"@monaco-editor/react": "^4.7.0",
 		"@paralleldrive/cuid2": "^3.3.0",
-		"@sysce/stomp": "4.2.0-nightly.202612092046.gec2e930",
+		"@sysce/stomp": "4.2.0-nightly.202612092126.g238b093",
 		"@tailwindcss/vite": "^4.3.4",
 		"@titaniumnetwork-dev/ultraviolet": "3.2.10",
 		"audvis": "^0.2.4",
