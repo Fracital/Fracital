@@ -4,7 +4,7 @@ import { XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useMusicAds } from "../libs/music-ads";
-import { startAdTransportProbe, useAdStompStore } from "../libs/stompAds";
+import { scheduleAdTransportProbe, useAdStompStore } from "../libs/stompAds";
 import { useShowAds } from "./AdBanner";
 import { HolyText } from "./common/HolyText";
 
@@ -31,7 +31,7 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close ad", "aria-label": "Close ad" });
 
 	useEffect(() => {
-		if (showAds && !dismissed) startAdTransportProbe();
+		if (showAds && !dismissed) scheduleAdTransportProbe();
 	}, [showAds, dismissed]);
 
 	// Re-arm after user dismiss.

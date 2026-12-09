@@ -39,6 +39,7 @@ export const DEFAULT_QUICK_LINKS = [
 	{ title: "Flying Gorilla", icon: "/flying-gorilla.png", color: "#1B7F3B", href: "https://pages.eli.gift/fg/" },
 	{ title: "estrogen", icon: "/estrogen.png", color: "#33b5e5", href: "https://estro.help/" },
 	{ title: "Fracital Music", icon: "/fm.svg", color: "#FFE1F0", href: "about:music" },
+	{ title: "Games", icon: "playicon", color: "#9a5ae7", href: "about:games" },
 ];
 
 export const DEFAULT_SETTINGS: Record<string, unknown> = {
@@ -177,7 +178,10 @@ const readQuickLinks = (): QuickLink[] | null => {
 		return null;
 	}
 };
-const writeQuickLinks = (links: QuickLink[]) => localStorage.setItem("quicklinks", JSON.stringify(links));
+const writeQuickLinks = (links: QuickLink[]) => {
+	localStorage.setItem("quicklinks", JSON.stringify(links));
+	if (typeof window !== "undefined") window.dispatchEvent(new Event("links-upd"));
+};
 
 /** Adds default links the user doesn't have yet (by href). Links they delete later stay deleted. */
 const addDefaultLinks = (titles: string[]) => {

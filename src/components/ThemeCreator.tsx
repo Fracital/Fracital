@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, ChevronDownIcon, ClipboardDocumentIcon, CodeBracketIcon, EyeIcon, MoonIcon, SparklesIcon, SunIcon, SwatchIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { CheckIcon, ChevronDownIcon, ClipboardDocumentIcon, CloudArrowUpIcon, CodeBracketIcon, EyeIcon, MoonIcon, SparklesIcon, SunIcon, SwatchIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
+import { updateStoreTheme, type StoreItem } from "../libs/storeApi";
 import { buildThemeCss, contrastRatio, DEFAULT_DARK_PALETTE, deriveSurfacesFromPrimary, generateRandomPalette, listThemes, loadTheme, normalizeHex, previewThemeCss, saveCustomTheme, type ThemeBrightness, type ThemePalette, type ThemeRecord } from "../libs/theme";
 import { useSettingsStore } from "../store";
 import { HolyInput } from "./common/HolyAttr";
@@ -10,9 +11,31 @@ import { HolyDynamic, HolyRich } from "./common/HolyRich";
 import { HolyText } from "./common/HolyText";
 import { SlidingPillGroup } from "./common/SlidingPillGroup";
 
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+function nextPatchVersion(current?: string): string {
+	const trimmed = (current ?? "").trim();
+	const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(trimmed);
+	if (!m) return "1.0.1";
+	return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
+}
+
 export interface ThemeCreatorDraft {
-	/** Present only when editing an existing custom theme in place. */
+	/** Present only when editing an existing local custom theme in place. */
 	editId?: string;
+	/** Preserved link metadata for themes installed from or published to the Web Store. */
+	storeId?: string;
+	storeSlug?: string;
+	version?: string;
+	/** Present when editing a published Web Store theme owned by the signed-in user. */
+	storeEdit?: {
+		id: string;
+		slug?: string;
+		version?: string;
+		tags?: string[];
+		/** True when opened directly from the Web Store / Profile rather than Settings. */
+		storeOnly?: boolean;
+	};
 	name: string;
 	description: string;
 	author: string;
@@ -25,7 +48,8 @@ interface ThemeCreatorProps {
 	/** Currently installed themes available as starting bases (falls back to reading from FS). */
 	baseThemes?: ThemeRecord[];
 	onClose: () => void;
-	onSaved: (saved: ThemeRecord) => void;
+	onSaved?: (saved: ThemeRecord) => void;
+	onStoreUpdated?: (updated: StoreItem) => void;
 }
 
 const ColorField = ({ label, value, onChange, dark }: { label: string; value: string; onChange: (nextHex: string) => void; dark: boolean }) => {
@@ -71,14 +95,19 @@ const ColorField = ({ label, value, onChange, dark }: { label: string; value: st
 	);
 };
 
-export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCreatorProps) => {
-	const editing = Boolean(initial?.editId);
+export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved, onStoreUpdated }: ThemeCreatorProps) => {
+	const storeEdit = initial?.storeEdit ?? null;
+	const isStoreOnly = Boolean(storeEdit?.storeOnly);
+	const editing = Boolean(initial?.editId || storeEdit);
 	const activeThemeId = String(useSettingsStore(s => s.settings.theme) ?? "default").toLowerCase();
 	const [installedThemes, setInstalledThemes] = useState<ThemeRecord[]>(baseThemes ?? []);
 	const [selectedBaseId, setSelectedBaseId] = useState<string | null>(null);
 	const [name, setName] = useState(initial?.name ?? "");
 	const [description, setDescription] = useState(initial?.description ?? "");
 	const [author, setAuthor] = useState(initial?.author ?? "You");
+	const [syncToStore, setSyncToStore] = useState(Boolean(storeEdit));
+	const [version, setVersion] = useState(() => (storeEdit ? nextPatchVersion(storeEdit.version ?? initial?.version) : (initial?.version ?? "1.0.0")));
+	const [tagsInput, setTagsInput] = useState(() => (storeEdit?.tags ?? []).join(", "));
 	const [palette, setPalette] = useState<ThemePalette>(() => ({
 		...(initial?.palette ?? DEFAULT_DARK_PALETTE),
 	}));
@@ -89,6 +118,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const savedRef = useRef(false);
+	const updatingStore = Boolean(storeEdit && (isStoreOnly || syncToStore));
 
 	useEffect(() => {
 		if (baseThemes) {
@@ -185,20 +215,89 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 		e.preventDefault();
 		const trimmedName = name.trim();
 		if (!trimmedName || saving) return;
+		const trimmedVersion = version.trim() || "1.0.0";
+		if (updatingStore) {
+			if (trimmedName.length < 2) {
+				setError("Theme name must be at least 2 characters.");
+				return;
+			}
+			if (!VERSION_RE.test(trimmedVersion)) {
+				setError("Version must look like 1.0.1");
+				return;
+			}
+		}
 		setSaving(true);
 		setError(null);
 		try {
+			const cleanPalette: ThemePalette = {
+				primary: normalizeHex(palette.primary, DEFAULT_DARK_PALETTE.primary),
+				secondary: normalizeHex(palette.secondary, DEFAULT_DARK_PALETTE.secondary),
+				tertiary: normalizeHex(palette.tertiary, DEFAULT_DARK_PALETTE.tertiary),
+				quaternary: normalizeHex(palette.quaternary, DEFAULT_DARK_PALETTE.quaternary),
+				accent: normalizeHex(palette.accent, DEFAULT_DARK_PALETTE.accent),
+				logoPrimary: normalizeHex(palette.logoPrimary, palette.accent),
+				logoSecondary: normalizeHex(palette.logoSecondary, DEFAULT_DARK_PALETTE.logoSecondary),
+				textPrimary: normalizeHex(palette.textPrimary, palette.brightness === "light" ? "#111111" : "#ffffff"),
+				brightness: palette.brightness === "light" ? "light" : "dark",
+			};
+
+			if (updatingStore && storeEdit) {
+				const tags = tagsInput
+					.split(/[,\s]+/)
+					.map(s => s.replace(/^#/, "").trim())
+					.filter(Boolean);
+				const updatedItem = await updateStoreTheme(storeEdit.id, {
+					name: trimmedName,
+					description: description.trim(),
+					version: trimmedVersion,
+					tags,
+					palette: cleanPalette,
+					extraCss: extraCss.trim(),
+				});
+				if (initial?.editId) {
+					const saved = await saveCustomTheme({
+						id: initial.editId,
+						name: trimmedName,
+						description: description.trim(),
+						author: author.trim() || "You",
+						version: trimmedVersion,
+						palette: cleanPalette,
+						extraCss,
+						storeId: storeEdit.id,
+						storeSlug: storeEdit.slug ?? initial.storeSlug,
+					});
+					const shouldApply = !isStoreOnly || activeThemeId === saved.id.toLowerCase();
+					if (shouldApply) {
+						savedRef.current = true;
+						await loadTheme(saved.id);
+					} else {
+						previewThemeCss(null);
+					}
+					window.dispatchEvent(new CustomEvent("themes-upd"));
+					onSaved?.(saved);
+				} else {
+					previewThemeCss(null);
+				}
+				if (updatedItem) onStoreUpdated?.(updatedItem);
+				onClose();
+				return;
+			}
+
 			const saved = await saveCustomTheme({
 				id: initial?.editId,
 				name: trimmedName,
 				description: description.trim(),
 				author: author.trim() || "You",
-				palette,
+				version: initial?.version || "1.0.0",
+				palette: cleanPalette,
 				extraCss,
+				storeId: initial?.storeId,
+				storeSlug: initial?.storeSlug,
 			});
 			savedRef.current = true;
 			await loadTheme(saved.id);
-			onSaved(saved);
+			window.dispatchEvent(new CustomEvent("themes-upd"));
+			onSaved?.(saved);
 			onClose();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not save theme.");
@@ -244,7 +343,15 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 							<SwatchIcon className="size-5" />
 						</div>
 						<div className="min-w-0">
-							<HolyText as="h2" text={editing ? "Edit Theme" : "Theme Creator"} className="text-lg font-bold text-(--text-primary)" />
+							<div className="flex items-center gap-2">
+								<HolyText as="h2" text={isStoreOnly ? "Edit Published Theme" : editing ? "Edit Theme" : "Theme Creator"} className="text-lg font-bold text-(--text-primary)" />
+								{updatingStore && (
+									<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-(--accent)/20 text-(--accent)">
+										<CloudArrowUpIcon className="size-3" />
+										<HolyText text="Web Store" />
+									</span>
+								)}
+							</div>
 							<HolyText as="p" text="Design custom surfaces, accents, and text with live preview." className="text-xs text-(--text-secondary)" />
 						</div>
 					</div>
@@ -303,14 +410,48 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 									<HolyText as="span" text="Theme Name" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
 									<HolyInput placeholder="Midnight Neon" aria-label="Theme name" value={name} maxLength={40} required onChange={e => setName(e.target.value)} className={fieldClass} />
 								</label>
-								<label className="flex flex-col gap-1.5">
-									<HolyText as="span" text="Author" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<HolyInput placeholder="Your name" aria-label="Author" value={author} maxLength={32} onChange={e => setAuthor(e.target.value)} className={fieldClass} />
-								</label>
+								{isStoreOnly ? (
+									<label className="flex flex-col gap-1.5">
+										<HolyText as="span" text="Version" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+										<HolyInput placeholder="1.0.1" aria-label="Theme version" value={version} maxLength={16} required onChange={e => setVersion(e.target.value)} className={`${fieldClass} font-mono`} />
+									</label>
+								) : (
+									<label className="flex flex-col gap-1.5">
+										<HolyText as="span" text="Author" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+										<HolyInput placeholder="Your name" aria-label="Author" value={author} maxLength={32} onChange={e => setAuthor(e.target.value)} className={fieldClass} />
+									</label>
+								)}
 								<label className="flex flex-col gap-1.5 sm:col-span-2">
 									<HolyText as="span" text="Description" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-									<HolyInput placeholder="A short note about your theme" aria-label="Description" value={description} maxLength={100} onChange={e => setDescription(e.target.value)} className={fieldClass} />
+									<HolyInput placeholder="A short note about your theme" aria-label="Description" value={description} maxLength={160} onChange={e => setDescription(e.target.value)} className={fieldClass} />
 								</label>
+								{storeEdit && !isStoreOnly && (
+									<label className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg sm:col-span-2 cursor-pointer select-none ${appDark ? "bg-[#ffffff0b]" : "bg-[#0000000d]"}`}>
+										<div className="flex items-center gap-2 min-w-0">
+											<CloudArrowUpIcon className="size-4 text-(--accent) shrink-0" />
+											<div className="min-w-0">
+												<HolyText as="span" text="Update Web Store listing" className="block text-xs font-bold text-(--text-primary)" />
+												<HolyText as="span" text="Publish these edits to your live theme in the store too." className="block text-[11px] text-(--text-tertiary)" />
+											</div>
+										</div>
+										<input type="checkbox" checked={syncToStore} onChange={e => setSyncToStore(e.target.checked)} className="sr-only" />
+										<span className={`relative inline-block w-9 h-5 rounded-full shrink-0 transition-colors duration-200 ${syncToStore ? "bg-(--accent)" : appDark ? "bg-[#ffffff18]" : "bg-[#00000022]"}`}>
+											<span className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200 ${syncToStore ? "translate-x-4" : ""}`} />
+										</span>
+									</label>
+								)}
+								{updatingStore && !isStoreOnly && (
+									<label className="flex flex-col gap-1.5">
+										<HolyText as="span" text="Version" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+										<HolyInput placeholder="1.0.1" aria-label="Theme version" value={version} maxLength={16} required onChange={e => setVersion(e.target.value)} className={`${fieldClass} font-mono`} />
+									</label>
+								)}
+								{updatingStore && (
+									<label className={`flex flex-col gap-1.5 ${isStoreOnly ? "sm:col-span-2" : ""}`}>
+										<HolyText as="span" text="Store Tags (up to 4)" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+										<HolyInput placeholder="neon, cozy, pastel, minimal" aria-label="Store tags" value={tagsInput} maxLength={80} onChange={e => setTagsInput(e.target.value)} className={fieldClass} />
+									</label>
+								)}
 							</div>
 
 							{/* Brightness + Auto-balance */}
@@ -510,13 +651,19 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved }: ThemeCre
 
 				{/* Footer */}
 				<div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-(--text-quaternary)/25 shrink-0">
-					<div className="min-w-0">{error ? <span className="text-xs font-semibold text-red-400">{error}</span> : <HolyText as="span" text="Saved locally in your /themes folder." className="text-xs text-(--text-tertiary)" />}</div>
+					<div className="min-w-0">
+						{error ? (
+							<span className="text-xs font-semibold text-red-400">{error}</span>
+						) : (
+							<HolyText as="span" text={updatingStore ? (initial?.editId ? "Updates both your local theme and Web Store listing." : "Updates your published Web Store theme live.") : "Saved locally in your /themes folder."} className="text-xs text-(--text-tertiary)" />
+						)}
+					</div>
 					<div className="flex items-center gap-2 shrink-0">
 						<button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer duration-150">
 							<HolyText text="Cancel" />
 						</button>
 						<button type="submit" disabled={!name.trim() || saving} className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer disabled:cursor-default duration-150">
-							<HolyText text={saving ? "Saving..." : editing ? "Save Changes" : "Save & Apply"} />
+							<HolyText text={saving ? "Saving..." : updatingStore ? "Update Store Theme" : editing ? "Save Changes" : "Save & Apply"} />
 						</button>
 					</div>
 				</div>

@@ -137,13 +137,14 @@ export async function updateStoreTheme(
 		palette?: ThemePalette;
 		extraCss?: string;
 	},
-): Promise<void> {
+): Promise<StoreItem | null> {
 	const res = await cryptoFetch(`/api/me/store/${encodeURIComponent(id)}`, {
 		method: "PATCH",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(input),
 	});
-	await readJson(res);
+	const data = await readJson<{ ok?: boolean; item?: StoreItem }>(res);
+	return data.item ?? null;
 }
 
 export async function publishStoreExtension(input: { name: string; description: string; version?: string; tags?: string[]; matches: string[]; css?: string; js?: string; blockRules?: string[]; runAt?: ExtensionRunAt; accentColor?: string }): Promise<StoreItem> {

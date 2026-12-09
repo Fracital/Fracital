@@ -1,12 +1,13 @@
 import { faDiscord } from "@fortawesome/free-brands-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ArrowDownTrayIcon, ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PlayIcon, PuzzlePieceIcon, QueueListIcon, ShoppingBagIcon, SignalIcon, SparklesIcon, StarIcon, SwatchIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ChatBubbleOvalLeftIcon, CheckBadgeIcon, ChevronDownIcon, EyeIcon, EyeSlashIcon, FireIcon, HeartIcon, LockClosedIcon, MusicalNoteIcon, PencilIcon, PencilSquareIcon, PlayIcon, PuzzlePieceIcon, QueueListIcon, ShoppingBagIcon, SignalIcon, SparklesIcon, StarIcon, SwatchIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { FollowButton, FollowCounts, InterestChip, PROFILE_CHIP, ProfileAvatar, ProfileBanner, SocialLink, useFollow } from "../components/ProfileCard";
 import { NameStreak } from "../components/StreakBadge";
+import { ThemeCreator, type ThemeCreatorDraft } from "../components/ThemeCreator";
 import { initUserExtensions, installStoreExtension, useUserExtensionsStore } from "../extensions/userExtensions";
 import { openLibraryPage } from "../libs/aboutPages";
 import { commentAge } from "../libs/comments";
@@ -662,6 +663,8 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 	const [previewId, setPreviewId] = useState<string | null>(null);
 	const [installingId, setInstallingId] = useState<string | null>(null);
 	const [installBumps, setInstallBumps] = useState<Record<string, number>>({});
+	const [itemOverrides, setItemOverrides] = useState<Record<string, Partial<ProfileStoreItem>>>({});
+	const [editDraft, setEditDraft] = useState<ThemeCreatorDraft | null>(null);
 	const previewIdRef = useRef<string | null>(null);
 	previewIdRef.current = previewId;
 
@@ -677,6 +680,9 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 	useEffect(() => {
 		refreshInstalled();
 		void initUserExtensions();
+		const onThemesUpd = () => void refreshInstalled();
+		window.addEventListener("themes-upd", onThemesUpd);
+		return () => window.removeEventListener("themes-upd", onThemesUpd);
 	}, [refreshInstalled]);
 
 	// Restore the user's real theme if they navigate away while previewing a creator's theme.
@@ -715,9 +721,37 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 		previewThemeCss(buildThemeCss(palette, item.payload?.extraCss), palette.brightness, { animate: true });
 	};
 
+	const handleEditOwnTheme = (item: ProfileStoreItem) => {
+		if (previewId !== null) {
+			setPreviewId(null);
+			previewThemeCss(null);
+		}
+		const installed = installedByStoreId[item.id];
+		const palette = paletteOf(item);
+		setEditDraft({
+			editId: installed?.id,
+			storeId: item.id,
+			storeSlug: item.slug,
+			version: item.version,
+			storeEdit: {
+				id: item.id,
+				slug: item.slug,
+				version: item.version,
+				tags: item.tags,
+				storeOnly: true,
+			},
+			name: item.name,
+			description: item.description,
+			author: profile.user.username ? `@${profile.user.username}` : profile.user.name,
+			palette,
+			extraCss: item.payload?.extraCss,
+		});
+	};
+
 	const handleInstallOrApply = async (item: ProfileStoreItem) => {
 		const existing = installedByStoreId[item.id];
-		if (existing) {
+		const hasUpdate = Boolean(existing && existing.version !== item.version);
+		if (existing && !hasUpdate) {
 			if (previewId !== null) {
 				setPreviewId(null);
 				previewThemeCss(null, undefined, { animate: true });
@@ -745,8 +779,11 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 				extraCss: item.payload?.extraCss,
 			});
 			setInstalledByStoreId(prev => ({ ...prev, [item.id]: saved }));
-			setInstallBumps(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
-			recordStoreInstall(item.slug).catch(() => undefined);
+			if (!existing) {
+				setInstallBumps(prev => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+				recordStoreInstall(item.slug).catch(() => undefined);
+			}
+			window.dispatchEvent(new CustomEvent("themes-upd"));
 		} finally {
 			setInstallingId(null);
 		}
@@ -797,8 +834,10 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 				</div>
 			) : (
 				<div className="grid grid-cols-1 gap-3 @tab-sm/tab:grid-cols-2">
-					{items.map(item => {
+					{items.map(rawItem => {
+						const item: ProfileStoreItem = itemOverrides[rawItem.id] ? { ...rawItem, ...itemOverrides[rawItem.id] } : rawItem;
 						const installed = installedByStoreId[item.id];
+						const hasUpdate = Boolean(installed && installed.version !== item.version);
 						const isActive = !!installed && activeTheme === installed.id;
 						const isPreviewing = previewId === item.id;
 						const isInstalling = installingId === item.id;
@@ -865,6 +904,16 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 												</span>
 											</div>
 											<div className="flex items-center gap-1.5">
+												{profile.own && (
+													<button
+														type="button"
+														onClick={() => handleEditOwnTheme(item)}
+														className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer duration-150 bg-[#8882] text-(--text-secondary) hover:text-(--text-primary)"
+													>
+														<PencilSquareIcon className="size-3.5" />
+														<HolyText text="Edit" />
+													</button>
+												)}
 												<button
 													type="button"
 													onClick={() => togglePreview(item)}
@@ -875,12 +924,12 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 												</button>
 												<button
 													type="button"
-													disabled={isInstalling || isActive}
+													disabled={isInstalling || (isActive && !hasUpdate)}
 													onClick={() => handleInstallOrApply(item)}
-													className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${isActive ? "bg-[#8882] text-(--text-primary) cursor-default" : "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"}`}
+													className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold duration-150 ${isActive && !hasUpdate ? "bg-[#8882] text-(--text-primary) cursor-default" : "bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-50"}`}
 												>
 													{!installed && <ArrowDownTrayIcon className="size-3.5" />}
-													<HolyText text={isInstalling ? "Installing..." : isActive ? "Active" : installed ? "Apply" : "Install"} />
+													<HolyText text={isInstalling ? "Installing..." : hasUpdate ? "Update" : isActive ? "Active" : installed ? "Apply" : "Install"} />
 												</button>
 											</div>
 										</div>
@@ -949,6 +998,31 @@ const StoreCreations = ({ profile }: { profile: ProfileData }) => {
 						);
 					})}
 				</div>
+			)}
+			{editDraft && (
+				<ThemeCreator
+					initial={editDraft}
+					onClose={() => setEditDraft(null)}
+					onSaved={saved => {
+						if (saved.storeId) {
+							setInstalledByStoreId(prev => ({ ...prev, [saved.storeId!]: saved }));
+						}
+					}}
+					onStoreUpdated={updated => {
+						setItemOverrides(prev => ({
+							...prev,
+							[updated.id]: {
+								name: updated.name,
+								description: updated.description,
+								version: updated.version,
+								brightness: updated.brightness,
+								tags: updated.tags,
+								payload: updated.payload,
+							},
+						}));
+						void refreshInstalled();
+					}}
+				/>
 			)}
 		</section>
 	);

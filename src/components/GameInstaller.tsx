@@ -112,6 +112,75 @@ function patchGnMathHtml(html: string) {
 	return html.replace(/<link[^>]*cdn\.jsdelivr\.net\/gh\/AndreajnRcm4\/[^>]*>/gi, "<style>html,body{margin:0;height:100%;overflow:hidden}</style>");
 }
 
+/**
+ * Parses catalog JSON while tolerating BOMs, JSONC comments, and trailing commas
+ * (upstream community catalogs like gn-math's zones.json occasionally ship with trailing commas).
+ */
+function parseCatalogJson(raw: string): any {
+	const cleaned = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+	try {
+		return JSON.parse(cleaned);
+	} catch {
+		let noComments = "";
+		let inString = false;
+		let escaped = false;
+		for (let i = 0; i < cleaned.length; i++) {
+			const ch = cleaned[i];
+			const next = cleaned[i + 1];
+			if (inString) {
+				noComments += ch;
+				if (escaped) escaped = false;
+				else if (ch === "\\") escaped = true;
+				else if (ch === '"') inString = false;
+				continue;
+			}
+			if (ch === '"') {
+				inString = true;
+				noComments += ch;
+				continue;
+			}
+			if (ch === "/" && next === "/") {
+				i += 2;
+				while (i < cleaned.length && cleaned[i] !== "\n") i++;
+				if (i < cleaned.length) noComments += "\n";
+				continue;
+			}
+			if (ch === "/" && next === "*") {
+				i += 2;
+				while (i < cleaned.length && !(cleaned[i] === "*" && cleaned[i + 1] === "/")) i++;
+				i++;
+				continue;
+			}
+			noComments += ch;
+		}
+		let out = "";
+		inString = false;
+		escaped = false;
+		for (let i = 0; i < noComments.length; i++) {
+			const ch = noComments[i];
+			if (inString) {
+				out += ch;
+				if (escaped) escaped = false;
+				else if (ch === "\\") escaped = true;
+				else if (ch === '"') inString = false;
+				continue;
+			}
+			if (ch === '"') {
+				inString = true;
+				out += ch;
+				continue;
+			}
+			if (ch === ",") {
+				let j = i + 1;
+				while (j < noComments.length && /\s/.test(noComments[j])) j++;
+				if (noComments[j] === "}" || noComments[j] === "]") continue;
+			}
+			out += ch;
+		}
+		return JSON.parse(out);
+	}
+}
+
 const discoverBaseGames = async (): Promise<StoreGame[]> => {
 	const games: StoreGame[] = [];
 
@@ -383,26 +452,40 @@ export const GameInstaller = ({ header, inspectorOpen: controlledInspectorOpen, 
 
 			const baseGames = await discoverBaseGames();
 			const allGames: StoreGame[] = [...baseGames];
+			const seenIds = new Set(baseGames.map(g => g.id));
+			const seenTitles = new Set(baseGames.map(g => g.title));
 			const failed: string[] = [];
 
-			for (const store of GAME_STORES) {
-				try {
-					const response = await fetch(store.url);
-					if (!response.ok) {
-						failed.push(store.name);
-						continue;
+			const results = await Promise.all(
+				GAME_STORES.map(async store => {
+					try {
+						const response = await fetch(store.url);
+						if (!response.ok) return { store, games: null as StoreGame[] | null };
+						const storeData = parseCatalogJson(await response.text());
+						const storeGames: StoreGame[] = (store.parse ? store.parse(storeData) : storeData.games || []).map((game: any) => ({
+							...game,
+							source: "store" as const,
+							storeName: store.name,
+						}));
+						return { store, games: storeGames };
+					} catch (err) {
+						console.error(`Failed to load store ${store.name}:`, err);
+						return { store, games: null as StoreGame[] | null };
 					}
-					const storeData = await response.json();
-					const storeGames = (store.parse ? store.parse(storeData) : storeData.games || []).map((game: any) => ({
-						...game,
-						source: "store" as const,
-						storeName: store.name,
-					}));
-					// A game the app already bundles (or another store listed) shows once: the first copy wins.
-					allGames.push(...storeGames.filter((game: StoreGame) => !allGames.some(g => g.id === game.id || g.title === game.title)));
-				} catch (err) {
-					console.error(`Failed to load store ${store.name}:`, err);
+				}),
+			);
+
+			for (const { store, games: storeGames } of results) {
+				if (!storeGames) {
 					failed.push(store.name);
+					continue;
+				}
+				// A game the app already bundles (or another store listed) shows once: the first copy wins.
+				for (const game of storeGames) {
+					if (seenIds.has(game.id) || seenTitles.has(game.title)) continue;
+					seenIds.add(game.id);
+					seenTitles.add(game.title);
+					allGames.push(game);
 				}
 			}
 

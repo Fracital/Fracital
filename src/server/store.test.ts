@@ -166,3 +166,122 @@ test("GET /api/store binds exact $1..$N SQL placeholders for both count and rows
 		assert.equal(seen.length, 2);
 	}
 });
+
+test("PATCH /api/me/store/:id updates a theme owned by the user and returns the updated item", async () => {
+	let stored = {
+		id: "item-1",
+		slug: "ocean-mist",
+		kind: "theme",
+		status: "published",
+		user_id: "u1",
+		name: "Ocean Mist",
+		description: "Cool tones",
+		version: "1.0.0",
+		brightness: "dark",
+		tags: ["dark"],
+		payload: {
+			palette: {
+				primary: "#0f172a",
+				secondary: "#1e293b",
+				tertiary: "#334155",
+				quaternary: "#475569",
+				accent: "#38bdf8",
+				logoPrimary: "#38bdf8",
+				logoSecondary: "#818cf8",
+				textPrimary: "#f8fafc",
+				brightness: "dark",
+			},
+		},
+		featured: false,
+		installs_count: 5,
+		likes_count: 2,
+		moderation_note: "",
+		created_at: new Date("2026-12-08T00:00:00Z"),
+		updated_at: new Date("2026-12-08T00:00:00Z"),
+		author_name: "Alice",
+		author_image: null,
+		author_username: "alice",
+		liked: true,
+	};
+
+	const mockPool = {
+		query: async (sql: string, params: unknown[] = []) => {
+			if (sql.includes("from fracital_store_items where id = $1 and user_id = $2")) {
+				return { rows: params[0] === stored.id && params[1] === stored.user_id ? [stored] : [] };
+			}
+			if (sql.includes("update fracital_store_items")) {
+				stored = {
+					...stored,
+					name: String(params[1]),
+					description: String(params[2]),
+					version: String(params[3]),
+					brightness: String(params[4]),
+					tags: params[5] as string[],
+					payload: JSON.parse(String(params[6])),
+					updated_at: new Date("2026-12-08T01:00:00Z"),
+				};
+				return { rows: [], rowCount: 1 };
+			}
+			if (sql.includes("from fracital_user_meta")) {
+				return { rows: [{ username: "alice", is_admin: false }] };
+			}
+			if (sql.includes("from fracital_store_items i")) {
+				return { rows: [stored] };
+			}
+			return { rows: [] };
+		},
+	} as unknown as Pool;
+
+	const app = new Hono<Env>();
+	app.use("/api/me/*", async (c, next) => {
+		c.set("pool", mockPool);
+		c.set("user", { id: "u1", name: "Alice", email: "alice@example.com", emailVerified: true, image: null } as Env["Variables"]["user"]);
+		await next();
+	});
+	registerStoreRoutes(app, {
+		init: async () => ({
+			pool: mockPool,
+			auth: { api: { getSession: async () => null } },
+		}),
+		down: c => c.json({ error: "down" }, 503),
+	});
+
+	const res = await app.request("http://localhost/api/me/store/item-1", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			name: "Ocean Mist v2",
+			description: "Refined teal palette",
+			version: "1.0.1",
+			tags: ["Teal", "Dark"],
+			palette: {
+				primary: "#0b1324",
+				secondary: "#16213a",
+				tertiary: "#243456",
+				quaternary: "#334770",
+				accent: "#22d3ee",
+				logoPrimary: "#22d3ee",
+				logoSecondary: "#6366f1",
+				textPrimary: "#f8fafc",
+				brightness: "dark",
+			},
+			extraCss: "",
+		}),
+	});
+	assert.equal(res.status, 200);
+	const body = (await res.json()) as { ok: boolean; item: { name: string; version: string; tags: string[]; mine: boolean; payload: { palette: { accent: string } } } };
+	assert.equal(body.ok, true);
+	assert.equal(body.item.name, "Ocean Mist v2");
+	assert.equal(body.item.version, "1.0.1");
+	assert.deepEqual(body.item.tags, ["teal", "dark"]);
+	assert.equal(body.item.mine, true);
+	assert.equal(body.item.payload.palette.accent, "#22d3ee");
+
+	// Forbidden extraCss is rejected with 400.
+	const badCss = await app.request("http://localhost/api/me/store/item-1", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ extraCss: "@import url('https://evil.example/x.css');" }),
+	});
+	assert.equal(badCss.status, 400);
+});

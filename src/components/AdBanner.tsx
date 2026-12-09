@@ -3,7 +3,7 @@ import { getMe } from "../libs/auth";
 import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "../libs/fallbackCards";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, startAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import type { StompFrame } from "../libs/stompEngine";
 import { HolyText } from "./common/HolyText";
 
@@ -61,8 +61,8 @@ const slotDimensions = (name: string, maxWidth?: number, height?: number) => {
 // df.js + js.rev.iq + Prebid + GPT + obfuscateCSS() on the main thread at once
 // (prevents multi-second UI freezes on Firefox's single content process).
 let stompSlotQueueIndex = 0;
-const STOMP_SLOT_FIRST_DELAY_MS = IS_FIREFOX || IS_LOW_SPEC ? 600 : 150;
-const STOMP_SLOT_STEP_MS = IS_FIREFOX || IS_LOW_SPEC ? 1800 : 900;
+const STOMP_SLOT_FIRST_DELAY_MS = IS_FIREFOX || IS_LOW_SPEC ? 1200 : 500;
+const STOMP_SLOT_STEP_MS = IS_FIREFOX || IS_LOW_SPEC ? 2000 : 1100;
 
 /**
  * Zero-RAM, 100% first-party fallback card rendered inside SideAd when an external adblocker
@@ -132,7 +132,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 	}, [name]);
 
 	useEffect(() => {
-		if (show) startAdTransportProbe();
+		if (show) scheduleAdTransportProbe();
 	}, [show]);
 
 	// Direct OOPIF mode: keep iframe at opacity-100 (transparent background, never flashes white)
@@ -263,10 +263,22 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
 		const delay = STOMP_SLOT_FIRST_DELAY_MS + Math.min(staggerIndexRef.current, 4) * STOMP_SLOT_STEP_MS;
+		let idleId = 0;
+		const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
 		const timer = window.setTimeout(() => {
-			void stFrameRef.current?.go(target).catch(() => setStompDead(true));
+			const go = () => {
+				void stFrameRef.current?.go(target).catch(() => setStompDead(true));
+			};
+			if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
+				idleId = win.requestIdleCallback(go, { timeout: 1200 });
+			} else {
+				go();
+			}
 		}, delay);
-		return () => window.clearTimeout(timer);
+		return () => {
+			window.clearTimeout(timer);
+			if (idleId) win.cancelIdleCallback?.(idleId);
+		};
 	}, [show, mode, controller, activeName, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
@@ -339,7 +351,7 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	const slotKey = slots.join(",");
 
 	useEffect(() => {
-		if (show) startAdTransportProbe();
+		if (show) scheduleAdTransportProbe();
 	}, [show]);
 
 	useEffect(() => {

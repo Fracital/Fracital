@@ -80,8 +80,9 @@ else {
 		if (file.status === "skipped" && file.skip === "already obfuscated") continue;
 		if (file.status === "unchanged") {
 			const fullPath = resolve(ROOT, file.path);
-			const size = existsSync(fullPath) ? readFileSync(fullPath, "utf8").length : Infinity;
-			if (size <= 128) continue;
+			const src = existsSync(fullPath) ? readFileSync(fullPath, "utf8") : "";
+			const isPureStub = /^(?:\/\*[0-9a-f]{8}\*\/\s*)?(?:(?:import\s*"[^"]+";|export\s*(?:\*|\{[A-Za-z0-9_$,\s]*\})\s*from\s*"[^"]+";)\s*)+$/.test(src);
+			if (src.length <= 128 || (src.length <= 512 && isPureStub)) continue;
 		}
 		onlyTinyUnchanged = false;
 		failures.push(`estrogen --check: ${file.path} is ${file.status}${file.skip ? ` (${file.skip})` : ""}`);

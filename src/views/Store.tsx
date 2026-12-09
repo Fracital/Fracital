@@ -12,6 +12,7 @@ import {
 	HeartIcon as HeartSolidIcon,
 	MagnifyingGlassIcon,
 	MoonIcon,
+	PencilSquareIcon,
 	PuzzlePieceIcon,
 	ShoppingBagIcon,
 	SparklesIcon,
@@ -106,17 +107,23 @@ interface StoreThemeCardProps {
 	onPreview: (item: StoreItem) => void;
 	onInstall: (item: StoreItem) => void;
 	onLike: (item: StoreItem) => void;
+	onEdit?: (item: StoreItem) => void;
 }
 
-const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPreviewing, installing, onOpenDetail, onPreview, onInstall, onLike }: StoreThemeCardProps) => {
+const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPreviewing, installing, onOpenDetail, onPreview, onInstall, onLike, onEdit }: StoreThemeCardProps) => {
 	const palette = item.payload?.palette ?? DEFAULT_DARK_PALETTE;
 	const isLight = palette.brightness === "light";
+	const hasUpdate = Boolean(installedTheme && installedTheme.version !== item.version);
 	const swatches = [palette.primary, palette.secondary, palette.tertiary, palette.accent, palette.logoSecondary];
 	const authorHandle = item.author.username ? `@${item.author.username}` : item.author.name;
 
 	const { ref: previewBtnRef, placeholder: previewBtnAttrs } = useHolyAttr({
 		title: isPreviewing ? "Stop live preview" : "Preview live on app",
 		"aria-label": isPreviewing ? "Stop live preview" : "Preview live on app",
+	});
+	const { ref: editBtnRef, placeholder: editBtnAttrs } = useHolyAttr({
+		title: "Edit theme",
+		"aria-label": "Edit theme",
 	});
 	const { ref: likeBtnRef, placeholder: likeBtnAttrs } = useHolyAttr({
 		title: item.liked ? "Unlike theme" : "Like theme",
@@ -234,6 +241,22 @@ const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPrevie
 					</div>
 
 					<div className="flex items-center gap-1.5">
+						{item.mine && onEdit && (
+							<button
+								ref={editBtnRef}
+								{...editBtnAttrs}
+								type="button"
+								onClick={e => {
+									e.stopPropagation();
+									onEdit(item);
+								}}
+								className={`flex items-center justify-center size-7 rounded-lg cursor-pointer duration-150 ${
+									appDark ? "bg-[#ffffff10] text-(--text-secondary) hover:bg-[#ffffff20] hover:text-(--text-primary)" : "bg-[#00000012] text-(--text-secondary) hover:bg-[#00000020] hover:text-(--text-primary)"
+								}`}
+							>
+								<PencilSquareIcon className="size-4" />
+							</button>
+						)}
 						<button
 							ref={previewBtnRef}
 							{...previewBtnAttrs}
@@ -255,9 +278,9 @@ const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPrevie
 								e.stopPropagation();
 								onInstall(item);
 							}}
-							className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 disabled:opacity-50 ${isActive ? (appDark ? "bg-[#ffffff16] text-(--text-primary)" : "bg-[#00000016] text-(--text-primary)") : "bg-(--accent) text-white hover:brightness-110"}`}
+							className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer duration-150 disabled:opacity-50 ${isActive && !hasUpdate ? (appDark ? "bg-[#ffffff16] text-(--text-primary)" : "bg-[#00000016] text-(--text-primary)") : "bg-(--accent) text-white hover:brightness-110"}`}
 						>
-							<HolyText text={installing ? "Installing…" : isActive ? "Active" : installedTheme ? "Apply" : "Install"} />
+							<HolyText text={installing ? "Installing…" : hasUpdate ? "Update" : isActive ? "Active" : installedTheme ? "Apply" : "Install"} />
 						</button>
 					</div>
 				</div>
@@ -271,7 +294,7 @@ StoreThemeCard.displayName = "StoreThemeCard";
 /** Modal to publish one of the user's local custom themes to the Web Store. */
 const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenCreator }: { localThemes: ThemeRecord[]; appDark: boolean; onClose: () => void; onPublished: (item: StoreItem) => void; onOpenCreator: () => void }) => {
 	const customThemes = useMemo(() => localThemes.filter(t => !t.bundled), [localThemes]);
-	const [selectedId, setSelectedId] = useState<string>(customThemes[0]?.id ?? "");
+	const [selectedId, setSelectedId] = useState<string>(() => customThemes.find(t => !t.storeId)?.id ?? customThemes[0]?.id ?? "");
 	const selected = useMemo(() => customThemes.find(t => t.id === selectedId) ?? customThemes[0] ?? null, [customThemes, selectedId]);
 	const [name, setName] = useState(selected?.name ?? "");
 	const [description, setDescription] = useState(selected?.description ?? "");
@@ -448,6 +471,7 @@ const StoreThemeDetailModal = ({
 	onInstall,
 	onLike,
 	onRemix,
+	onEdit,
 	onDeleted,
 }: {
 	item: StoreItem;
@@ -462,9 +486,11 @@ const StoreThemeDetailModal = ({
 	onInstall: (item: StoreItem) => void;
 	onLike: (item: StoreItem) => void;
 	onRemix: (item: StoreItem) => void;
+	onEdit?: (item: StoreItem) => void;
 	onDeleted: (id: string) => void;
 }) => {
 	const palette = item.payload?.palette ?? DEFAULT_DARK_PALETTE;
+	const hasUpdate = Boolean(installedTheme && installedTheme.version !== item.version);
 	const [copiedHex, setCopiedHex] = useState<string | null>(null);
 	const [reporting, setReporting] = useState(false);
 	const [reportReason, setReportReason] = useState("");
@@ -643,6 +669,19 @@ const StoreThemeDetailModal = ({
 								<HolyText text="Report" />
 							</button>
 						)}
+						{item.mine && onEdit && (
+							<button
+								type="button"
+								onClick={() => {
+									onClose();
+									onEdit(item);
+								}}
+								className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer duration-150 ${appDark ? "bg-[#ffffff10] hover:bg-[#ffffff1c]" : "bg-[#00000010] hover:bg-[#0000001c]"}`}
+							>
+								<PencilSquareIcon className="size-4" />
+								<HolyText text="Edit" />
+							</button>
+						)}
 						{item.mine &&
 							(confirmDelete ? (
 								<button type="button" onClick={() => void handleDelete()} className="px-3 py-2 rounded-lg text-xs font-bold bg-red-500 text-white cursor-pointer">
@@ -666,7 +705,7 @@ const StoreThemeDetailModal = ({
 							<HolyText text={isPreviewing ? "Stop Preview" : "Preview Live"} />
 						</button>
 						<button type="button" disabled={installing} onClick={() => onInstall(item)} className="px-4 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-50 cursor-pointer duration-150">
-							<HolyText text={installing ? "Installing…" : isActive ? "Active" : installedTheme ? "Apply Theme" : "Install & Apply"} />
+							<HolyText text={installing ? "Installing…" : hasUpdate ? "Update Theme" : isActive ? "Active" : installedTheme ? "Apply Theme" : "Install & Apply"} />
 						</button>
 					</div>
 				</div>
@@ -735,6 +774,9 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 			.catch(() => setMe(null));
 		void refreshLocalThemes();
 		void initUserExtensions();
+		const onThemesUpd = () => void refreshLocalThemes();
+		window.addEventListener("themes-upd", onThemesUpd);
+		return () => window.removeEventListener("themes-upd", onThemesUpd);
 	}, [refreshLocalThemes]);
 
 	const switchKind = (next: StoreKind) => {
@@ -822,10 +864,11 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 	const handleInstall = useCallback(
 		async (item: StoreItem) => {
 			const existing = installedByStoreId.get(item.id);
-			if (existing && activeThemeId === existing.id.toLowerCase()) return;
+			const hasUpdate = Boolean(existing && existing.version !== item.version);
+			if (existing && !hasUpdate && activeThemeId === existing.id.toLowerCase()) return;
 			setInstallingId(item.id);
 			try {
-				if (existing) {
+				if (existing && !hasUpdate) {
 					setPreviewItem(null);
 					await loadTheme(existing.id);
 					showNotice(`Switched to ${item.name}`);
@@ -844,13 +887,16 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 					palette,
 					extraCss: item.payload.extraCss,
 				});
-				const updated = await recordStoreInstall(item.slug).catch(() => null);
-				if (updated) {
-					setItems(prev => prev.map(x => (x.id === item.id ? { ...x, installs: updated.installs } : x)));
-					setDetailItem(prev => (prev?.id === item.id ? { ...prev, installs: updated.installs } : prev));
+				if (!existing) {
+					const updated = await recordStoreInstall(item.slug).catch(() => null);
+					if (updated) {
+						setItems(prev => prev.map(x => (x.id === item.id ? { ...x, installs: updated.installs } : x)));
+						setDetailItem(prev => (prev?.id === item.id ? { ...prev, installs: updated.installs } : prev));
+					}
 				}
+				window.dispatchEvent(new CustomEvent("themes-upd"));
 				await refreshLocalThemes();
-				showNotice(`Installed ${item.name}`);
+				showNotice(existing ? `Updated ${item.name}` : `Installed ${item.name}`);
 			} catch (err) {
 				showNotice(err instanceof Error ? err.message : "Install failed");
 			} finally {
@@ -895,6 +941,33 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 			extraCss: item.payload?.extraCss,
 		});
 	}, []);
+
+	const handleEditTheme = useCallback(
+		(item: StoreItem) => {
+			setPreviewItem(null);
+			previewThemeCss(null);
+			const installed = installedByStoreId.get(item.id);
+			setCreatorDraft({
+				editId: installed?.id,
+				storeId: item.id,
+				storeSlug: item.slug,
+				version: item.version,
+				storeEdit: {
+					id: item.id,
+					slug: item.slug,
+					version: item.version,
+					tags: item.tags,
+					storeOnly: true,
+				},
+				name: item.name,
+				description: item.description,
+				author: item.author.username ? `@${item.author.username}` : item.author.name,
+				palette: { ...(item.payload?.palette ?? DEFAULT_DARK_PALETTE) },
+				extraCss: item.payload?.extraCss,
+			});
+		},
+		[installedByStoreId],
+	);
 
 	const handleInstallExtension = useCallback(
 		async (item: StoreItem) => {
@@ -1159,6 +1232,7 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 									onPreview={handlePreview}
 									onInstall={handleInstall}
 									onLike={handleLike}
+									onEdit={handleEditTheme}
 								/>
 							),
 						)}
@@ -1198,9 +1272,27 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 					onInstall={handleInstall}
 					onLike={handleLike}
 					onRemix={handleRemix}
+					onEdit={handleEditTheme}
 					onDeleted={id => {
 						setItems(prev => prev.filter(x => x.id !== id));
 						setTotal(prev => Math.max(0, prev - 1));
+						const linked = installedByStoreId.get(id);
+						if (linked) {
+							void saveCustomTheme({
+								id: linked.id,
+								name: linked.name,
+								description: linked.description,
+								author: linked.author,
+								version: linked.version,
+								palette: linked.palette,
+								extraCss: linked.extraCss,
+							})
+								.then(() => {
+									window.dispatchEvent(new CustomEvent("themes-upd"));
+									return refreshLocalThemes();
+								})
+								.catch(() => undefined);
+						}
 						showNotice("Theme unpublished.");
 					}}
 				/>
@@ -1280,6 +1372,12 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 					onClose={() => setCreatorDraft(null)}
 					onSaved={() => {
 						void refreshLocalThemes();
+					}}
+					onStoreUpdated={updated => {
+						setItems(prev => prev.map(x => (x.id === updated.id ? updated : x)));
+						setDetailItem(prev => (prev?.id === updated.id ? updated : prev));
+						void refreshLocalThemes();
+						showNotice(`Updated "${updated.name}" on the store!`);
 					}}
 				/>
 			)}

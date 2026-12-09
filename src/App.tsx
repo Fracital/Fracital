@@ -5,14 +5,6 @@ import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "reac
 import { Api } from "./Api";
 import { RevSlot, TabsAd, useShowAds } from "./components/AdBanner";
 import { HolyText } from "./components/common/HolyText";
-import { CornerAdPlayer } from "./components/CornerAdPlayer";
-import { RewardedAdOverlay } from "./components/RewardedAdOverlay";
-import { UpdateToast } from "./components/UpdateToast";
-import { AnnouncementHost, InlineAnnouncements, TopBarAnnouncements } from "./components/AnnouncementHost";
-import { MusicAdBreak } from "./components/MusicAdBreak";
-import { ProfileCardHost } from "./components/ProfileCard";
-import { StreakWinNotice } from "./components/StreakBadge";
-import { EmptySplitSlot, FilledTileDropOverlay, MergedSplitRow, NarrowSplitSwitcher, SplitDividers, SplitPlacementOverlay, SplitTilePill } from "./components/SplitTiles";
 import { Tab } from "./components/Tab";
 import Shell from "./gui/Shell";
 import { NewGroupButton, NewTabButton } from "./gui/tabBatch";
@@ -28,28 +20,36 @@ const Home = lazy(() => import("./views/Home"));
 const ExternalSite = lazy(() => import("./views/ExternalSite"));
 const StompSite = lazy(() => import("./views/StompSite"));
 const TabView = lazy(() => import("./gui/TabView").then(module => ({ default: module.TabView })));
+const CornerAdPlayer = lazy(() => import("./components/CornerAdPlayer").then(module => ({ default: module.CornerAdPlayer })));
+const RewardedAdOverlay = lazy(() => import("./components/RewardedAdOverlay").then(module => ({ default: module.RewardedAdOverlay })));
+const UpdateToast = lazy(() => import("./components/UpdateToast").then(module => ({ default: module.UpdateToast })));
+const MusicAdBreak = lazy(() => import("./components/MusicAdBreak").then(module => ({ default: module.MusicAdBreak })));
+const ProfileCardHost = lazy(() => import("./components/ProfileCard").then(module => ({ default: module.ProfileCardHost })));
+const StreakWinNotice = lazy(() => import("./components/StreakBadge").then(module => ({ default: module.StreakWinNotice })));
+const AnnouncementHost = lazy(() => import("./components/AnnouncementHost").then(module => ({ default: module.AnnouncementHost })));
+const InlineAnnouncements = lazy(() => import("./components/AnnouncementHost").then(module => ({ default: module.InlineAnnouncements })));
+const TopBarAnnouncements = lazy(() => import("./components/AnnouncementHost").then(module => ({ default: module.TopBarAnnouncements })));
+const TabGroup = lazy(() => import("./components/TabGroup"));
+const EmptySplitSlot = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.EmptySplitSlot })));
+const FilledTileDropOverlay = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.FilledTileDropOverlay })));
+const MergedSplitRow = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.MergedSplitRow })));
+const NarrowSplitSwitcher = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.NarrowSplitSwitcher })));
+const SplitDividers = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.SplitDividers })));
+const SplitPlacementOverlay = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.SplitPlacementOverlay })));
+const SplitTilePill = lazy(() => import("./components/SplitTiles").then(module => ({ default: module.SplitTilePill })));
 
 import { ModalProvider } from "./components/Modal/ModalContext";
 import { ViewSkeleton } from "./components/SsrLoader";
-import TabGroup from "./components/TabGroup";
-import { startExtensions } from "./extensions/runtime";
 import { View } from "./gui/View";
 import { aboutPages, getPageFromUrl, getQueryFromUrl, openLibraryPage } from "./libs/aboutPages";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./libs/device";
-import { startGameSaveSync } from "./libs/gameSaves";
-import { startHistoryBackup } from "./libs/historyBackup";
 import { useHolyAttr } from "./libs/holy-attr";
-import { init, quickLinks } from "./libs/init";
 import { applyMotionSetting, MOTION_SETTING, reducedMotion } from "./libs/motion";
-import { startProfileRules } from "./libs/profileRules";
-import { bootScramjet } from "./libs/scramjetEngine";
-import { bootScramjet3 } from "./libs/scramjet3Engine";
 import { isPlayerUrl, togglePlay } from "./libs/playback";
 import { readSettingsFile } from "./libs/settingsFile";
 import { bootStomp, useStompStore } from "./libs/stompEngine";
 import { initTheme } from "./libs/theme";
 import { detectPlatform, isMacPlatform, matchTabShortcut } from "./libs/tabShortcuts";
-import { startTabSleep } from "./libs/tabSleep";
 import { groupKey, tabKey, tabsInOrder, topLevel, useMusicStore, usePanelsStore, useSettingsStore, useTabSleepStore, useTabsStore } from "./store";
 import { isProxyEngine, isWebOS, type ProxyEngine, quickPlayerPosition, resolveQuickPlayerDock, splitTabDisplay, splitTileStyle, TAB_VIEW_SETTING, tabsPosition } from "./types";
 import { computeSplitGeometry, isEmptySplitSlot } from "./libs/splitLayout";
@@ -320,18 +320,20 @@ const App = () => {
 		const isFocusedTile = currentTab?.id === item.id;
 		return (
 			<>
-				<SplitTilePill
-					tab={item}
-					splitId={activeSplit.id}
-					index={tile.index}
-					count={tile.count}
-					active={isFocusedTile}
-					onFocus={() => {
-						setActiveEmptySlotId(null);
-						setCurrentTab(item.id);
-					}}
-				/>
-				<FilledTileDropOverlay splitId={activeSplit.id} slotIndex={tile.index} tabId={item.id} islands={islandsMode} isSwap={Boolean(draggingTabId && activeSplit.tabIds.includes(draggingTabId))} />
+				<Suspense fallback={null}>
+					<SplitTilePill
+						tab={item}
+						splitId={activeSplit.id}
+						index={tile.index}
+						count={tile.count}
+						active={isFocusedTile}
+						onFocus={() => {
+							setActiveEmptySlotId(null);
+							setCurrentTab(item.id);
+						}}
+					/>
+					<FilledTileDropOverlay splitId={activeSplit.id} slotIndex={tile.index} tabId={item.id} islands={islandsMode} isSwap={Boolean(draggingTabId && activeSplit.tabIds.includes(draggingTabId))} />
+				</Suspense>
 				{islandsMode ? (
 					<div aria-hidden="true" className={`pointer-events-none absolute inset-0 z-20 rounded-2xl ${isFocusedTile ? "inset-shadow-(--inset-shadow-accent)" : "inset-shadow-(--inset-shadow-primary)"}`} />
 				) : (
@@ -449,11 +451,12 @@ const App = () => {
 			await Api();
 			// The theme needs only the file system: it loads while init brings settings up to date.
 			const theme = initTheme();
+			const { init } = await import("./libs/init");
 			await init();
 			await theme;
-			startHistoryBackup();
+			void import("./libs/historyBackup").then(m => m.startHistoryBackup()).catch(() => undefined);
 			// After the bundled games are on disk, so their saves can be matched.
-			void window.gamesReady?.then(startGameSaveSync);
+			void window.gamesReady?.then(() => import("./libs/gameSaves").then(m => m.startGameSaveSync())).catch(() => undefined);
 		})();
 		void window.appReady;
 	}, []);
@@ -515,7 +518,8 @@ const App = () => {
 	const [sjReady, setSjReady] = useState(isWebOS);
 	useEffect(() => {
 		if (effectiveEngine !== "sj" || sjReady || isWebOS) return;
-		void bootScramjet()
+		void import("./libs/scramjetEngine")
+			.then(({ bootScramjet }) => bootScramjet())
 			.then(() => setSjReady(true))
 			.catch(error => console.error("Scramjet failed to start:", error));
 	}, [effectiveEngine, sjReady]);
@@ -532,7 +536,8 @@ const App = () => {
 	const [sj3Ready, setSj3Ready] = useState(isWebOS);
 	useEffect(() => {
 		if (effectiveEngine !== "sj3" || sj3Ready || isWebOS) return;
-		void bootScramjet3()
+		void import("./libs/scramjet3Engine")
+			.then(({ bootScramjet3 }) => bootScramjet3())
 			.then(() => setSj3Ready(true))
 			.catch(error => console.error("Scramjet v3 failed to start:", error));
 	}, [effectiveEngine, sj3Ready]);
@@ -557,18 +562,35 @@ const App = () => {
 
 	// On low-spec Chromebooks (<=4 cores / <=4 GB RAM), keep STomp strictly lazy until a web tab or
 	// Last.fm auth opens so we don't allocate ~100 MB of WASM, filter lists, and workers on Home/Music/Games.
-	// On capable machines, pre-warm STomp during idle time after initial paint.
+	// On capable machines, wait until settings resolve with STomp active and appReady settles before
+	// pre-warming STomp during idle time so startup paint and Filer stay snappy.
 	useEffect(() => {
-		if (isWebOS || IS_LOW_SPEC) return;
-		const start = () => void bootStomp().catch(() => undefined);
+		if (isWebOS || IS_LOW_SPEC || !settingsLoaded || !stompActive) return;
+		let cancelled = false;
+		let timer = 0;
+		let idleId = 0;
 		const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-		if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
-			const idleId = win.requestIdleCallback(start, { timeout: 2000 });
-			return () => win.cancelIdleCallback?.(idleId);
-		}
-		const timer = window.setTimeout(start, IS_FIREFOX ? 900 : 600);
-		return () => window.clearTimeout(timer);
-	}, []);
+		const schedule = () => {
+			if (cancelled) return;
+			const start = () => {
+				if (!cancelled) void bootStomp().catch(() => undefined);
+			};
+			timer = window.setTimeout(() => {
+				if (cancelled) return;
+				if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
+					idleId = win.requestIdleCallback(start, { timeout: 2000 });
+				} else {
+					start();
+				}
+			}, IS_FIREFOX ? 2000 : 900);
+		};
+		void (window.appReady ? window.appReady.catch(() => undefined) : Promise.resolve()).then(schedule);
+		return () => {
+			cancelled = true;
+			if (timer) window.clearTimeout(timer);
+			if (idleId) win.cancelIdleCallback?.(idleId);
+		};
+	}, [settingsLoaded, stompActive]);
 
 	useEffect(() => {
 		useStompStore.setState({ active: stompActive });
@@ -583,14 +605,26 @@ const App = () => {
 		applyMotionSetting(motionSetting);
 	}, [motionSetting]);
 
-	// Extensions (about:extensions) run in proxied pages; this starts the ones that are on and follows their settings.
-	useEffect(() => startExtensions(), []);
-
-	// The active tab profile's site rules and focus mode.
-	useEffect(() => startProfileRules(), []);
-
-	// Web tabs left in the background past the Settings timer sleep until they're opened again.
-	useEffect(() => startTabSleep(), []);
+	// Background subsystems (extensions, profile site rules, tab sleep): start lazily right after appReady
+	// settles so they stay out of the initial synchronous VM boot chunk.
+	useEffect(() => {
+		let cancelled = false;
+		const stops: Array<() => void> = [];
+		const start = async () => {
+			if (window.appReady) await window.appReady.catch(() => undefined);
+			if (cancelled) return;
+			const [ext, prof, sleep] = await Promise.all([import("./extensions/runtime"), import("./libs/profileRules"), import("./libs/tabSleep")]);
+			if (cancelled) return;
+			for (const stop of [ext.startExtensions(), prof.startProfileRules(), sleep.startTabSleep()]) {
+				if (typeof stop === "function") stops.push(stop);
+			}
+		};
+		void start().catch(() => undefined);
+		return () => {
+			cancelled = true;
+			for (const stop of stops) stop();
+		};
+	}, []);
 
 	useEffect(() => {
 		const getSettings = async () => {
@@ -610,7 +644,10 @@ const App = () => {
 				// Preserve any already-loaded or boot-cached theme rather than resetting to "default".
 				if (typeof existing.theme !== "string" || !existing.theme) fallback.theme = "default";
 				if (!existing.proxy) fallback.proxy = "st";
-				if (!existing.quicklinks) fallback.quicklinks = quickLinks;
+				if (!existing.quicklinks) {
+					const { quickLinks } = await import("./libs/init").catch(() => ({ quickLinks: [] }));
+					fallback.quicklinks = quickLinks;
+				}
 				if (existing["compact-tabs"] === undefined) fallback["compact-tabs"] = false;
 				if (Object.keys(fallback).length) setManySettings(fallback);
 				if (!proxyUserChangedRef.current) setProxy("st");
@@ -926,7 +963,11 @@ const App = () => {
 					return topLevelItems.map(item => {
 						if (item.kind === "group") {
 							const group = groups.find(g => g.id === item.id);
-							return group ? <TabGroup key={groupKey(group.id)} id={group.id} name={group.name} icon={group.icon} /> : null;
+							return group ? (
+								<Suspense key={groupKey(group.id)} fallback={null}>
+									<TabGroup id={group.id} name={group.name} icon={group.icon} />
+								</Suspense>
+							) : null;
 						}
 						const tab = tabs.find(t => t.id === item.id);
 						if (!tab) return null;
@@ -934,7 +975,11 @@ const App = () => {
 						if (mergedSplit) {
 							if (renderedSplits.has(mergedSplit.id)) return null;
 							renderedSplits.add(mergedSplit.id);
-							return <MergedSplitRow key={mergedSplit.id} split={mergedSplit} tabs={tabs} currentTabId={currentTab?.id} orientation="vertical" compact={listRail} topKey={tabKey(tab.id)} />;
+							return (
+								<Suspense key={mergedSplit.id} fallback={null}>
+									<MergedSplitRow split={mergedSplit} tabs={tabs} currentTabId={currentTab?.id} orientation="vertical" compact={listRail} topKey={tabKey(tab.id)} />
+								</Suspense>
+							);
 						}
 						return <Tab title={tab.title} url={tab.url} id={tab.id} icon={tab.icon} displayUrl={tab.url} topKey={tabKey(tab.id)} key={tabKey(tab.id)} />;
 					});
@@ -1071,7 +1116,11 @@ const App = () => {
 						return topLevelItems.map(item => {
 							if (item.kind === "group") {
 								const group = groups.find(g => g.id === item.id);
-								return group ? <TabGroup key={groupKey(group.id)} id={group.id} name={group.name} icon={group.icon} orientation="horizontal" compact={horizontalCompact} /> : null;
+								return group ? (
+									<Suspense key={groupKey(group.id)} fallback={null}>
+										<TabGroup id={group.id} name={group.name} icon={group.icon} orientation="horizontal" compact={horizontalCompact} />
+									</Suspense>
+								) : null;
 							}
 							const tab = tabs.find(t => t.id === item.id);
 							if (!tab) return null;
@@ -1079,7 +1128,11 @@ const App = () => {
 							if (mergedSplit) {
 								if (renderedSplits.has(mergedSplit.id)) return null;
 								renderedSplits.add(mergedSplit.id);
-								return <MergedSplitRow key={mergedSplit.id} split={mergedSplit} tabs={tabs} currentTabId={currentTab?.id} orientation="horizontal" compact={horizontalCompact} topKey={tabKey(tab.id)} />;
+								return (
+									<Suspense key={mergedSplit.id} fallback={null}>
+										<MergedSplitRow split={mergedSplit} tabs={tabs} currentTabId={currentTab?.id} orientation="horizontal" compact={horizontalCompact} topKey={tabKey(tab.id)} />
+									</Suspense>
+								);
 							}
 							return <Tab title={tab.title} url={tab.url} id={tab.id} icon={tab.icon} displayUrl={tab.url} topKey={tabKey(tab.id)} orientation="horizontal" compact={horizontalCompact} key={tabKey(tab.id)} />;
 						});
@@ -1109,11 +1162,19 @@ const App = () => {
 			    scrolled (by focus moving into a page, scrollIntoView), which slid the whole app sideways. A clipped box can't.
 			    h-dvh, not h-screen: on phones 100vh reaches behind the browser's toolbars, which cut off the bottom. */}
 			<div className="relative flex flex-col h-dvh w-full overflow-clip">
-				<TopBarAnnouncements />
+				{settingsLoaded && (
+					<Suspense fallback={null}>
+						<TopBarAnnouncements />
+					</Suspense>
+				)}
 				<div className="relative flex flex-col flex-1 min-h-0 w-full gap-2.5 p-3 overflow-clip">
 					<Shell />
-					<StreakWinNotice />
-					<ProfileCardHost />
+					{settingsLoaded && (
+						<Suspense fallback={null}>
+							<StreakWinNotice />
+							<ProfileCardHost />
+						</Suspense>
+					)}
 					<div className="flex flex-col flex-1 min-h-0">
 						<div
 							aria-hidden={!(quickPlayerDock === "top" && quickPlayerShown)}
@@ -1139,7 +1200,11 @@ const App = () => {
 							{/* isolate: what's layered inside the page area (the tab view over the pages) stays inside it, under the
 						    top bar's dropdowns and anything else stacked over the app. */}
 							<div className={`relative isolate flex flex-col flex-1 min-h-0 h-[calc(100%+2px)] ${islandsMode ? "bg-transparent" : "bg-(--secondary) rounded-2xl overflow-hidden"}`}>
-								<InlineAnnouncements excludeNewtab className={`shrink-0 z-20 ${islandsMode ? "pb-2" : "p-2.5 pb-0"}`} />
+								{settingsLoaded && (
+									<Suspense fallback={null}>
+										<InlineAnnouncements excludeNewtab className={`shrink-0 z-20 ${islandsMode ? "pb-2" : "p-2.5 pb-0"}`} />
+									</Suspense>
+								)}
 								<div ref={viewportRef} className="relative flex-1 min-h-0">
 									<Suspense fallback={<ViewSkeleton page={currentTab?.url.startsWith("about:") ? getPageFromUrl(currentTab.url) : undefined} />}>
 										{tabs.length > 0 ? (
@@ -1218,29 +1283,33 @@ const App = () => {
 											<Home />
 										)}
 									</Suspense>
-									{tilingActive &&
-										activeSplit &&
-										activeSplit.tabIds.filter(isEmptySplitSlot).map(slotId => {
-											const tile = tileById.get(slotId);
-											if (!tile) return null;
-											return (
-												<div key={slotId} className={frameClass(slotId)} style={frameStyle(slotId)}>
-													<EmptySplitSlot split={activeSplit} slotId={slotId} index={tile.index} tabs={tabs} asleep={asleep} islands={islandsMode} rect={tile.rect} expanded={activeEmptySlotId === slotId} viewportRef={viewportRef} onActivate={() => setActiveEmptySlotId(slotId)} />
-												</div>
-											);
-										})}
-									{tilingActive && activeSplit && splitGeom && <SplitDividers split={activeSplit} dividers={splitGeom.dividers} islands={islandsMode} containerRef={viewportRef} onDraggingChange={setResizingSplit} />}
-									{tilingActive &&
-										activeSplit &&
-										splitGeom &&
-										pendingSplitPlacement &&
-										pendingSplitPlacement.splitId === activeSplit.id &&
-										(() => {
-											const pendingTab = tabs.find(t => t.id === pendingSplitPlacement.tabId);
-											if (!pendingTab || activeSplit.tabIds.includes(pendingTab.id)) return null;
-											return <SplitPlacementOverlay split={activeSplit} tab={pendingTab} tabs={tabs} rects={splitGeom.rects} islands={islandsMode} onClose={() => setPendingSplitPlacement(null)} />;
-										})()}
-									{narrowSplit && activeSplit && !previewing && <NarrowSplitSwitcher split={activeSplit} tabs={tabs} currentTabId={currentTab?.id} />}
+									{tilingActive && activeSplit && (
+										<Suspense fallback={null}>
+											{activeSplit.tabIds.filter(isEmptySplitSlot).map(slotId => {
+												const tile = tileById.get(slotId);
+												if (!tile) return null;
+												return (
+													<div key={slotId} className={frameClass(slotId)} style={frameStyle(slotId)}>
+														<EmptySplitSlot split={activeSplit} slotId={slotId} index={tile.index} tabs={tabs} asleep={asleep} islands={islandsMode} rect={tile.rect} expanded={activeEmptySlotId === slotId} viewportRef={viewportRef} onActivate={() => setActiveEmptySlotId(slotId)} />
+													</div>
+												);
+											})}
+											{splitGeom && <SplitDividers split={activeSplit} dividers={splitGeom.dividers} islands={islandsMode} containerRef={viewportRef} onDraggingChange={setResizingSplit} />}
+											{splitGeom &&
+												pendingSplitPlacement &&
+												pendingSplitPlacement.splitId === activeSplit.id &&
+												(() => {
+													const pendingTab = tabs.find(t => t.id === pendingSplitPlacement.tabId);
+													if (!pendingTab || activeSplit.tabIds.includes(pendingTab.id)) return null;
+													return <SplitPlacementOverlay split={activeSplit} tab={pendingTab} tabs={tabs} rects={splitGeom.rects} islands={islandsMode} onClose={() => setPendingSplitPlacement(null)} />;
+												})()}
+										</Suspense>
+									)}
+									{narrowSplit && activeSplit && !previewing && (
+										<Suspense fallback={null}>
+											<NarrowSplitSwitcher split={activeSplit} tabs={tabs} currentTabId={currentTab?.id} />
+										</Suspense>
+									)}
 									{layoutReady && tabView && (
 										<Suspense fallback={null}>
 											<TabView />
@@ -1376,11 +1445,15 @@ const App = () => {
 								<QuickPlayer dock={quickPlayerDock} portalHost={quickPlayerHost} panelsOpen={panelsOpen} visible={quickPlayerShown} tabsLeft={renderedTabsLeft} onRailVolumeOpenChange={setRailVolumeOpen} onOpenPanels={() => panelClickOpen !== "off" && setPanelsOpen(true)} />
 							</Suspense>
 						)}
-						<MusicAdBreak bottomBar={(quickPlayerDock === "bottom" && quickPlayerShown) || (layoutReady && tabsBottom && horizontalTabsOpen)} />
-						<CornerAdPlayer />
-						<RewardedAdOverlay />
-						<AnnouncementHost />
-						<UpdateToast />
+						{settingsLoaded && (
+							<Suspense fallback={null}>
+								<MusicAdBreak bottomBar={(quickPlayerDock === "bottom" && quickPlayerShown) || (layoutReady && tabsBottom && horizontalTabsOpen)} />
+								<CornerAdPlayer />
+								<RewardedAdOverlay />
+								<AnnouncementHost />
+								<UpdateToast />
+							</Suspense>
+						)}
 					</div>
 				</div>
 			</div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BriefcaseIcon, GiftIcon, GlobeAltIcon, LinkIcon as ChainIcon, MusicalNoteIcon, NewspaperIcon, PhotoIcon, PuzzlePieceIcon, ShoppingBagIcon, TrashIcon } from "@heroicons/react/24/solid";
+import { BriefcaseIcon, GiftIcon, GlobeAltIcon, LinkIcon as ChainIcon, MusicalNoteIcon, NewspaperIcon, PhotoIcon, PlayIcon, PuzzlePieceIcon, ShoppingBagIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { useModal } from "./ModalContext";
 import { HolyText } from "../common/HolyText";
 import { LinkIcon } from "../LinkCard";
@@ -10,6 +10,7 @@ const GLYPH_CHOICES = [
 	{ name: "default", Icon: GlobeAltIcon, label: "Globe" },
 	{ name: "gifticon", Icon: GiftIcon, label: "Gift" },
 	{ name: "musicalicon", Icon: MusicalNoteIcon, label: "Music" },
+	{ name: "playicon", Icon: PlayIcon, label: "Games" },
 	{ name: "puzzleicon", Icon: PuzzlePieceIcon, label: "Puzzle" },
 	{ name: "shoppingicon", Icon: ShoppingBagIcon, label: "Shopping" },
 	{ name: "brieficon", Icon: BriefcaseIcon, label: "Briefcase" },

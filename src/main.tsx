@@ -5,7 +5,6 @@ import { SsrLoader } from "./components/SsrLoader";
 import { applyBootTheme } from "./libs/bootCache";
 import { getCloakShadowRoot, portalTarget } from "./libs/cloak";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./libs/device";
-import { startAdTransportProbe } from "./libs/stompAds";
 import "./index.css";
 
 const AppShell = lazy(() => import("./App"));
@@ -40,18 +39,21 @@ function mount() {
 	}
 	// Last time's theme, before the first render: the theme itself loads from Filer only once the app has started.
 	applyBootTheme(shadowRoot ?? null);
-	// Defer the ad transport probe until after first paint so bootAdStomp() and
-	// STomp ad iframes never contend with React + Filer + estrogen VM on initial open
-	// (critical on Firefox where the SW shares the Isolated Web Content process).
-	const startProbe = () => {
+	// Defer loading stompAds and starting the ad transport probe until after first paint
+	// and app boot settle, keeping stompAds/stompEngine out of the initial entry chunk so
+	// React mounts the shell before any proxy/ad code enters the VM.
+	const scheduleProbe = () => {
 		try {
-			if (localStorage.getItem("fr:premium") !== "1") startAdTransportProbe();
+			if (localStorage.getItem("fr:premium") === "1") return;
 		} catch {
-			startAdTransportProbe();
+			// continue when storage is blocked
 		}
+		void import("./libs/stompAds")
+			.then(m => m.scheduleAdTransportProbe())
+			.catch(() => undefined);
 	};
 	requestAnimationFrame(() => {
-		window.setTimeout(startProbe, IS_FIREFOX ? 900 : 200);
+		window.setTimeout(scheduleProbe, IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400);
 	});
 	const app = (
 		<ErrorBoundary scope="app">

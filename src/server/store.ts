@@ -693,7 +693,18 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 			 where id = $1`,
 			[id, nextName, nextDesc, nextVersion, nextBrightness, nextTags, JSON.stringify(nextPayload)],
 		);
-		return c.json({ ok: true });
+		const meta = await userMeta(pool, user);
+		const { rows: updatedRows } = await pool.query<StoreRow>(
+			`select i.*, u.name as author_name, u.image as author_image, um.username as author_username,
+				exists (select 1 from fracital_store_likes l where l.item_id = i.id and l.user_id = $2::text) as liked
+			 from fracital_store_items i
+			 join "user" u on u.id = i.user_id
+			 left join fracital_user_meta um on um.user_id = i.user_id
+			 where i.id = $1`,
+			[id, user.id],
+		);
+		const updatedItem = updatedRows[0] ? toPublicItem(updatedRows[0], { id: user.id, isAdmin: meta.isAdmin }) : undefined;
+		return c.json({ ok: true, ...(updatedItem ? { item: updatedItem } : {}) });
 	});
 
 	app.delete("/api/me/store/:id", async c => {

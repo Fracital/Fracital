@@ -13,7 +13,7 @@ export interface QuickLink {
 }
 
 /** Built-in icons a link can use instead of an image, by the name stored in `icon`. */
-export const GLYPH_NAMES = ["default", "gifticon", "musicalicon", "puzzleicon", "shoppingicon", "brieficon", "newspapericon"] as const;
+export const GLYPH_NAMES = ["default", "gifticon", "musicalicon", "playicon", "puzzleicon", "shoppingicon", "brieficon", "newspapericon"] as const;
 
 export const LINK_COLORS = ["#ffffff", "#ff4242", "#ff8a3d", "#ffd95c", "#3ddc84", "#0079d3", "#9a5ae7", "#e25bec", "#2b2b2b"];
 

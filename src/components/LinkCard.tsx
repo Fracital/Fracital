@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from "react";
 import { createId } from "@paralleldrive/cuid2";
-import { ArrowLeftIcon, ArrowRightIcon, ArrowTopRightOnSquareIcon, BriefcaseIcon, EllipsisHorizontalIcon, GiftIcon, GlobeAltIcon, MusicalNoteIcon, NewspaperIcon, PencilSquareIcon, PlusIcon, PuzzlePieceIcon, ShoppingBagIcon, TrashIcon } from "@heroicons/react/24/solid";
+import { ArrowLeftIcon, ArrowRightIcon, ArrowTopRightOnSquareIcon, BriefcaseIcon, EllipsisHorizontalIcon, GiftIcon, GlobeAltIcon, MusicalNoteIcon, NewspaperIcon, PencilSquareIcon, PlayIcon, PlusIcon, PuzzlePieceIcon, ShoppingBagIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { navigationEvent } from "../libs/eventBus";
 import { isColorBright } from "../libs/colorBright";
 import { useHolyAttr } from "../libs/holy-attr";
@@ -19,6 +19,7 @@ const GLYPHS: Record<string, typeof GlobeAltIcon> = {
 	default: GlobeAltIcon,
 	gifticon: GiftIcon,
 	musicalicon: MusicalNoteIcon,
+	playicon: PlayIcon,
 	puzzleicon: PuzzlePieceIcon,
 	shoppingicon: ShoppingBagIcon,
 	brieficon: BriefcaseIcon,
