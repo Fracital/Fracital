@@ -75,9 +75,7 @@ const GameCardOptionsButton = ({ active, onOpen }: { active: boolean; onOpen: (r
 				e.stopPropagation();
 				onOpen(e.currentTarget.getBoundingClientRect());
 			}}
-			className={`flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
-				active ? "bg-black/80 text-white opacity-100" : "bg-black/65 text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-			}`}
+			className={`flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${active ? "bg-black/80 text-white opacity-100" : "bg-black/65 text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"}`}
 		>
 			<EllipsisHorizontalIcon className="size-4" />
 		</button>
