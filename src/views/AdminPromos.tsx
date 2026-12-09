@@ -4,7 +4,24 @@ import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { useHolyAttr } from "../libs/holy-attr";
-import { type AdminPromoCampaign, type AdminPromoCampaignInput, type AdminPromoEntry, type AdminPromoEntryWinner, adminPromos, describeReward, describeRuleList, PROMO_ACCENTS, PROMO_ACTION_LABELS, PROMO_PRESETS, type PromoActionKind, type PromoDropMode, type PromoMode, type PromoRewardType, type PromoStatus, type PromoTrigger } from "../libs/promos";
+import {
+	type AdminPromoCampaign,
+	type AdminPromoCampaignInput,
+	type AdminPromoEntry,
+	type AdminPromoEntryWinner,
+	adminPromos,
+	describeReward,
+	describeRuleList,
+	PROMO_ACCENTS,
+	PROMO_ACTION_LABELS,
+	PROMO_PRESETS,
+	type PromoActionKind,
+	type PromoDropMode,
+	type PromoMode,
+	type PromoRewardType,
+	type PromoStatus,
+	type PromoTrigger,
+} from "../libs/promos";
 
 type DrawerMode = { kind: "edit"; id: string | null } | { kind: "winners"; id: string; tab?: "winners" | "entries" } | null;
 type FulfillFilter = "all" | "pending" | "fulfilled";
@@ -609,7 +626,15 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 								<div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
 									<div className="flex items-center gap-2">
 										<HolyText className="font-semibold text-(--text-secondary)" text={draft.mode === "raffle" ? "Winners to draw" : "Winner slots"} />
-										<input type="number" min={1} max={100000} disabled={draft.mode !== "raffle" && draft.unlimitedSlots} value={draft.slots} onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))} className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`} />
+										<input
+											type="number"
+											min={1}
+											max={100000}
+											disabled={draft.mode !== "raffle" && draft.unlimitedSlots}
+											value={draft.slots}
+											onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))}
+											className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`}
+										/>
 										{draft.mode !== "raffle" && (
 											<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
 												<input type="checkbox" checked={draft.unlimitedSlots} onChange={e => setDraft(d => ({ ...d, unlimitedSlots: e.target.checked }))} />
@@ -944,7 +969,12 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 										["entries", `Entries (${drawerEntries.length})`],
 									] as const
 								).map(([t, label]) => (
-									<button key={t} type="button" onClick={() => setDrawer({ kind: "winners", id: drawerPromo.id, tab: t })} className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${drawerTab === t ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
+									<button
+										key={t}
+										type="button"
+										onClick={() => setDrawer({ kind: "winners", id: drawerPromo.id, tab: t })}
+										className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${drawerTab === t ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+									>
 										{label}
 									</button>
 								))}

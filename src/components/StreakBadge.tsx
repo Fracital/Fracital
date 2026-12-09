@@ -341,23 +341,7 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 
 	const accent = promo.accent || "#ff8a3d";
 	const Icon = isRaffle ? TicketIcon : promo.rewardType === "custom" ? GiftIcon : promo.rewardType === "badge" ? TagIcon : SparklesIcon;
-	const ctaLabel = claiming
-		? isRaffle
-			? "Entering…"
-			: "Claiming…"
-		: !signedIn
-			? isRaffle
-				? "Sign in to enter"
-				: "Sign in to join"
-			: isRaffle
-				? entered
-					? "Entered ✓"
-					: promo.hasCheckinDrop
-						? "Enter giveaway"
-						: "How to enter"
-				: promo.hasCheckinDrop
-					? "Claim spot"
-					: "View progress";
+	const ctaLabel = claiming ? (isRaffle ? "Entering…" : "Claiming…") : !signedIn ? (isRaffle ? "Sign in to enter" : "Sign in to join") : isRaffle ? (entered ? "Entered ✓" : promo.hasCheckinDrop ? "Enter giveaway" : "How to enter") : promo.hasCheckinDrop ? "Claim spot" : "View progress";
 
 	return (
 		// One row on a wide page; on a narrow one (a phone) the button moves under the text so the text keeps its width.
