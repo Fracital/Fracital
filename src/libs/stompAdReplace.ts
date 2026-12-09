@@ -10,6 +10,7 @@
  * - Gates every mount on IntersectionObserver visibility + requestIdleCallback staggering.
  */
 import type { AdSlotHandle, Frame as StompFrame } from "@sysce/stomp";
+import type { DirectFrame } from "@sysce/stomp/direct";
 import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
@@ -56,6 +57,7 @@ interface ActiveSlot {
 	pageKey: string;
 	slot: AdSlotHandle;
 	frame: StompFrame | null;
+	directFrame: DirectFrame | null;
 	revSlot: string;
 	mw: number;
 	staggerIndex: number;
@@ -114,6 +116,10 @@ function disposeSlot(entry: ActiveSlot, collapse = true): void {
 	entry.dead = true;
 	entry.mounted = false;
 	entry.revealed = false;
+	if (entry.directFrame) {
+		entry.directFrame.destroy();
+		entry.directFrame = null;
+	}
 	activeSlotsByTag.delete(entry.tag);
 	if (collapse) {
 		try {
@@ -201,7 +207,7 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 	if (!isFrameActive(entry.frame)) return;
 
 	void loadStompAds()
-		.then(({ AD_FRAME_PATH, bootAdStomp, buildAdFrameUrl, useAdStompStore, waitForAdFrameOrigin }) => {
+		.then(({ AD_FRAME_PATH, bootDirectAds, buildAdFrameUrl, mountDirectAdFrame, useAdStompStore, waitForAdFrameOrigin }) => {
 			if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
 			const mode = useAdStompStore.getState().mode;
 			if (mode === "blocked") {
@@ -250,19 +256,21 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 					}
 					if (state.mode === "stomp") {
 						const adUrl = buildAdFrameUrl({ slot: entry.revSlot, maxWidth: entry.mw, tag: entry.tag });
-						const controllerPromise = state.controller ? Promise.resolve(state.controller) : bootAdStomp();
-						void controllerPromise
-							.then(ctrl => {
-								const siteOriginFn = (ctrl as unknown as { siteOrigin?: (url: string) => Promise<string | null> }).siteOrigin;
-								return Promise.all([ctrl.route(adUrl), ctrl.siteMode && typeof siteOriginFn === "function" ? siteOriginFn.call(ctrl, adUrl).catch(() => null) : Promise.resolve(null)]);
-							})
-							.then(([routed, siteOrigin]) => {
-								if (siteOrigin && siteOrigin !== window.location.origin) {
-									const parsed = new URL(routed, window.location.href);
-									mountCreative(`${siteOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`);
+						const loaderPromise = state.directLoader ? Promise.resolve(state.directLoader) : bootDirectAds();
+						void Promise.all([loaderPromise, entry.slot.ensureFrame({ width: entry.slot.width, height: entry.slot.height, waitForReady: true })])
+							.then(([loader, iframe]) => {
+								if (!iframe || entry.dead || !activeSlotsByTag.has(entry.tag) || !isFrameActive(entry.frame)) {
+									disposeSlot(entry, true);
 									return;
 								}
-								mountCreative(routed);
+								entry.mounted = true;
+								return mountDirectAdFrame(loader, iframe, adUrl).then(df => {
+									if (entry.dead || !activeSlotsByTag.has(entry.tag)) {
+										df.destroy();
+										return;
+									}
+									entry.directFrame = df;
+								});
 							})
 							.catch(() => disposeSlot(entry, true));
 						return;
@@ -393,6 +401,7 @@ export function handleStompAdSlot(slot: AdSlotHandle, frame?: StompFrame): void 
 		pageKey,
 		slot,
 		frame: frame ?? null,
+		directFrame: null,
 		revSlot,
 		mw,
 		staggerIndex,

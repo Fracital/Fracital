@@ -1,16 +1,15 @@
 /**
- * Dedicated STomp controller for loading RevIQ ads through the proxy relay.
+ * Zero-SW DirectLoader (`@sysce/stomp/direct`) + off-main-thread 0xE5 transport
+ * (`createDirectTransport`) for loading RevIQ ads through the proxy relay.
  *
- * Runs side-by-side with the browsing controller on the same service worker
- * directory under its own controller id, with the built-in adblocker turned
- * off so ad network requests are never filtered, and with a catch-all request
- * rule that attaches `X-Real-IP` to every outgoing ad network request for
- * transparent proxying.
+ * Serves both Fracital host slots (AdBanner, RewardedAdOverlay) and in-page
+ * replacement slots (stompAdReplace, nativeAdSlots) through one shared
+ * transport worker, one pre-warmed rewritten-JS cache, and X-Real-IP headers
+ * with zero Service Worker registration.
  */
 
 import { createId } from "@paralleldrive/cuid2";
-import type { ProxyTransport } from "@mercuryworkshop/proxy-transports";
-import type { HelperNames, RequestEvent, RequestRule, StompController } from "@sysce/stomp";
+import type { HelperNames, StompController } from "@sysce/stomp";
 import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoader, DirectRequestInfo } from "@sysce/stomp/direct";
 import { create } from "zustand";
 import { useTabsStore } from "../store";
@@ -18,7 +17,7 @@ import { wispURL } from "../types";
 import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
-import { CORE_WASM_URL, DIRECT_MODULE, ensureStompRegistration, H3_MODULE, hostOf, resetStompRegistration, STOMP_ASSETS, STOMP_DIRECTORY, TRANSPORT_MODULE, useStompStore } from "./stompEngine";
+import { CONTROLLER_MODULE, CORE_WASM_URL, DIRECT_MODULE, H3_MODULE, hostOf, TRANSPORT_MODULE, TRANSPORT_WORKER_URL, useStompStore } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
@@ -98,12 +97,6 @@ export function buildAdFrameUrl(options?: AdFrameUrlOptions | string): string {
 	return `https://${host}${AD_FRAME_PATH}${qs ? `?${qs}` : ""}`;
 }
 
-/** Request rules applied to every outgoing request of the ad controller. */
-export function buildAdRequestRules(clientIp: string | null): RequestRule[] {
-	if (!clientIp) return [];
-	return [{ match: {}, action: { requestHeaders: { "X-Real-IP": clientIp } } }];
-}
-
 export type AdStompStatus = "idle" | "booting" | "ready" | "failed";
 export type AdTransportMode = "direct" | "blocked" | "stomp";
 export type AdFrameOriginState = "pending" | "ready" | "none";
@@ -112,7 +105,6 @@ interface AdStompState {
 	mode: AdTransportMode;
 	status: AdStompStatus;
 	directLoader: DirectLoader | null;
-	controller: StompController | null;
 	frameId: string | null;
 	clientIp: string | null;
 	adHost: string | null;
@@ -129,7 +121,6 @@ export const useAdStompStore = create<AdStompState>()(() => ({
 	mode: isOnCanonicalAdHost() ? "direct" : "stomp",
 	status: "idle",
 	directLoader: null,
-	controller: null,
 	frameId: null,
 	clientIp: null,
 	adHost: CANONICAL_AD_HOST,
@@ -146,8 +137,7 @@ let lastOpenedAd: { url: string; at: number } | null = null;
  * the advertiser page directly instead of hitting a blocked tracker).
  */
 export async function openAdUrl(url: string): Promise<void> {
-	const controller = useAdStompStore.getState().controller;
-	const unrouted = ((controller?.unroute ? await controller.unroute(url).catch(() => null) : null) || url).trim();
+	const unrouted = url.trim();
 	if (!/^https?:\/\//i.test(unrouted)) return;
 	try {
 		if (new URL(unrouted).pathname === AD_FRAME_PATH) return;
@@ -188,12 +178,9 @@ export function switchAdsToStomp(): void {
 			useAdStompStore.setState({ mode: "blocked" });
 			return;
 		}
-		// Prefer the zero-SW DirectLoader (@sysce/stomp/direct); fall back to SW StompController only if it fails.
-		void bootDirectAds()
-			.catch(() => bootAdStomp())
-			.catch(() => {
-				useAdStompStore.setState({ mode: "blocked" });
-			});
+		void bootDirectAds().catch(() => {
+			useAdStompStore.setState({ mode: "blocked" });
+		});
 	});
 }
 
@@ -368,12 +355,6 @@ export function startAdTransportProbe(): void {
 }
 
 const AD_LOG_SIZE = 100;
-const adRequestLog: RequestEvent[] = [];
-const logAdRequest = (info: RequestEvent) => {
-	adRequestLog.push(info);
-	if (adRequestLog.length > AD_LOG_SIZE) adRequestLog.splice(0, adRequestLog.length - AD_LOG_SIZE);
-};
-
 const directRequestLog: DirectRequestInfo[] = [];
 const directErrorLog: DirectErrorEvent[] = [];
 let activeRewardedDirectFrame: DirectFrame | null = null;
@@ -580,15 +561,16 @@ function installDirectAdFrameHooks(win: Window, ctx: DirectFrameInitContext): vo
 }
 
 type DirectModule = typeof import("@sysce/stomp/direct");
-type TransportCtor = new (opts: Record<string, unknown>) => ProxyTransport;
+type ControllerModule = typeof import("@sysce/stomp");
 
 let directBootPromise: Promise<DirectLoader> | undefined;
 
 /**
- * Boots the zero-SW DirectLoader (`@sysce/stomp/direct`) for ad slots once (idempotent).
- * Reuses a booted browsing StompController's compiled `core.wasm` when available,
- * otherwise compiles `/vendor/rt/rx.<stamp>.wasm` directly, and pre-warms RevIQ + GPT
- * into the shared rewritten-JS cache.
+ * Boots the zero-SW DirectLoader (`@sysce/stomp/direct`) for all ad slots once (idempotent).
+ * Spawns a dedicated off-main-thread transport worker (`tw.<stamp>.js`) with Epoxy TLS +
+ * WebTransport/HTTP3 + `0xE5` transparent HTTP/S (`AD_TRANSPARENT_DOMAINS`), reuses a
+ * booted browsing StompController's compiled `core.wasm` when available, and pre-warms
+ * RevIQ + GPT into the shared rewritten-JS cache.
  */
 export function bootDirectAds(): Promise<DirectLoader> {
 	directBootPromise ??= (async () => {
@@ -597,15 +579,24 @@ export function bootDirectAds(): Promise<DirectLoader> {
 			if (!wispURL) throw new Error("No relay URL");
 
 			const browsingCtrl = useStompStore.getState().controller as (StompController & { getWasmModule?: () => Promise<WebAssembly.Module | undefined> }) | null;
-			const [{ createDirectLoader }, transportMod, config, sharedWasm] = await Promise.all([
+			const [{ createDirectLoader }, { createDirectTransport }, { AD_TRANSPARENT_DOMAINS }, config, sharedWasm] = await Promise.all([
 				import(/* @vite-ignore */ DIRECT_MODULE) as Promise<DirectModule>,
-				import(/* @vite-ignore */ TRANSPORT_MODULE) as Promise<{ default: TransportCtor }>,
+				import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<ControllerModule>,
+				import("./ad-domains"),
 				fetchAdConfig(),
 				browsingCtrl && typeof browsingCtrl.getWasmModule === "function" ? browsingCtrl.getWasmModule().catch(() => undefined) : Promise.resolve(undefined),
 			]);
 
-			const EpoxyTransport = transportMod.default;
-			const transport = new EpoxyTransport({ wisp: wispURL });
+			const transport = await createDirectTransport({
+				worker: TRANSPORT_WORKER_URL,
+				transport: {
+					module: TRANSPORT_MODULE,
+					options: [{ wisp: wispURL }],
+					http3: { module: H3_MODULE },
+					webTransport: true,
+					transparentDomains: AD_TRANSPARENT_DOMAINS,
+				},
+			});
 			const id = `d-${createId().slice(0, 12)}`;
 
 			const loader = await createDirectLoader({
@@ -699,116 +690,4 @@ export function getDirectAdRequestLog(): readonly DirectRequestInfo[] {
 
 export function getDirectAdErrorLog(): readonly DirectErrorEvent[] {
 	return directErrorLog;
-}
-
-let adBootPromise: Promise<StompController> | undefined;
-
-/**
- * Boots the dedicated STomp controller for ads once (idempotent).
- * Shares the same service worker and Wisp carrier with the browsing engine,
- * but keeps adblock off and injects `X-Real-IP` on all ad network traffic.
- */
-export function bootAdStomp(): Promise<StompController> {
-	adBootPromise ??= (async () => {
-		useAdStompStore.setState({ status: "booting", error: null });
-		try {
-			if (!("serviceWorker" in navigator)) throw new Error("Service workers are not supported");
-			if (!wispURL) throw new Error("No relay URL");
-
-			const [{ StompController, registration }, config, { AD_BRIDGE_PRE_HOOK, buildAdBridgePostHook }, { AD_TRANSPARENT_DOMAINS }] = await Promise.all([ensureStompRegistration(), fetchAdConfig(), import("./stompAdHooks"), import("./ad-domains")]);
-
-			const id = `v-${createId().slice(0, 12)}`;
-			const rules = buildAdRequestRules(config.ip);
-			// Keep sitePool off for the STomp ad controller: @sysce/stomp's sitePool agentOptions()
-			// builder omits `obfuscateDom`, which leaves `data-ad`, `data-google-*`, `gpt_unit_*`,
-			// and `google_ads_iframe_*` in plaintext in the real DOM where external adblockers
-			// immediately hide them with cosmetic CSS filters. Direct (unblocked) ads still use the
-			// cross-origin OOPIF (`frameOrigin`) in AdBanner and nativeAdSlots.
-			const sitePool = false;
-
-			const adFrameHome = new WeakMap<object, string>();
-			const controller = new StompController({
-				serviceworker: registration,
-				// Always keep 1 rewrite worker on the ad controller: it shares the same Service Worker
-				// with browsing tabs, so rewriteWorkers: 0 dumps megabytes of Prebid/GPT/RevIQ JS rewriting
-				// and obfuscateCSS() onto the SW's single main thread and stalls every browsing tab.
-				rewriteWorkers: 1,
-				// Ad frames report via AD_BRIDGE_PRE_HOOK / onNavigate; disable STomp's 500ms frame poll loop.
-				...({ pollInterval: 0 } as Record<string, unknown>),
-				serviceWorkers: false,
-				membrane: false,
-				// Isolate proxied X-Real-IP / 0xE5 ad frames into a separate OS renderer process (OOPIF)
-				// so Prebid + GPT + obfuscateDom never contend with Fracital + YouTube's main JS thread.
-				sitePool,
-				transport: {
-					module: TRANSPORT_MODULE,
-					options: [{ wisp: wispURL }],
-					http3: { module: H3_MODULE },
-					webTransport: true,
-					transparentDomains: AD_TRANSPARENT_DOMAINS,
-				},
-				directory: STOMP_DIRECTORY,
-				assets: STOMP_ASSETS,
-				id,
-				codec: "xor",
-				cache: true,
-				adblock: false,
-				obfuscateDom: true,
-				frameBridge: "__frAdBridge",
-				onFrameMessage: data => {
-					if (!data || typeof data !== "object") return;
-					window.postMessage({ ...(data as Record<string, unknown>), __frAd: true, frameId: id }, "*");
-				},
-				names: __STOMP_NAMES__,
-				rules,
-				hooks: {
-					init: {
-						pre: { source: AD_BRIDGE_PRE_HOOK },
-						post: { source: buildAdBridgePostHook(__STOMP_NAMES__.client) },
-					},
-				},
-				onOpen: url => {
-					void openAdUrl(url);
-				},
-				onRequest: logAdRequest,
-				onNavigate: (info, frame) => {
-					const rawUrl = info?.url || "";
-					if (!/^https?:\/\//i.test(rawUrl)) return;
-					try {
-						if (new URL(rawUrl).pathname === AD_FRAME_PATH) {
-							adFrameHome.set(frame, rawUrl);
-							return;
-						}
-					} catch {
-						return;
-					}
-					// If an ad click navigated the ad frame itself (e.g. target="_top" or top.location),
-					// open the destination in a new Fracital tab and restore the ad frame.
-					void openAdUrl(rawUrl);
-					const home = adFrameHome.get(frame);
-					if (home) void frame.go(home).catch(() => undefined);
-					else void frame.back().catch(() => undefined);
-				},
-			});
-
-			try {
-				await controller.wait(15000);
-			} catch (error) {
-				resetStompRegistration();
-				throw error;
-			}
-			useAdStompStore.setState({ status: "ready", controller, frameId: id, clientIp: config.ip, adHost: config.adHost || CANONICAL_AD_HOST });
-			return controller;
-		} catch (error) {
-			adBootPromise = undefined;
-			const message = error instanceof Error ? error.message : String(error);
-			useAdStompStore.setState({ status: "failed", error: message });
-			throw error;
-		}
-	})();
-	return adBootPromise;
-}
-
-export function getAdRequestLog(): readonly RequestEvent[] {
-	return adRequestLog;
 }

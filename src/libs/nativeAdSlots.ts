@@ -6,7 +6,7 @@ import { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec }
 import { IS_LOW_SPEC } from "./device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "./fallbackCards";
 import { adFreeNow } from "./rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdFrame, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
 
 export { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec };
 
@@ -513,10 +513,10 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 		const startStompFrame = () => {
 			if (stompStarted || !state || state.filled || state.fallbackShown || !hostEl.isConnected) return;
 			const cur = useAdStompStore.getState();
-			if (!cur.controller) return;
+			if (!cur.directLoader) return;
 			stompStarted = true;
 			// If a blocked direct OOPIF had already set `src`, swap in a fresh iframe before
-			// handing it to STomp so the failed direct load never interferes with `stFrame.go()`.
+			// handing it to DirectLoader so the failed direct load never interferes.
 			if (directLoadedSrc) {
 				iframe = createCleanIframe();
 				slotWrap.replaceChildren(iframe);
@@ -524,8 +524,7 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			}
 			armFillTimer(28000);
 			const adUrl = buildAdFrameUrl({ slot: spec.revSlot, maxWidth: spec.width, tag });
-			const stFrame = cur.controller.createFrame(iframe);
-			void stFrame.go(adUrl).catch(() => {
+			void mountDirectAdFrame(cur.directLoader, iframe, adUrl).catch(() => {
 				if (state) showFallbackInCard(state);
 			});
 		};
@@ -566,12 +565,12 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 				showFallbackInCard(state);
 			} else if (next.mode === "stomp") {
 				if (IS_LOW_SPEC) showFallbackInCard(state);
-				else if (next.controller) startStompFrame();
+				else if (next.directLoader) startStompFrame();
 			}
 		});
 
 		if (useStompAd) {
-			if (adState.controller) startStompFrame();
+			if (adState.directLoader) startStompFrame();
 			else armFillTimer(32000);
 		} else {
 			directLoadedSrc = true;

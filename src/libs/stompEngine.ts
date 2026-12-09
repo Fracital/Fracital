@@ -84,6 +84,8 @@ export const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
 export const DIRECT_MODULE = `${STOMP_DIRECTORY}${stamped("dr.mjs")}`;
 /** The vendored core.wasm module shared by STomp and DirectLoader. */
 export const CORE_WASM_URL = `${STOMP_DIRECTORY}${STOMP_ASSETS.core}`;
+/** The vendored transport worker script (`tw.<stamp>.js`) for off-main-thread Epoxy + 0xE5. */
+export const TRANSPORT_WORKER_URL = `${STOMP_DIRECTORY}${STOMP_ASSETS.transportWorker}`;
 /** The epoxy transport module (Fracital build), imported by stomp's transport worker, never by a page. */
 export const TRANSPORT_MODULE = `${STOMP_DIRECTORY}${stamped("link.mjs")}`;
 /** stomp-h3 (HTTP/3 over the relay's UDP streams), loaded by the transport worker once an origin offers h3; copied by vite under a neutral name. */
