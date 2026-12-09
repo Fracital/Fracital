@@ -1,12 +1,12 @@
-import { BoltIcon, CalendarDaysIcon, CheckIcon, ClockIcon, FireIcon, GiftIcon, PencilIcon, PlayIcon, PlusIcon, SparklesIcon, StopIcon, TagIcon, TrashIcon, TrophyIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { BoltIcon, CalendarDaysIcon, CheckIcon, ClockIcon, FireIcon, GiftIcon, PencilIcon, PlayIcon, PlusIcon, SparklesIcon, StopIcon, TagIcon, TicketIcon, TrashIcon, TrophyIcon, UsersIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
 import { useHolyAttr } from "../libs/holy-attr";
-import { type AdminPromoCampaign, type AdminPromoCampaignInput, type AdminPromoEntryWinner, adminPromos, describeReward, describeRuleList, PROMO_ACCENTS, PROMO_ACTION_LABELS, PROMO_PRESETS, type PromoActionKind, type PromoDropMode, type PromoRewardType, type PromoStatus, type PromoTrigger } from "../libs/promos";
+import { type AdminPromoCampaign, type AdminPromoCampaignInput, type AdminPromoEntry, type AdminPromoEntryWinner, adminPromos, describeReward, describeRuleList, PROMO_ACCENTS, PROMO_ACTION_LABELS, PROMO_PRESETS, type PromoActionKind, type PromoDropMode, type PromoMode, type PromoRewardType, type PromoStatus, type PromoTrigger } from "../libs/promos";
 
-type DrawerMode = { kind: "edit"; id: string | null } | { kind: "winners"; id: string } | null;
+type DrawerMode = { kind: "edit"; id: string | null } | { kind: "winners"; id: string; tab?: "winners" | "entries" } | null;
 type FulfillFilter = "all" | "pending" | "fulfilled";
 
 const toLocalDatetime = (iso: string | null) => {
@@ -35,6 +35,7 @@ const emptyDraft = (): AdminPromoCampaignInput => ({
 	title: "New Weekend Promo",
 	subtitle: "Complete the goal to unlock your reward!",
 	accent: "#fb74fe",
+	mode: "instant",
 	status: "draft",
 	startsAt: null,
 	endsAt: null,
@@ -55,11 +56,12 @@ const campaignToDraft = (p: AdminPromoCampaign): AdminPromoCampaignInput => ({
 	title: p.title,
 	subtitle: p.subtitle,
 	accent: p.accent,
+	mode: p.mode,
 	status: p.status,
 	startsAt: p.startsAt,
 	endsAt: p.endsAt,
 	slots: p.slots,
-	unlimitedSlots: p.unlimitedSlots,
+	unlimitedSlots: p.mode === "raffle" ? false : p.unlimitedSlots,
 	matchLogic: p.matchLogic,
 	triggers: p.triggers.map(t => ({ ...t })),
 	rewardType: p.rewardType,
@@ -138,7 +140,9 @@ const FulfillmentNoteInput = ({ value, onChange, className }: { value: string; o
 export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; refreshKey: number; onMutate?: () => Promise<void> }) => {
 	const [promos, setPromos] = useState<AdminPromoCampaign[] | null>(null);
 	const [winners, setWinners] = useState<AdminPromoEntryWinner[]>([]);
+	const [entries, setEntries] = useState<AdminPromoEntry[]>([]);
 	const [error, setError] = useState("");
+	const [notice, setNotice] = useState("");
 	const [busy, setBusy] = useState(false);
 
 	const [drawer, setDrawer] = useState<DrawerMode>(null);
@@ -152,6 +156,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 			const res = await adminPromos.list();
 			setPromos(res.promos);
 			setWinners(res.winners);
+			setEntries(res.entries ?? []);
 			setError("");
 		} catch (e) {
 			setError(String((e as Error).message));
@@ -180,10 +185,11 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 	}, [promos, winners]);
 
 	const openCreate = (preset?: AdminPromoCampaignInput) => {
-		setDraft(preset ? { ...preset, triggers: preset.triggers.map(t => ({ ...t })) } : emptyDraft());
+		setDraft(preset ? { ...preset, mode: preset.mode ?? "instant", triggers: preset.triggers.map(t => ({ ...t })) } : emptyDraft());
 		setStep(1);
 		setDrawer({ kind: "edit", id: null });
 		setError("");
+		setNotice("");
 	};
 
 	const openEdit = (p: AdminPromoCampaign) => {
@@ -191,12 +197,14 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 		setStep(1);
 		setDrawer({ kind: "edit", id: p.id });
 		setError("");
+		setNotice("");
 	};
 
-	const openWinners = (promoId: string, filter: FulfillFilter = "all") => {
+	const openWinners = (promoId: string, filter: FulfillFilter = "all", tab: "winners" | "entries" = "winners") => {
 		setFulfillFilter(filter);
-		setDrawer({ kind: "winners", id: promoId });
+		setDrawer({ kind: "winners", id: promoId, tab });
 		setError("");
+		setNotice("");
 	};
 
 	const jumpToPendingDelivery = () => {
@@ -212,8 +220,11 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 		setBusy(true);
 		setError("");
 		try {
+			const mode: PromoMode = draft.mode === "raffle" ? "raffle" : "instant";
 			const payload: AdminPromoCampaignInput = {
 				...draft,
+				mode,
+				unlimitedSlots: mode === "raffle" ? false : draft.unlimitedSlots,
 				title: draft.title.trim(),
 				subtitle: draft.subtitle.trim(),
 				status: statusOverride ?? draft.status,
@@ -235,13 +246,38 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 		}
 	};
 
-	const runAction = async (work: Promise<unknown>) => {
+	const runAction = async (work: Promise<unknown>, successMessage?: string) => {
 		setBusy(true);
 		setError("");
+		setNotice("");
 		try {
 			await work;
 			await load();
 			await onMutate?.();
+			if (successMessage) setNotice(successMessage);
+		} catch (e) {
+			setError(String((e as Error).message));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const drawRaffleWinners = async (promo: AdminPromoCampaign, count?: number) => {
+		const eligible = entries.filter(e => e.promoId === promo.id && !e.won).length;
+		const remaining = Math.max(0, promo.slots - promo.winnerCount);
+		const target = Math.min(count ?? remaining, remaining, eligible);
+		if (target <= 0) return;
+		const willClose = promo.winnerCount + target >= promo.slots;
+		if (!confirm(`Draw ${target} random ${target === 1 ? "winner" : "winners"} from ${eligible} eligible ${eligible === 1 ? "entrant" : "entrants"} for "${promo.title}"?${willClose ? " This will close the giveaway." : ""}`)) return;
+		setBusy(true);
+		setError("");
+		setNotice("");
+		try {
+			const res = await adminPromos.drawWinners(promo.id, { count: target });
+			await load();
+			await onMutate?.();
+			setDrawer({ kind: "winners", id: promo.id, tab: "winners" });
+			setNotice(`Drew ${res.drawn} random ${res.drawn === 1 ? "winner" : "winners"}!`);
 		} catch (e) {
 			setError(String((e as Error).message));
 		} finally {
@@ -267,6 +303,9 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 	}
 
 	const drawerPromo = drawer?.id ? (promos.find(p => p.id === drawer.id) ?? null) : null;
+	const drawerTab = drawer?.kind === "winners" ? (drawer.tab ?? "winners") : "winners";
+	const drawerEntries = drawer?.kind === "winners" ? entries.filter(e => e.promoId === drawer.id) : [];
+	const drawerEligibleCount = drawerEntries.filter(e => !e.won).length;
 	const drawerWinners =
 		drawer?.kind === "winners"
 			? winners.filter(w => {
@@ -313,6 +352,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 			</div>
 
 			{error && <div className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${dark ? "bg-red-500/12 border-red-500/30 text-red-300" : "bg-red-500/10 border-red-600/25 text-red-700"}`}>{error}</div>}
+			{notice && <div className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${dark ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-300" : "bg-emerald-500/10 border-emerald-600/25 text-emerald-700"}`}>{notice}</div>}
 
 			{/* Command Table + Slide-Over Drawer */}
 			<div className={`grid grid-cols-1 gap-4 items-start ${drawer ? "@tab-xl/tab:grid-cols-[1.15fr_0.85fr]" : ""}`}>
@@ -350,8 +390,9 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 						) : (
 							promos.map(p => {
 								const selected = drawer?.id === p.id;
+								const isRaffle = p.mode === "raffle";
 								const pct = p.unlimitedSlots ? 100 : Math.min(100, Math.round((p.winnerCount / Math.max(1, p.slots)) * 100));
-								const ruleText = describeRuleList(p.triggers, p.matchLogic);
+								const ruleText = describeRuleList(p.triggers, p.matchLogic, p.mode);
 								const rewardText = describeReward(p);
 								return (
 									<div key={p.id} className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 duration-150 ${selected ? (dark ? "bg-[#ffffff0d]" : "bg-[#00000008]") : dark ? "hover:bg-[#ffffff06]" : "hover:bg-[#00000004]"}`}>
@@ -359,11 +400,17 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											<div className="flex items-center gap-2 flex-wrap">
 												<span className="size-2.5 rounded-full shrink-0" style={{ background: p.accent }} />
 												<span className="font-extrabold text-sm">{p.title}</span>
+												{isRaffle && (
+													<span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${dark ? "bg-purple-500/20 text-purple-300" : "bg-purple-500/12 text-purple-700"}`}>
+														<TicketIcon className="size-3" />
+														<HolyText text="Giveaway" />
+													</span>
+												)}
 												<span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${statusPillCls(p.status, dark)}`}>
 													<HolyText text={statusLabel(p.status)} />
 												</span>
 												{p.pendingFulfillment > 0 && (
-													<button type="button" onClick={() => openWinners(p.id, "pending")} className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${dark ? "bg-amber-500/20 text-amber-300" : "bg-amber-500/15 text-amber-700"}`}>
+													<button type="button" onClick={() => openWinners(p.id, "pending", "winners")} className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${dark ? "bg-amber-500/20 text-amber-300" : "bg-amber-500/15 text-amber-700"}`}>
 														<HolyRich>
 															<HolyDynamic>{p.pendingFulfillment}</HolyDynamic> to deliver
 														</HolyRich>
@@ -386,18 +433,26 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											)}
 										</div>
 
-										<div className="w-28 shrink-0">
+										<div className="w-32 shrink-0">
 											<div className="flex justify-between text-[11px] text-(--text-tertiary) tabular-nums mb-1">
-												<HolyText text="Slots" />
-												<span>{p.unlimitedSlots ? `${p.winnerCount} won` : `${p.winnerCount}/${p.slots}`}</span>
+												<HolyText text={isRaffle ? "Drawn" : "Slots"} />
+												<span>{isRaffle ? `${p.winnerCount}/${p.slots} · ${p.entryCount} in` : p.unlimitedSlots ? `${p.winnerCount} won` : `${p.winnerCount}/${p.slots}`}</span>
 											</div>
 											<div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000012]"}`}>
 												<div className="h-full rounded-full duration-300" style={{ width: `${pct}%`, background: p.accent }} />
 											</div>
 										</div>
 
-										<div className="flex items-center gap-1.5 shrink-0">
-											<Btn dark={dark} onClick={() => openWinners(p.id)}>
+										<div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+											{isRaffle && (
+												<Btn dark={dark} onClick={() => openWinners(p.id, "all", "entries")}>
+													<UsersIcon className="size-3.5 opacity-80" />
+													<HolyRich>
+														Entries (<HolyDynamic>{p.entryCount}</HolyDynamic>)
+													</HolyRich>
+												</Btn>
+											)}
+											<Btn dark={dark} onClick={() => openWinners(p.id, "all", "winners")}>
 												<TrophyIcon className="size-3.5 opacity-80" />
 												<HolyRich>
 													Winners (<HolyDynamic>{p.winnerCount}</HolyDynamic>)
@@ -477,6 +532,42 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 						{/* Step 1: Basics & Schedule */}
 						{step === 1 && (
 							<div className="flex flex-col gap-3">
+								<div className="flex flex-col gap-1.5">
+									<HolyText className="text-xs font-semibold text-(--text-secondary)" text="Promo mode" />
+									<div className="grid grid-cols-1 @tab-sm/tab:grid-cols-2 gap-2">
+										{(
+											[
+												["instant", "Instant Win", "First users to qualify win right away"],
+												["raffle", "Giveaway / Raffle", "Users enter; you draw random winner(s)"],
+											] as const
+										).map(([m, label, desc]) => {
+											const activeMode = (draft.mode ?? "instant") === m;
+											return (
+												<button
+													key={m}
+													type="button"
+													onClick={() =>
+														setDraft(d => ({
+															...d,
+															mode: m,
+															unlimitedSlots: m === "raffle" ? false : d.unlimitedSlots,
+															triggers: m === "raffle" && !drawer.id && d.triggers.length === 1 && d.triggers[0].type === "action" && d.triggers[0].action === "songs_played" && d.triggers[0].target === 25 ? [{ type: "drop", claimMode: "checkin" }] : d.triggers,
+															slots: m === "raffle" && !drawer.id && d.slots === 20 ? 1 : d.slots,
+														}))
+													}
+													className={`text-left p-2.5 rounded-xl border cursor-pointer duration-150 ${activeMode ? "bg-(--accent)/15 border-(--accent)" : dark ? "bg-[#ffffff07] border-[#ffffff16] hover:bg-[#ffffff10]" : "bg-[#00000004] border-[#00000014] hover:bg-[#0000000a]"}`}
+												>
+													<div className="flex items-center gap-1.5 text-xs font-extrabold">
+														{m === "raffle" ? <TicketIcon className="size-3.5 shrink-0" /> : <TrophyIcon className="size-3.5 shrink-0" />}
+														<HolyText text={label} />
+													</div>
+													<HolyText className="text-[11px] text-(--text-tertiary) mt-0.5 block" text={desc} />
+												</button>
+											);
+										})}
+									</div>
+								</div>
+
 								<label className="flex flex-col gap-1 text-xs">
 									<HolyText className="font-semibold text-(--text-secondary)" text="Promo title" />
 									<input ref={titleAttr.ref} {...titleAttr.placeholder} type="text" value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} className={`${inputCls} font-semibold`} />
@@ -517,12 +608,14 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 
 								<div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
 									<div className="flex items-center gap-2">
-										<HolyText className="font-semibold text-(--text-secondary)" text="Winner slots" />
-										<input type="number" min={1} max={100000} disabled={draft.unlimitedSlots} value={draft.slots} onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))} className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`} />
-										<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
-											<input type="checkbox" checked={draft.unlimitedSlots} onChange={e => setDraft(d => ({ ...d, unlimitedSlots: e.target.checked }))} />
-											<HolyText text="Unlimited" />
-										</label>
+										<HolyText className="font-semibold text-(--text-secondary)" text={draft.mode === "raffle" ? "Winners to draw" : "Winner slots"} />
+										<input type="number" min={1} max={100000} disabled={draft.mode !== "raffle" && draft.unlimitedSlots} value={draft.slots} onChange={e => setDraft(d => ({ ...d, slots: Math.max(1, Number(e.target.value) || 1) }))} className={`${inputCls} w-20 font-bold tabular-nums disabled:opacity-40`} />
+										{draft.mode !== "raffle" && (
+											<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
+												<input type="checkbox" checked={draft.unlimitedSlots} onChange={e => setDraft(d => ({ ...d, unlimitedSlots: e.target.checked }))} />
+												<HolyText text="Unlimited" />
+											</label>
+										)}
 									</div>
 									<label className="inline-flex items-center gap-1.5 cursor-pointer text-(--text-secondary)">
 										<input type="checkbox" checked={draft.showOnHome} onChange={e => setDraft(d => ({ ...d, showOnHome: e.target.checked }))} />
@@ -535,8 +628,9 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 						{/* Step 2: Rules & Triggers */}
 						{step === 2 && (
 							<div className="flex flex-col gap-3">
+								{draft.mode === "raffle" && <HolyText className="text-[11px] text-(--text-tertiary)" text="Anyone who meets these rules can enter the drawing. Keep Timed Drop (check-in) for 1-click entry, or add streak/activity goals." />}
 								<div className="flex items-center justify-between gap-2 text-xs">
-									<HolyText className="font-semibold text-(--text-secondary)" text="Trigger conditions" />
+									<HolyText className="font-semibold text-(--text-secondary)" text={draft.mode === "raffle" ? "Entry requirements" : "Trigger conditions"} />
 									<div className="flex items-center gap-1">
 										<HolyText className="text-(--text-tertiary) mr-1" text="Match:" />
 										{(["all", "any"] as const).map(logic => (
@@ -599,7 +693,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 												<div className="flex flex-wrap items-center gap-2 text-xs">
 													<HolyText className="text-(--text-secondary)" text="Qualification:" />
 													<select value={t.claimMode} onChange={e => updateTrigger(idx, { type: "drop", claimMode: e.target.value as PromoDropMode })} className={`${inputCls} font-semibold`}>
-														<option value="checkin">Click "Claim" while window is open</option>
+														<option value="checkin">{draft.mode === "raffle" ? 'Click "Enter giveaway" while open' : 'Click "Claim" while window is open'}</option>
 														<option value="signup">New accounts signed up during window</option>
 													</select>
 												</div>
@@ -721,15 +815,15 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 									>
 										<div className="min-w-0">
 											<div className="flex items-center gap-1.5 flex-wrap">
-												<span style={{ color: draft.accent }}>{rewardIcon(draft.rewardType)}</span>
+												<span style={{ color: draft.accent }}>{draft.mode === "raffle" ? <TicketIcon className="size-3.5 shrink-0" /> : rewardIcon(draft.rewardType)}</span>
 												<span className="font-extrabold text-sm">{draft.title.trim() || "Untitled Promo"}</span>
 												<span className="px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: `${draft.accent}28`, color: draft.accent }}>
-													{draft.unlimitedSlots ? "Unlimited spots" : `${draft.slots} spots`}
+													{draft.mode === "raffle" ? `Giveaway · ${draft.slots} ${draft.slots === 1 ? "winner" : "winners"}` : draft.unlimitedSlots ? "Unlimited spots" : `${draft.slots} spots`}
 												</span>
 											</div>
-											<p className="text-xs text-(--text-secondary) mt-1">{draft.subtitle.trim() || `${describeRuleList(draft.triggers, draft.matchLogic)} to win ${describeReward(draft)}.`}</p>
+											<p className="text-xs text-(--text-secondary) mt-1">{draft.subtitle.trim() || `${describeRuleList(draft.triggers, draft.matchLogic, draft.mode ?? "instant")} to win ${describeReward(draft)}.`}</p>
 											<div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
-												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff10]" : "bg-[#0000000a]"}`}>{describeRuleList(draft.triggers, draft.matchLogic)}</span>
+												<span className={`px-2 py-0.5 rounded-md font-semibold ${dark ? "bg-[#ffffff10]" : "bg-[#0000000a]"}`}>{describeRuleList(draft.triggers, draft.matchLogic, draft.mode ?? "instant")}</span>
 												<span className="text-(--text-tertiary)">→</span>
 												<span className="px-2 py-0.5 rounded-md font-bold" style={{ background: `${draft.accent}24`, color: draft.accent }}>
 													{describeReward(draft)}
@@ -737,7 +831,7 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 											</div>
 										</div>
 										<span className="px-2.5 py-1.5 rounded-lg text-xs font-extrabold shrink-0" style={{ background: draft.accent, color: "#120f17" }}>
-											<HolyText text={draft.triggers.some(t => t.type === "drop") ? "Claim" : "Progress"} />
+											<HolyText text={draft.mode === "raffle" ? (draft.triggers.some(t => t.type === "drop" && t.claimMode === "checkin") ? "Enter giveaway" : "How to enter") : draft.triggers.some(t => t.type === "drop") ? "Claim" : "Progress"} />
 										</span>
 									</div>
 								</div>
@@ -748,14 +842,16 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 										<div className="flex items-center justify-between text-xs">
 											<span className="font-bold">{draft.title.trim() || "Untitled Promo"}</span>
 											<span className="font-bold tabular-nums" style={{ color: draft.accent }}>
-												65%
+												{draft.mode === "raffle" ? `${draft.slots} ${draft.slots === 1 ? "winner" : "winners"}` : "65%"}
 											</span>
 										</div>
-										<div className={`h-2 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000012]"}`}>
-											<div className="h-full rounded-full" style={{ width: "65%", background: draft.accent }} />
-										</div>
+										{draft.mode !== "raffle" && (
+											<div className={`h-2 rounded-full overflow-hidden ${dark ? "bg-[#ffffff14]" : "bg-[#00000012]"}`}>
+												<div className="h-full rounded-full" style={{ width: "65%", background: draft.accent }} />
+											</div>
+										)}
 										<div className="flex items-center justify-between text-[11px] text-(--text-secondary)">
-											<span>{describeRuleList(draft.triggers, draft.matchLogic)}</span>
+											<span>{describeRuleList(draft.triggers, draft.matchLogic, draft.mode ?? "instant")}</span>
 											<span className="font-semibold text-(--text-primary)">{describeReward(draft)}</span>
 										</div>
 									</div>
@@ -789,13 +885,13 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 					</Panel>
 				)}
 
-				{/* Slide-Over Winners & Prize Fulfillment Drawer */}
+				{/* Slide-Over Winners, Entries & Prize Fulfillment Drawer */}
 				{drawer?.kind === "winners" && drawerPromo && (
 					<Panel dark={dark} flush className="border-(--accent)/35 shadow-xl">
 						<div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b ${dark ? "border-[#ffffff14]" : "border-[#00000014]"}`}>
 							<div className="min-w-0">
 								<div className="text-sm font-extrabold truncate">
-									<HolyText text="Winners" /> · {drawerPromo.title}
+									<HolyText text={drawerPromo.mode === "raffle" ? "Giveaway" : "Winners"} /> · {drawerPromo.title}
 								</div>
 								<div className="text-xs text-(--text-tertiary)">{describeReward(drawerPromo)}</div>
 							</div>
@@ -805,24 +901,115 @@ export const AdminPromos = ({ dark, refreshKey, onMutate }: { dark: boolean; ref
 							</Btn>
 						</div>
 
-						<div className={`flex items-center gap-1 px-4 py-2 border-b text-xs ${dark ? "border-[#ffffff12] bg-[#ffffff05]" : "border-[#00000010] bg-[#00000003]"}`}>
-							{(
-								[
-									["all", "All"],
-									["pending", "Needs delivery"],
-									["fulfilled", "Fulfilled"],
-								] as const
-							).map(([f, label]) => (
-								<button key={f} type="button" onClick={() => setFulfillFilter(f)} className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${fulfillFilter === f ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
-									<HolyText text={label} />
-								</button>
-							))}
-						</div>
+						{drawerPromo.mode === "raffle" && (
+							<div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b text-xs ${dark ? "border-[#ffffff14] bg-purple-500/8" : "border-[#00000012] bg-purple-500/6"}`}>
+								<div className="flex flex-col">
+									<HolyRich className="font-bold">
+										<HolyDynamic>{drawerEntries.length}</HolyDynamic> total entries · <HolyDynamic>{drawerEligibleCount}</HolyDynamic> eligible
+									</HolyRich>
+									<HolyRich className="text-[11px] text-(--text-tertiary)">
+										<HolyDynamic>{drawerPromo.winnerCount}</HolyDynamic> of <HolyDynamic>{drawerPromo.slots}</HolyDynamic> winners drawn
+									</HolyRich>
+								</div>
+								<div className="flex items-center gap-1.5">
+									{drawerPromo.winnerCount < drawerPromo.slots ? (
+										<>
+											{drawerPromo.slots - drawerPromo.winnerCount > 1 && drawerEligibleCount > 0 && (
+												<Btn dark={dark} kind="secondary" disabled={busy || drawerEligibleCount === 0} onClick={() => void drawRaffleWinners(drawerPromo, 1)}>
+													<TicketIcon className="size-3.5" />
+													<HolyText text="Draw 1" />
+												</Btn>
+											)}
+											<Btn dark={dark} kind="primary" disabled={busy || drawerEligibleCount === 0} onClick={() => void drawRaffleWinners(drawerPromo)}>
+												<TicketIcon className="size-3.5" />
+												<HolyRich>
+													Draw <HolyDynamic>{Math.min(drawerPromo.slots - drawerPromo.winnerCount, Math.max(1, drawerEligibleCount))}</HolyDynamic> random
+												</HolyRich>
+											</Btn>
+										</>
+									) : (
+										<span className={`px-2 py-1 rounded-md text-[11px] font-bold ${dark ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-500/12 text-emerald-700"}`}>
+											<HolyText text="All winners drawn" />
+										</span>
+									)}
+								</div>
+							</div>
+						)}
+
+						{drawerPromo.mode === "raffle" && (
+							<div className={`flex items-center gap-1 px-4 py-2 border-b text-xs ${dark ? "border-[#ffffff12] bg-[#ffffff06]" : "border-[#00000010] bg-[#00000004]"}`}>
+								{(
+									[
+										["winners", `Winners (${drawerPromo.winnerCount})`],
+										["entries", `Entries (${drawerEntries.length})`],
+									] as const
+								).map(([t, label]) => (
+									<button key={t} type="button" onClick={() => setDrawer({ kind: "winners", id: drawerPromo.id, tab: t })} className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${drawerTab === t ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
+										{label}
+									</button>
+								))}
+							</div>
+						)}
+
+						{drawerTab === "winners" && (
+							<div className={`flex items-center gap-1 px-4 py-2 border-b text-xs ${dark ? "border-[#ffffff12] bg-[#ffffff05]" : "border-[#00000010] bg-[#00000003]"}`}>
+								{(
+									[
+										["all", "All"],
+										["pending", "Needs delivery"],
+										["fulfilled", "Fulfilled"],
+									] as const
+								).map(([f, label]) => (
+									<button key={f} type="button" onClick={() => setFulfillFilter(f)} className={`px-2.5 py-1 rounded-md font-bold cursor-pointer duration-150 ${fulfillFilter === f ? (dark ? "bg-white text-black" : "bg-black text-white") : "text-(--text-secondary) hover:text-(--text-primary)"}`}>
+										<HolyText text={label} />
+									</button>
+								))}
+							</div>
+						)}
 
 						<div className={`divide-y max-h-[540px] overflow-auto ${dark ? "divide-[#ffffff12]" : "divide-[#00000012]"}`}>
-							{drawerWinners.length === 0 ? (
+							{drawerTab === "entries" ? (
+								drawerEntries.length === 0 ? (
+									<div className="p-6 text-center">
+										<HolyText className="text-xs text-(--text-tertiary)" text="No entries yet." />
+									</div>
+								) : (
+									drawerEntries.map(e => (
+										<div key={`${e.promoId}:${e.userId}`} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+											<div className="min-w-0">
+												<div className="flex items-center gap-1.5 flex-wrap">
+													<span className="font-bold text-xs">{e.name}</span>
+													{e.username && <span className="text-xs text-(--text-tertiary)">@{e.username}</span>}
+													{e.won && (
+														<span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${dark ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-500/12 text-emerald-700"}`}>
+															<HolyText text="Winner" />
+														</span>
+													)}
+												</div>
+												<div className="text-[11px] text-(--text-tertiary)">
+													{e.email} · Entered {ago(e.enteredAt)}
+													{e.progressSummary ? ` · ${e.progressSummary}` : ""}
+												</div>
+											</div>
+											{!e.won && (
+												<Btn
+													dark={dark}
+													kind="danger"
+													disabled={busy}
+													onClick={() => {
+														if (!confirm(`Remove ${e.name}'s entry from "${drawerPromo.title}"?`)) return;
+														void runAction(adminPromos.removeEntry(e.promoId, e.userId), "Entry removed.");
+													}}
+												>
+													<HolyText text="Remove" />
+												</Btn>
+											)}
+										</div>
+									))
+								)
+							) : drawerWinners.length === 0 ? (
 								<div className="p-6 text-center">
-									<HolyText className="text-xs text-(--text-tertiary)" text="No winners match this filter yet." />
+									<HolyText className="text-xs text-(--text-tertiary)" text={drawerPromo.mode === "raffle" ? "No winners drawn yet. Click Draw random above when ready." : "No winners match this filter yet."} />
 								</div>
 							) : (
 								drawerWinners.map(w => {

@@ -1,6 +1,7 @@
 /** Pure, environment-agnostic types, helpers, and presets shared by the server and client Promo Creator. */
 
 export type PromoStatus = "draft" | "scheduled" | "running" | "ended";
+export type PromoMode = "instant" | "raffle";
 export type PromoMatchLogic = "all" | "any";
 export type PromoRewardType = "premium" | "badge" | "custom";
 export type PromoActionKind = "songs_played" | "games_played" | "comments_posted" | "store_published" | "account_linked";
@@ -13,6 +14,7 @@ export interface AdminPromoCampaign {
 	title: string;
 	subtitle: string;
 	accent: string;
+	mode: PromoMode;
 	status: PromoStatus;
 	active: boolean;
 	filled: boolean;
@@ -29,6 +31,7 @@ export interface AdminPromoCampaign {
 	customTitle: string | null;
 	customInstructions: string | null;
 	showOnHome: boolean;
+	entryCount: number;
 	winnerCount: number;
 	pendingFulfillment: number;
 	createdAt: string;
@@ -39,6 +42,7 @@ export interface AdminPromoCampaignInput {
 	title: string;
 	subtitle: string;
 	accent: string;
+	mode?: PromoMode;
 	status?: PromoStatus;
 	startsAt: string | null;
 	endsAt: string | null;
@@ -53,6 +57,18 @@ export interface AdminPromoCampaignInput {
 	customTitle: string | null;
 	customInstructions: string | null;
 	showOnHome: boolean;
+}
+
+export interface AdminPromoEntry {
+	promoId: string;
+	userId: string;
+	enteredAt: string;
+	name: string;
+	email: string;
+	username: string | null;
+	streak: number;
+	progressSummary: string | null;
+	won: boolean;
 }
 
 export interface AdminPromoEntryWinner {
@@ -78,6 +94,7 @@ export interface PublicPromoSummary {
 	title: string;
 	subtitle: string;
 	accent: string;
+	mode: PromoMode;
 	rewardType: PromoRewardType;
 	rewardDays: number;
 	rewardLabel: string;
@@ -86,6 +103,7 @@ export interface PublicPromoSummary {
 	slots: number;
 	unlimitedSlots: boolean;
 	slotsLeft: number | null;
+	entryCount: number;
 	endsAt: string | null;
 	/** Legacy streak fields for backwards compatibility with older clients. */
 	need: number;
@@ -104,6 +122,7 @@ export interface UserPromoState {
 	title: string;
 	subtitle: string;
 	accent: string;
+	mode: PromoMode;
 	rewardType: PromoRewardType;
 	rewardLabel: string;
 	customInstructions: string | null;
@@ -112,7 +131,11 @@ export interface UserPromoState {
 	slots: number;
 	unlimitedSlots: boolean;
 	slotsLeft: number | null;
+	entryCount: number;
 	endsAt: string | null;
+	ended: boolean;
+	entered: boolean;
+	enteredAt: string | null;
 	won: boolean;
 	wonAt: string | null;
 	fulfilled: boolean;
@@ -130,7 +153,7 @@ export const PROMO_ACTION_LABELS: Record<PromoActionKind, string> = {
 
 export const PROMO_ACCENTS = ["#fb74fe", "#fbbf24", "#38bdf8", "#34d399", "#f87171", "#a78bfa"] as const;
 
-export function describeTrigger(t: PromoTrigger): string {
+export function describeTrigger(t: PromoTrigger, mode: PromoMode = "instant"): string {
 	switch (t.type) {
 		case "streak":
 			return `${t.days}-day streak`;
@@ -139,13 +162,13 @@ export function describeTrigger(t: PromoTrigger): string {
 		case "action":
 			return `${t.target} ${PROMO_ACTION_LABELS[t.action] ?? t.action}`;
 		case "drop":
-			return t.claimMode === "signup" ? "Sign up during window" : "Check in during window";
+			return t.claimMode === "signup" ? "Sign up during window" : mode === "raffle" ? "Enter during window" : "Check in during window";
 	}
 }
 
-export function describeRuleList(triggers: PromoTrigger[], matchLogic: PromoMatchLogic): string {
+export function describeRuleList(triggers: PromoTrigger[], matchLogic: PromoMatchLogic, mode: PromoMode = "instant"): string {
 	if (!triggers.length) return "No trigger set";
-	return triggers.map(describeTrigger).join(matchLogic === "any" ? " or " : " + ");
+	return triggers.map(t => describeTrigger(t, mode)).join(matchLogic === "any" ? " or " : " + ");
 }
 
 export function describeReward(p: Pick<AdminPromoCampaignInput, "rewardType" | "rewardDays" | "badgeTitle" | "customTitle">): string {
@@ -155,6 +178,30 @@ export function describeReward(p: Pick<AdminPromoCampaignInput, "rewardType" | "
 }
 
 export const PROMO_PRESETS: { id: string; label: string; data: AdminPromoCampaignInput }[] = [
+	{
+		id: "raffle-giveaway",
+		label: "Enter-to-Win Giveaway",
+		data: {
+			title: "1,000 Robux Giveaway",
+			subtitle: "Enter before the giveaway closes for a chance to win 1,000 Robux!",
+			accent: "#a78bfa",
+			mode: "raffle",
+			status: "draft",
+			startsAt: null,
+			endsAt: null,
+			slots: 1,
+			unlimitedSlots: false,
+			matchLogic: "all",
+			triggers: [{ type: "drop", claimMode: "checkin" }],
+			rewardType: "custom",
+			rewardDays: 30,
+			badgeTitle: null,
+			badgeColor: "#a78bfa",
+			customTitle: "1,000 Robux Gift Code",
+			customInstructions: "Enter your Discord tag or Roblox username so we can send your prize.",
+			showOnHome: true,
+		},
+	},
 	{
 		id: "robux-sprint",
 		label: "Robux Listening Sprint",

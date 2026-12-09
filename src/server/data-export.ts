@@ -65,7 +65,7 @@ export async function buildExport(pool: Pool, userId: string): Promise<Record<st
 		rows(pool, table("artist_members"), userId),
 		rows(pool, table("artist_claims"), userId),
 	]);
-	const [streak, promoWins] = await Promise.all([one("select current, best, last_day from fracital_streaks where user_id = $1"), rows(pool, table("fracital_promo_winners"), userId)]);
+	const [streak, promoWins, promoEntries] = await Promise.all([one("select current, best, last_day from fracital_streaks where user_id = $1"), rows(pool, table("fracital_promo_winners"), userId), rows(pool, table("fracital_promo_entries"), userId)]);
 	return {
 		about: `Everything Fracital stored about your account, as of its deletion. Kept for ${EXPORT_DAYS} days after deletion, then erased.`,
 		exported_at: new Date().toISOString(),
@@ -88,6 +88,7 @@ export async function buildExport(pool: Pool, userId: string): Promise<Record<st
 		artist_claims: artistClaims,
 		streak,
 		promo_wins: promoWins,
+		promo_entries: promoEntries,
 	};
 }
 

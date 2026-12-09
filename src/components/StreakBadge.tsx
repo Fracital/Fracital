@@ -1,4 +1,4 @@
-import { FireIcon, GiftIcon, SparklesIcon, TagIcon, XMarkIcon } from "@heroicons/react/24/solid";
+import { CheckCircleIcon, FireIcon, GiftIcon, SparklesIcon, TagIcon, TicketIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { useEffect, useState } from "react";
 import { meFetch } from "../libs/auth";
@@ -85,6 +85,7 @@ export const StreakCard = () => {
 	const streak = useStreakStore(state => state.streak);
 	const [promos, setPromos] = useState<UserPromoState[]>([]);
 	const [claimingId, setClaimingId] = useState<string | null>(null);
+	const [claimError, setClaimError] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (!streak) return;
@@ -99,9 +100,12 @@ export const StreakCard = () => {
 
 	const claim = async (id: string) => {
 		setClaimingId(id);
+		setClaimError(null);
 		try {
 			const res = await userPromos.claim(id);
 			if (res.promo) setPromos(list => list.map(item => (item.id === id ? res.promo! : item)));
+		} catch (e) {
+			setClaimError(String((e as Error).message || "Could not complete request"));
 		} finally {
 			setClaimingId(null);
 		}
@@ -132,55 +136,90 @@ export const StreakCard = () => {
 					</span>
 				</div>
 			)}
-			{promos.map(p => (
-				<div key={p.id} className="flex flex-col gap-2 p-3 rounded-xl bg-(--secondary) border" style={{ borderColor: `${p.accent}40` }}>
-					<div className="flex items-center justify-between gap-2 flex-wrap">
-						<div className="flex items-center gap-1.5 min-w-0">
-							<span className="size-2 rounded-full shrink-0" style={{ background: p.accent }} />
-							<span className="text-sm font-bold truncate">{p.title}</span>
-						</div>
-						<span className="text-xs font-bold shrink-0" style={{ color: p.accent }}>
-							{p.rewardLabel}
-						</span>
-					</div>
-					{p.subtitle && <p className="text-xs text-(--text-secondary)">{p.subtitle}</p>}
-					{p.won ? (
-						<div className="flex flex-col gap-1">
-							<HolyRich className="text-xs font-semibold text-emerald-400">You won! {p.rewardType === "custom" ? (p.fulfilled ? "Prize delivered." : "Prize pending delivery.") : "Reward applied to your account."}</HolyRich>
-							{p.rewardType === "custom" && <PromoContactForm promo={p} onSaved={next => setPromos(list => list.map(item => (item.id === p.id ? next : item)))} />}
-						</div>
-					) : (
-						<>
-							<div className="flex flex-col gap-1.5">
-								{p.triggers.map((t, idx) => {
-									const pct = Math.min(100, Math.round((t.current / Math.max(1, t.target)) * 100));
-									return (
-										<div key={`${t.trigger.type}-${idx}`} className="flex flex-col gap-1">
-											<div className="flex items-center justify-between text-xs text-(--text-secondary)">
-												<span>{t.label}</span>
-												<span className="tabular-nums font-semibold">
-													{t.current}/{t.target}
-												</span>
-											</div>
-											<span className="h-1.5 rounded-full bg-(--tertiary) overflow-hidden">
-												<span style={{ width: `${pct}%`, background: p.accent }} className="block h-full rounded-full" />
-											</span>
-										</div>
-									);
-								})}
-							</div>
-							<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
-								<span>{p.unlimitedSlots ? "Unlimited spots" : `${p.slotsLeft ?? 0} of ${p.slots} spots left`}</span>
-								{p.canClaim && (
-									<button type="button" disabled={claimingId === p.id} onClick={() => void claim(p.id)} className="px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50" style={{ background: p.accent, color: "#120f17" }}>
-										<HolyText text={claimingId === p.id ? "Claiming…" : "Claim reward"} />
-									</button>
+			{claimError && <span className="text-xs font-semibold text-red-400">{claimError}</span>}
+			{promos.map(p => {
+				const isRaffle = p.mode === "raffle";
+				const visibleTriggers = isRaffle && p.triggers.length === 1 && p.triggers[0].trigger.type === "drop" && p.triggers[0].trigger.claimMode === "checkin" ? [] : p.triggers;
+				return (
+					<div key={p.id} className="flex flex-col gap-2 p-3 rounded-xl bg-(--secondary) border" style={{ borderColor: `${p.accent}40` }}>
+						<div className="flex items-center justify-between gap-2 flex-wrap">
+							<div className="flex items-center gap-1.5 min-w-0">
+								<span className="size-2 rounded-full shrink-0" style={{ background: p.accent }} />
+								<span className="text-sm font-bold truncate">{p.title}</span>
+								{isRaffle && (
+									<span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0" style={{ background: `${p.accent}24`, color: p.accent }}>
+										<HolyText text="Giveaway" />
+									</span>
 								)}
 							</div>
-						</>
-					)}
-				</div>
-			))}
+							<span className="text-xs font-bold shrink-0" style={{ color: p.accent }}>
+								{p.rewardLabel}
+							</span>
+						</div>
+						{p.subtitle && <p className="text-xs text-(--text-secondary)">{p.subtitle}</p>}
+						{p.won ? (
+							<div className="flex flex-col gap-1">
+								<HolyRich className="text-xs font-semibold text-emerald-400">You won! {p.rewardType === "custom" ? (p.fulfilled ? "Prize delivered." : "Prize pending delivery.") : "Reward applied to your account."}</HolyRich>
+								{p.rewardType === "custom" && <PromoContactForm promo={p} onSaved={next => setPromos(list => list.map(item => (item.id === p.id ? next : item)))} />}
+							</div>
+						) : isRaffle && p.entered ? (
+							<div className="flex flex-col gap-1">
+								<div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+									<CheckCircleIcon className="size-4 shrink-0" />
+									<HolyText text={p.ended ? ((p.slotsLeft ?? 0) === 0 ? "Giveaway ended — winners have been drawn." : "Entries closed — you're in the drawing!") : "You're entered in the giveaway!"} />
+								</div>
+								<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
+									<HolyRich>
+										<HolyDynamic>{p.slots}</HolyDynamic> {p.slots === 1 ? "winner" : "winners"} · <HolyDynamic>{p.entryCount}</HolyDynamic> entered
+									</HolyRich>
+									{p.endsAt && !p.ended && (
+										<HolyRich>
+											Ends <HolyDynamic>{dateText(p.endsAt)}</HolyDynamic>
+										</HolyRich>
+									)}
+								</div>
+							</div>
+						) : (
+							<>
+								{visibleTriggers.length > 0 && (
+									<div className="flex flex-col gap-1.5">
+										{visibleTriggers.map((t, idx) => {
+											const pct = Math.min(100, Math.round((t.current / Math.max(1, t.target)) * 100));
+											return (
+												<div key={`${t.trigger.type}-${idx}`} className="flex flex-col gap-1">
+													<div className="flex items-center justify-between text-xs text-(--text-secondary)">
+														<span>{t.label}</span>
+														<span className="tabular-nums font-semibold">
+															{t.current}/{t.target}
+														</span>
+													</div>
+													<span className="h-1.5 rounded-full bg-(--tertiary) overflow-hidden">
+														<span style={{ width: `${pct}%`, background: p.accent }} className="block h-full rounded-full" />
+													</span>
+												</div>
+											);
+										})}
+									</div>
+								)}
+								<div className="flex items-center justify-between gap-2 text-xs text-(--text-tertiary)">
+									{isRaffle ? (
+										<HolyRich>
+											<HolyDynamic>{p.slots}</HolyDynamic> {p.slots === 1 ? "winner" : "winners"} · <HolyDynamic>{p.entryCount}</HolyDynamic> entered
+										</HolyRich>
+									) : (
+										<span>{p.unlimitedSlots ? "Unlimited spots" : `${p.slotsLeft ?? 0} of ${p.slots} spots left`}</span>
+									)}
+									{p.canClaim && (
+										<button type="button" disabled={claimingId === p.id} onClick={() => void claim(p.id)} className="px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50" style={{ background: p.accent, color: "#120f17" }}>
+											<HolyText text={claimingId === p.id ? (isRaffle ? "Entering…" : "Claiming…") : isRaffle ? "Enter giveaway" : "Claim reward"} />
+										</button>
+									)}
+								</div>
+							</>
+						)}
+					</div>
+				);
+			})}
 		</div>
 	);
 };
@@ -229,6 +268,7 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 	const [dismissed, setDismissed] = useState(readDismissed);
 	const [claiming, setClaiming] = useState(false);
 	const [claimed, setClaimed] = useState(false);
+	const [entered, setEntered] = useState(false);
 	const signedIn = useStreakStore(state => !!state.streak);
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ "aria-label": "Dismiss", title: "Dismiss" });
 
@@ -243,9 +283,29 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 		return () => window.removeEventListener("account-upd", load);
 	}, []);
 
+	useEffect(() => {
+		if (!signedIn || !promo || promo.mode !== "raffle") {
+			setEntered(false);
+			return;
+		}
+		let cancelled = false;
+		void userPromos
+			.list()
+			.then(r => {
+				if (cancelled) return;
+				const mine = r.promos.find(p => p.id === promo.id);
+				setEntered(!!mine?.entered);
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [signedIn, promo?.id, promo?.mode]);
+
 	const dismissKey = promo ? promo.runKey || promo.id : "";
 	if (!promo || dismissed === dismissKey || claimed) return null;
-	if (!promo.unlimitedSlots && promo.slotsLeft !== null && promo.slotsLeft <= 0) return null;
+	const isRaffle = promo.mode === "raffle";
+	if (!isRaffle && !promo.unlimitedSlots && promo.slotsLeft !== null && promo.slotsLeft <= 0) return null;
 
 	const dismiss = () => {
 		setDismissed(dismissKey);
@@ -255,11 +315,20 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 	};
 	const openAccount = () => useTabsStore.getState().newTab({ id: createId(), url: "about:account", displayUrl: "about:account", title: "Fracital Account", icon: null, current: true });
 	const handleCta = async () => {
+		if (signedIn && entered) {
+			openAccount();
+			return;
+		}
 		if (signedIn && promo.hasCheckinDrop) {
 			setClaiming(true);
 			try {
-				await userPromos.claim(promo.id);
-				setClaimed(true);
+				const res = await userPromos.claim(promo.id);
+				if (isRaffle) {
+					setEntered(true);
+					setPromo(cur => (cur ? { ...cur, entryCount: res.promo?.entryCount ?? cur.entryCount + 1 } : cur));
+				} else {
+					setClaimed(true);
+				}
 			} catch {
 				openAccount();
 			} finally {
@@ -271,7 +340,24 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 	};
 
 	const accent = promo.accent || "#ff8a3d";
-	const Icon = promo.rewardType === "custom" ? GiftIcon : promo.rewardType === "badge" ? TagIcon : SparklesIcon;
+	const Icon = isRaffle ? TicketIcon : promo.rewardType === "custom" ? GiftIcon : promo.rewardType === "badge" ? TagIcon : SparklesIcon;
+	const ctaLabel = claiming
+		? isRaffle
+			? "Entering…"
+			: "Claiming…"
+		: !signedIn
+			? isRaffle
+				? "Sign in to enter"
+				: "Sign in to join"
+			: isRaffle
+				? entered
+					? "Entered ✓"
+					: promo.hasCheckinDrop
+						? "Enter giveaway"
+						: "How to enter"
+				: promo.hasCheckinDrop
+					? "Claim spot"
+					: "View progress";
 
 	return (
 		// One row on a wide page; on a narrow one (a phone) the button moves under the text so the text keeps its width.
@@ -281,7 +367,23 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 				<div className="flex items-center gap-2 flex-wrap">
 					<span className="font-bold leading-tight">{promo.title}</span>
 					<span className="px-1.5 py-0.5 rounded-md text-[11px] font-bold" style={{ background: `${accent}26`, color: accent }}>
-						{promo.unlimitedSlots ? "Unlimited spots" : `${promo.slotsLeft ?? promo.slots} spots left`}
+						{isRaffle ? (
+							<HolyRich>
+								Giveaway · <HolyDynamic>{promo.slots}</HolyDynamic> {promo.slots === 1 ? "winner" : "winners"}
+								{promo.entryCount > 0 ? (
+									<>
+										{" "}
+										· <HolyDynamic>{promo.entryCount}</HolyDynamic> entered
+									</>
+								) : null}
+							</HolyRich>
+						) : promo.unlimitedSlots ? (
+							<HolyText text="Unlimited spots" />
+						) : (
+							<HolyRich>
+								<HolyDynamic>{promo.slotsLeft ?? promo.slots}</HolyDynamic> spots left
+							</HolyRich>
+						)}
 					</span>
 				</div>
 				<p className="text-sm text-(--text-secondary)">{promo.subtitle || `${promo.ruleSummary} → ${promo.rewardLabel}`}</p>
@@ -293,7 +395,7 @@ export const PromoNotice = ({ className = "" }: { className?: string }) => {
 				style={{ background: accent, color: "#120f17" }}
 				onClick={() => void handleCta()}
 			>
-				<HolyText text={claiming ? "Claiming…" : signedIn ? (promo.hasCheckinDrop ? "Claim spot" : "View progress") : "Sign in to join"} />
+				<HolyText text={ctaLabel} />
 			</button>
 			<button ref={closeRef} {...closeAttrs} type="button" className="col-start-3 row-start-1 @xl:col-start-4 shrink-0 self-start rounded-full p-1 text-(--text-tertiary) hover:text-(--text-primary) hover:bg-[#8882] cursor-pointer duration-150" onClick={dismiss}>
 				<XMarkIcon className="size-4" />
