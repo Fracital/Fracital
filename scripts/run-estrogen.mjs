@@ -142,9 +142,7 @@ for (const path of statements) if (!literalPool(listed.get(path))) failures.push
 for (const path of library) for (let index = 0; index < SUFFIXES.length; index++) if (!listed.has(statementPath(path, index))) failures.push(`estrogen did not protect ${statementPath(path, index)}`);
 
 const { summary } = report;
-console.log(
-	`run-estrogen: ${summary.total} files, ${summary.obfuscated} obfuscated, ${protectedScripts} literal-pool JS scripts (0 VM; STomp runtime: ${stompRuntime}, ${statements.length} rewriter statements joined into ${library.join(", ")})`,
-);
+console.log(`run-estrogen: ${summary.total} files, ${summary.obfuscated} obfuscated, ${protectedScripts} literal-pool JS scripts (0 VM; STomp runtime: ${stompRuntime}, ${statements.length} rewriter statements joined into ${library.join(", ")})`);
 if (failures.length) {
 	for (const f of failures) console.error(`run-estrogen: ${f}`);
 	process.exit(1);
