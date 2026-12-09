@@ -20,6 +20,8 @@ interface RufflePlayerProps {
 	crispPixels?: boolean;
 	title?: string;
 	artwork?: string;
+	/** Stable virtual SWF filename passed to Ruffle so each game gets isolated SharedObject keys. */
+	swfFileName?: string;
 	onPlayerReady?: (player: any) => void;
 }
 
@@ -55,6 +57,7 @@ export const RufflePlayer = ({
 	crispPixels = false,
 	title,
 	artwork,
+	swfFileName,
 	onPlayerReady,
 }: RufflePlayerProps) => {
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -124,6 +127,7 @@ export const RufflePlayer = ({
 					const uint8Array = data instanceof Uint8Array ? data : new Uint8Array(data);
 					loadOptions = {
 						data: uint8Array,
+						...(swfFileName ? { swfFileName } : {}),
 						...config,
 					};
 				} else {
@@ -175,7 +179,7 @@ export const RufflePlayer = ({
 			cancelled = true;
 			if (cleanup) cleanup();
 		};
-	}, [src, data, autoplay, backgroundColor, letterbox, unmuteOverlay, quality, scale, allowScriptAccess, allowNetworking, retryCount]);
+	}, [src, data, swfFileName, autoplay, backgroundColor, letterbox, unmuteOverlay, quality, scale, allowScriptAccess, allowNetworking, retryCount]);
 
 	// Update volume when it changes
 	useEffect(() => {

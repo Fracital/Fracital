@@ -16,6 +16,7 @@ import {
 	CloudArrowDownIcon,
 	CloudArrowUpIcon,
 	CloudIcon,
+	EllipsisHorizontalIcon,
 	ExclamationTriangleIcon,
 	FolderIcon,
 	InformationCircleIcon,
@@ -37,6 +38,7 @@ import { HolyText } from "../components/common/HolyText";
 import { SlidePanel } from "../components/common/SlidePanel";
 import { Slider } from "../components/common/Slider";
 import { SlidingPillGroup } from "../components/common/SlidingPillGroup";
+import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { GameCloudSave } from "../components/GameCloudSave";
 import { GameInspectorShell } from "../components/GameInspectorShell";
 import { GameInstaller } from "../components/GameInstaller";
@@ -46,7 +48,7 @@ import { RufflePlayer } from "../components/RufflePlayer";
 import { getPageFromUrl, updatePageTab } from "../libs/aboutPages";
 import { postGameEvent, recordGamePlay, useGameHistory } from "../libs/gameHistory";
 import { clearGamePresenceSession, setGamePresenceSession } from "../libs/gamePresence";
-import { gameSaveKey, prepareGame, syncGame, trackGameSession, useGameSaveStore } from "../libs/gameSaves";
+import { flashSwfFileName, gameSaveKey, prepareGame, syncGame, trackGameSession, useGameSaveStore } from "../libs/gameSaves";
 import { useHolyAttr } from "../libs/holy-attr";
 import { ensureInstalledGames, type InstalledGame, loadGameData, refreshInstalledGames, toggleFavorite as toggleFavoriteGame, useFavoriteGames, useInstalledGames } from "../libs/installedGames";
 import { ensureBundledGames } from "../libs/init";
@@ -59,6 +61,28 @@ type Game = InstalledGame & { isFavorite?: boolean };
 type GameSort = "recent" | "plays" | "alpha";
 type PlayerScale = "fit" | "fill" | "4:3";
 type FlashQuality = "low" | "medium" | "high" | "best";
+
+/** Small per-card options trigger button with HolyAttr tooltip/aria-label. */
+const GameCardOptionsButton = ({ active, onOpen }: { active: boolean; onOpen: (rect: DOMRect) => void }) => {
+	const { ref, placeholder } = useHolyAttr({ title: "Game options", "aria-label": "Game options" });
+	return (
+		<button
+			ref={ref}
+			{...placeholder}
+			type="button"
+			aria-haspopup="menu"
+			onClick={e => {
+				e.stopPropagation();
+				onOpen(e.currentTarget.getBoundingClientRect());
+			}}
+			className={`flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
+				active ? "bg-black/80 text-white opacity-100" : "bg-black/65 text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+			}`}
+		>
+			<EllipsisHorizontalIcon className="size-4" />
+		</button>
+	);
+};
 
 const formatDuration = (totalSeconds: number): string => {
 	const s = Math.max(0, Math.floor(totalSeconds));
@@ -217,6 +241,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	const [swf, setSwf] = useState<ArrayBuffer | null>(null);
 	const [deleting, setDeleting] = useState(false);
 	const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+	const [cardMenu, setCardMenu] = useState<{ game: Game; x: number; y: number; align: "start" | "end" } | null>(null);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
 	const [uploadModal, setUploadModal] = useState<UploadModalData | null>(null);
 	const [editModal, setEditModal] = useState<EditModalData | null>(null);
@@ -264,6 +289,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	const htmlFrameRef = useRef<HTMLIFrameElement>(null);
 	const stageToastTimerRef = useRef<number>(0);
 	const presenceTokenRef = useRef<symbol | null>(null);
+	const stopTrackingRef = useRef<(() => void) | null>(null);
 	// The player mounts only once the game's cloud save (if any) is in place.
 	const [savesReadyFor, setSavesReadyFor] = useState<string | null>(null);
 	const [swfProgress, setSwfProgress] = useState<number | null>(null);
@@ -326,11 +352,17 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 					if (!cancelled) setSwfError(err instanceof Error ? err.message : "Could not load game.");
 				});
 		void prepareGame(selectedGame).finally(() => {
-			if (!cancelled) setSavesReadyFor(id);
+			if (cancelled) return;
+			// Start tracking localStorage BEFORE savesReady mounts RufflePlayer/HTMLPlayer so initial save writes are never missed.
+			stopTrackingRef.current?.();
+			stopTrackingRef.current = trackGameSession(selectedGame);
+			setSavesReadyFor(id);
 		});
 		return () => {
 			cancelled = true;
 			window.clearTimeout(eventTimer);
+			stopTrackingRef.current?.();
+			stopTrackingRef.current = null;
 			setSavesReadyFor(null);
 			setSwf(null);
 			setSwfProgress(null);
@@ -338,12 +370,6 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [selectedGame?.id, swfRetryNonce]);
-
-	useEffect(() => {
-		if (!selectedGame || !savesReady) return;
-		return trackGameSession(selectedGame);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [selectedGame?.id, savesReady]);
 
 	useEffect(() => {
 		if (!selectedGame) {
@@ -373,12 +399,20 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 	const restoreCloudSave = async () => {
 		if (!selectedGame) return;
 		const id = selectedGame.id;
+		const game = selectedGame;
+		stopTrackingRef.current?.();
+		stopTrackingRef.current = null;
 		setSavesReadyFor(null);
 		// Let the player unmount and the session's final flush settle before overwriting.
 		await new Promise(r => setTimeout(r, 1000));
-		await syncGame(selectedGame, "restore");
+		await syncGame(game, "restore");
 		// Only if no other game was opened meanwhile (opening one sets its own).
-		setSavesReadyFor(current => current ?? id);
+		setSavesReadyFor(current => {
+			if (current !== null) return current;
+			stopTrackingRef.current?.();
+			stopTrackingRef.current = trackGameSession(game);
+			return id;
+		});
 	};
 	const [detailsCollapsed, setDetailsCollapsed] = useState<boolean>(() => {
 		const raw = readLocal("gamesDetailsCollapsed");
@@ -521,13 +555,15 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 		setDeleting(true);
 		try {
 			const folderPath = `${GamesPath}/${game.folderName}`;
-			const entries = await window.fr.fs.promises.readdir(folderPath);
-
-			for (const fileName of entries) {
-				await window.fr.fs.promises.unlink(`${folderPath}/${fileName}`);
+			if (window.fr?.sh?.promises?.rm) {
+				await window.fr.sh.promises.rm(folderPath, { recursive: true, force: true });
+			} else {
+				const entries = await window.fr.fs.promises.readdir(folderPath);
+				for (const fileName of entries) {
+					await window.fr.fs.promises.unlink(`${folderPath}/${fileName}`);
+				}
+				await window.fr.fs.promises.rmdir(folderPath);
 			}
-
-			await window.fr.fs.promises.rmdir(folderPath);
 			await markBaseGameRemoved(game.baseGameId ?? game.folderName);
 			if (selectedGame?.folderName === game.folderName) {
 				selectGame(null);
@@ -1196,6 +1232,10 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 															<div
 																key={game.id}
 																onClick={() => selectGame(game)}
+																onContextMenu={e => {
+																	e.preventDefault();
+																	setCardMenu({ game, x: e.clientX, y: e.clientY, align: "start" });
+																}}
 																className={`group flex items-center gap-2.5 p-2 rounded-xl cursor-pointer duration-150 border ${
 																	dark ? "bg-[#ffffff07] hover:bg-[#ffffff10] border-[#ffffff18] hover:border-[#ffffff2e]" : "bg-[#00000008] hover:bg-[#00000012] border-[#00000018] hover:border-[#0000002e]"
 																}`}
@@ -1271,6 +1311,10 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 															key={game.id}
 															onClick={e => inspectGame(game, (e.currentTarget.closest("[data-tab-frame]")?.clientWidth ?? window.innerWidth) < 1024)}
 															onDoubleClick={() => selectGame(game)}
+															onContextMenu={e => {
+																e.preventDefault();
+																setCardMenu({ game, x: e.clientX, y: e.clientY, align: "start" });
+															}}
 															className={`group flex flex-col rounded-xl overflow-hidden cursor-pointer duration-150 border ${
 																isInspected ? "bg-(--accent)/10 border-(--accent) ring-1 ring-(--accent)" : dark ? "bg-[#ffffff08] hover:bg-[#ffffff10] border-[#ffffff1a] hover:border-[#ffffff32]" : "bg-[#00000008] hover:bg-[#00000010] border-[#0000001a] hover:border-[#00000032]"
 															}`}
@@ -1285,19 +1329,22 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 																)}
 																{/* Engine badge */}
 																<span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[11px] font-bold uppercase leading-none bg-black/70 text-white backdrop-blur-sm z-10">{game.type === "html5" ? "HTML5" : "Flash"}</span>
-																{/* Quick Favorite button */}
-																<button
-																	type="button"
-																	onClick={e => {
-																		e.stopPropagation();
-																		toggleFavorite(game);
-																	}}
-																	className={`absolute top-2 right-2 z-20 flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
-																		game.isFavorite ? "bg-black/75 text-amber-400" : "bg-black/65 text-white/80 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-																	}`}
-																>
-																	{game.isFavorite ? <StarIcon className="size-3.5" /> : <StarOutlineIcon className="size-3.5 stroke-2" />}
-																</button>
+																{/* Quick Favorite + Options menu */}
+																<div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+																	<button
+																		type="button"
+																		onClick={e => {
+																			e.stopPropagation();
+																			toggleFavorite(game);
+																		}}
+																		className={`flex items-center justify-center size-7 rounded-lg backdrop-blur-sm cursor-pointer duration-150 ${
+																			game.isFavorite ? "bg-black/75 text-amber-400" : "bg-black/65 text-white/80 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+																		}`}
+																	>
+																		{game.isFavorite ? <StarIcon className="size-3.5" /> : <StarOutlineIcon className="size-3.5 stroke-2" />}
+																	</button>
+																	<GameCardOptionsButton active={cardMenu?.game.id === game.id} onOpen={rect => setCardMenu({ game, x: rect.right, y: rect.bottom + 6, align: "end" })} />
+																</div>
 																{/* Hover Play overlay */}
 																<div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center duration-150 z-10">
 																	<button
@@ -1377,6 +1424,31 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 						</div>
 
 						<GameInspectorShell item={inspectedGame} desktopOpen={inspectorOpen} onDesktopClose={() => setInspectorOpen(false)} mobileOpen={mobileInspectorOpen} onMobileClose={() => setMobileInspectorOpen(false)} dark={dark} renderBody={renderInspectorBody} />
+						{cardMenu && (
+							<ContextMenu
+								align={cardMenu.align}
+								position={{ x: cardMenu.x, y: cardMenu.y }}
+								onClose={() => setCardMenu(null)}
+								items={
+									[
+										{ title: <HolyText text="Play" />, icon: <PlayIcon className="size-4.5" />, onClick: () => selectGame(cardMenu.game) },
+										{ title: <HolyText text="Details" />, icon: <InformationCircleIcon className="size-4.5" />, onClick: () => inspectGame(cardMenu.game, true) },
+										{
+											title: <HolyText text={cardMenu.game.isFavorite ? "Remove from favorites" : "Add to favorites"} />,
+											icon: cardMenu.game.isFavorite ? <StarIcon className="size-4.5 text-amber-400" /> : <StarOutlineIcon className="size-4.5" />,
+											onClick: () => toggleFavorite(cardMenu.game),
+										},
+										{ title: <HolyText text="Edit" />, icon: <PencilIcon className="size-4.5" />, onClick: () => openEditFor(cardMenu.game) },
+										{ title: "", icon: null, isSeparator: true, onClick: () => {} },
+										{
+											title: <HolyText text="Delete" className="text-red-400" />,
+											icon: <TrashIcon className="size-4.5 text-red-400" />,
+											onClick: () => void deleteGame(cardMenu.game),
+										},
+									] satisfies MenuItem[]
+								}
+							/>
+						)}
 					</div>
 				)
 			) : (
@@ -1727,6 +1799,7 @@ const Games = ({ query, className, active = true }: GamesProps) => {
 											<RufflePlayer
 												key={`swf-${selectedGame.id}-${reloadKey}`}
 												data={swf ?? undefined}
+												swfFileName={flashSwfFileName(selectedGame.title)}
 												className="w-full h-full"
 												autoplay={true}
 												quality={flashQuality}

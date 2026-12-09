@@ -50,8 +50,11 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** The app's own key prefixes (fr: music ads and premium; play counts and the scrobble queue): never part of a game's save. */
 const APP_PREFIXES = ["fracital", "fr:", "fr-plays-", "fr-scrobbles:"];
 const isAppKey = (k: string) => APP_PREFIXES.some(prefix => k.startsWith(prefix)) || APP_KEYS.has(k);
-// Ruffle stores SOL files base64-encoded; "AL8" is the 0x00BF SOL magic.
-const isFlashSave = (v: string | null) => !!v && v.startsWith("AL8");
+// Ruffle stores SOL files base64-encoded; "AL8"–"AL/" cover the 0x00BF SOL magic.
+const isFlashSave = (v: string | null) => !!v && /^AL[89+/]/.test(v);
+
+/** Virtual SWF filename RufflePlayer passes so each Flash game gets isolated SharedObject keys. */
+export const flashSwfFileName = (title: string) => `${gameSaveKey(title)}.swf`;
 
 function readJSON<T>(key: string, fallback: T): T {
 	try {
@@ -137,16 +140,58 @@ function hashSnapshot(snap: Snapshot): string {
 
 function applySnapshot(game: SaveGame, snap: Snapshot) {
 	const incoming = new Map<string, string>();
+	const targetSwf = game.type === "flash" ? flashSwfFileName(game.title) : null;
 	for (const [k, v] of Object.entries(snap.ls)) {
 		if (isAppKey(k)) continue;
 		// HOST keys, and the real hostnames that older snapshots carry, both land on this page's hostname.
-		const local = isHostedFlashKey(game, k, v) ? rehost(k, location.hostname) : k;
+		let local = isHostedFlashKey(game, k, v) ? rehost(k, location.hostname) : k;
+		// Migrate older snapshots saved under Ruffle's default `/movie.swf/` path to this game's isolated SWF path.
+		if (targetSwf && local.startsWith(`${location.hostname}/movie.swf/`)) {
+			local = `${location.hostname}/${targetSwf}/${local.slice(`${location.hostname}/movie.swf/`.length)}`;
+		}
 		// Older snapshots can hold one save under two hostnames; keep the bigger (further along) one.
 		if ((incoming.get(local)?.length ?? -1) < v.length) incoming.set(local, v);
 	}
-	for (const k of trackedKeys(game)) if (!incoming.has(k)) localStorage.removeItem(k);
-	for (const [k, v] of incoming) localStorage.setItem(k, v);
+	suppressStorageHook++;
+	try {
+		for (const k of trackedKeys(game)) if (!incoming.has(k)) localStorage.removeItem(k);
+		for (const [k, v] of incoming) localStorage.setItem(k, v);
+	} finally {
+		suppressStorageHook--;
+	}
 	addToIndex(gameSaveKey(game.title), [...incoming.keys()]);
+}
+
+/**
+ * Copies any previously tracked `<host>/movie.swf/<so>` save keys for this Flash game to its
+ * isolated `<host>/<slug>.swf/<so>` path so existing saves stay intact after giving each game its own swfFileName.
+ */
+function migrateLegacyMovieSwfKeys(game: SaveGame) {
+	if (game.type !== "flash") return;
+	const legacyPrefix = `${location.hostname}/movie.swf/`;
+	const targetPrefix = `${location.hostname}/${flashSwfFileName(game.title)}/`;
+	const key = gameSaveKey(game.title);
+	const migrated: string[] = [];
+	suppressStorageHook++;
+	try {
+		for (const k of trackedKeys(game)) {
+			if (!k.startsWith(legacyPrefix)) continue;
+			const v = localStorage.getItem(k);
+			if (!isFlashSave(v)) continue;
+			const nextKey = `${targetPrefix}${k.slice(legacyPrefix.length)}`;
+			if (localStorage.getItem(nextKey) === null) {
+				try {
+					localStorage.setItem(nextKey, v!);
+				} catch {
+					continue;
+				}
+			}
+			migrated.push(nextKey);
+		}
+	} finally {
+		suppressStorageHook--;
+	}
+	if (migrated.length) addToIndex(key, migrated);
 }
 
 // ============================================================
@@ -183,7 +228,46 @@ const setInfo = (key: string, info: GameSaveInfo) => {
 // ============================================================
 
 const running = new Set<string>();
+const activeScanners = new Map<string, () => boolean>();
 const chains = new Map<string, Promise<unknown>>();
+
+type StorageWriteListener = (key: string, value: string | null) => void;
+const storageWriteListeners = new Set<StorageWriteListener>();
+let storagePatched = false;
+let suppressStorageHook = 0;
+
+/** Hooks localStorage.setItem / removeItem so active game sessions detect save writes immediately (even rewrites of existing keys). */
+function ensureStorageHook() {
+	if (storagePatched || typeof window === "undefined" || typeof Storage === "undefined") return;
+	storagePatched = true;
+	const proto = Storage.prototype;
+	const origSet = proto.setItem;
+	const origRemove = proto.removeItem;
+	proto.setItem = function patchedSetItem(k: string, v: string) {
+		origSet.call(this, k, v);
+		if (suppressStorageHook === 0 && this === window.localStorage && storageWriteListeners.size > 0) {
+			for (const fn of storageWriteListeners) {
+				try {
+					fn(String(k), String(v));
+				} catch {
+					// Never disrupt the game's storage write.
+				}
+			}
+		}
+	};
+	proto.removeItem = function patchedRemoveItem(k: string) {
+		origRemove.call(this, k);
+		if (suppressStorageHook === 0 && this === window.localStorage && storageWriteListeners.size > 0) {
+			for (const fn of storageWriteListeners) {
+				try {
+					fn(String(k), null);
+				} catch {
+					// Never disrupt the game's storage removal.
+				}
+			}
+		}
+	};
+}
 
 /** Runs operations for the same game one at a time. */
 function serial<T>(key: string, op: () => Promise<T>): Promise<T> {
@@ -219,6 +303,8 @@ export function syncGame(game: SaveGame, mode: SyncMode = "auto", opts: { remote
 		const remember = (hash: string) => writeJSON(stateKey, { ...readJSON(stateKey, {}), [key]: { hash } });
 
 		try {
+			// Flush any in-flight session writes before collecting so manual "Back up" catches recent saves immediately.
+			activeScanners.get(key)?.();
 			const remote = (opts.remote ?? (await listRemote())).get(key);
 			const local = collect(game);
 			const localHash = hashSnapshot(local);
@@ -274,7 +360,9 @@ export function syncGame(game: SaveGame, mode: SyncMode = "auto", opts: { remote
 
 /** Syncs before a game starts, so a cloud save is in place when it loads. Never waits more than `timeoutMs`. */
 export async function prepareGame(game: SaveGame, timeoutMs = 6000): Promise<void> {
+	migrateLegacyMovieSwfKeys(game);
 	await Promise.race([syncGame(game).catch(() => {}), new Promise(r => setTimeout(r, timeoutMs))]);
+	migrateLegacyMovieSwfKeys(game);
 }
 
 const backupTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -298,7 +386,22 @@ export function trackGameSession(game: SaveGame): () => void {
 	const key = gameSaveKey(game.title);
 	const flash = game.type === "flash";
 	running.add(key);
+	ensureStorageHook();
 	const seen = new Map<string, string | null>(lsKeys().map(k => [k, localStorage.getItem(k)]));
+
+	const onWrite: StorageWriteListener = (k, v) => {
+		if (isAppKey(k)) return;
+		seen.set(k, v);
+		if (v === null) {
+			if (trackedKeys(game).includes(k)) scheduleBackup(game, 3000);
+			return;
+		}
+		if (!flash || isFlashSave(v)) {
+			addToIndex(key, [k]);
+			scheduleBackup(game, 3000);
+		}
+	};
+	storageWriteListeners.add(onWrite);
 
 	const scan = () => {
 		const changed: string[] = [];
@@ -323,6 +426,7 @@ export function trackGameSession(game: SaveGame): () => void {
 		);
 		return true;
 	};
+	activeScanners.set(key, scan);
 
 	const timer = setInterval(() => {
 		if (!document.hidden && scan()) scheduleBackup(game);
@@ -336,9 +440,11 @@ export function trackGameSession(game: SaveGame): () => void {
 	return () => {
 		clearInterval(timer);
 		window.removeEventListener("pagehide", onHide);
+		storageWriteListeners.delete(onWrite);
 		// Ruffle may flush SharedObjects as the player is torn down; give it a moment.
 		setTimeout(() => {
 			scan();
+			if (activeScanners.get(key) === scan) activeScanners.delete(key);
 			running.delete(key);
 			clearTimeout(backupTimers.get(key));
 			void syncGame(game);
@@ -353,11 +459,12 @@ async function installedGames(): Promise<SaveGame[]> {
 	for (const folderName of folders) {
 		try {
 			const entries: string[] = await window.fr.fs.promises.readdir(`${GamesPath}/${folderName}`);
-			let meta: { title?: string; type?: string } = {};
+			let meta: { title?: string; type?: string; swfUrl?: string } = {};
 			if (entries.includes("index.json")) meta = JSON.parse(await window.fr.fs.promises.readFile(`${GamesPath}/${folderName}/index.json`, "utf8"));
 			// Same rules as the Games view: no metadata means a bare Flash game named after its folder.
 			const type = meta.type === "html5" ? "html5" : "flash";
-			if (type === "flash" && !entries.some(n => n.toLowerCase().endsWith(".swf"))) continue;
+			const hasFlashSource = entries.some(n => n.toLowerCase().endsWith(".swf")) || (typeof meta.swfUrl === "string" && /^https?:\/\//i.test(meta.swfUrl));
+			if (type === "flash" && !hasFlashSource) continue;
 			games.push({ title: meta.title || folderName, type, folderName });
 		} catch {
 			// Unreadable folder or metadata; the Games view skips these too.

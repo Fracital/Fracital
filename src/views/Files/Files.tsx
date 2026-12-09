@@ -33,7 +33,9 @@ import { useSlidePresence } from "../../components/common/SlidePanel";
 import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
 import { useHolyAttr } from "../../libs/holy-attr";
 import { openInStudio } from "../../libs/studioNav";
+import { markBaseGameRemoved } from "../../libs/updater";
 import { useFilesStore, useSettingsStore, useTabsStore } from "../../store";
+import { GamesPath } from "../../types";
 import { joinPath, normalizePath } from "./pathUtils";
 
 interface FilesProps {
@@ -697,7 +699,22 @@ const Files = ({ query }: FilesProps) => {
 			try {
 				const st = await window.fr.fs.promises.stat(p);
 				if (st.isDirectory()) {
+					const gamesPrefix = `${GamesPath.replace(/\/+$/, "")}/`;
+					let removedBaseGameId: string | null = null;
+					if (p.startsWith(gamesPrefix)) {
+						const rel = p.slice(gamesPrefix.length);
+						if (rel && !rel.includes("/")) {
+							removedBaseGameId = rel;
+							try {
+								const meta = JSON.parse(await window.fr.fs.promises.readFile(`${p}/index.json`, "utf8")) as { baseGameId?: unknown };
+								if (typeof meta.baseGameId === "string" && meta.baseGameId.trim()) removedBaseGameId = meta.baseGameId.trim();
+							} catch {
+								// Fall back to the folder name.
+							}
+						}
+					}
 					await window.fr.sh.promises.rm(p, { recursive: true, force: true });
+					if (removedBaseGameId) await markBaseGameRemoved(removedBaseGameId);
 				} else {
 					await window.fr.fs.promises.unlink(p);
 				}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CloudArrowDownIcon, CloudArrowUpIcon, CloudIcon, ExclamationTriangleIcon, SparklesIcon } from "@heroicons/react/24/solid";
 import { createId } from "@paralleldrive/cuid2";
 import { gameSaveKey, syncGame, useGameSaveStore, type SaveGame } from "../libs/gameSaves";
@@ -23,13 +23,34 @@ export const GameCloudSave = ({ game, onRestore }: GameCloudSaveProps) => {
 	const usage = useGameSaveStore(s => s.usage);
 	const newTab = useTabsStore(s => s.newTab);
 	const [busy, setBusy] = useState(false);
+	const [manualNote, setManualNote] = useState<string | null>(null);
 	const { ref: backupRef, placeholder: backupAttrs } = useHolyAttr({ title: "Back up this game's save now" });
 
-	const button = `flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold duration-150 disabled:opacity-50 ${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#00000018]"} text-(--text-primary)`;
+	useEffect(() => {
+		setManualNote(null);
+	}, [game.folderName, game.title]);
+
+	const button = `flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer duration-150 disabled:opacity-50 ${settings.brightness === "dark" ? "bg-[#ffffff10] hover:bg-[#ffffff18]" : "bg-[#00000010] hover:bg-[#00000018]"} text-(--text-primary)`;
 	const run = (fn: () => Promise<unknown>) => async () => {
 		setBusy(true);
+		setManualNote(null);
 		try {
 			await fn();
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleManualBackup = async () => {
+		setBusy(true);
+		setManualNote(null);
+		try {
+			const res = await syncGame(game, "upload");
+			if (res.status === "empty") {
+				setManualNote("No save data found yet — this game may not save progress, or hasn't saved in-game yet.");
+			} else if (res.status === "synced") {
+				setManualNote("Backed up!");
+				window.setTimeout(() => setManualNote(prev => (prev === "Backed up!" ? null : prev)), 2500);
+			}
 		} finally {
 			setBusy(false);
 		}
@@ -61,13 +82,13 @@ export const GameCloudSave = ({ game, onRestore }: GameCloudSaveProps) => {
 		);
 	}
 
-	const label = info.status === "syncing" ? "Backing up…" : info.status === "error" ? info.error || "Backup failed" : info.status === "empty" ? "No save yet — it backs up once you save in-game" : "Saved to your account";
+	const label = manualNote ?? (info.status === "syncing" ? "Backing up…" : info.status === "error" ? info.error || "Backup failed" : info.status === "empty" ? "No save yet — it backs up once you save in-game" : "Saved to your account");
 
 	return (
 		<div className="flex flex-wrap items-center gap-2 text-sm">
 			{info.status === "error" ? <ExclamationTriangleIcon className="size-5 shrink-0 text-red-400" /> : <CloudIcon className={`size-5 shrink-0 ${info.status === "synced" ? "text-(--accent)" : "text-(--text-tertiary)"}`} />}
 			<HolyText className="text-(--text-secondary)" text={label} />
-			{info.status === "synced" && info.updatedAt && <span className="text-(--text-tertiary)">{when(info.updatedAt)}</span>}
+			{!manualNote && info.status === "synced" && info.updatedAt && <span className="text-(--text-tertiary)">{when(info.updatedAt)}</span>}
 			{usage && (
 				<HolyRich className={usage.used >= usage.quota * 0.9 ? "text-amber-400" : "text-(--text-tertiary)"}>
 					<HolyDynamic>{megabytes(usage.used)}</HolyDynamic> of <HolyDynamic>{megabytes(usage.quota)}</HolyDynamic> used
@@ -80,7 +101,7 @@ export const GameCloudSave = ({ game, onRestore }: GameCloudSaveProps) => {
 				</button>
 			)}
 			{info.status !== "syncing" && (
-				<button ref={backupRef} {...backupAttrs} className={button} disabled={busy} onClick={run(() => syncGame(game, "upload"))}>
+				<button ref={backupRef} {...backupAttrs} className={button} disabled={busy} onClick={handleManualBackup}>
 					<CloudArrowUpIcon className="size-4" />
 					<HolyText text="Back up" />
 				</button>
