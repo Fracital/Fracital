@@ -1,0 +1,76 @@
+name: Publish SVG Package to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_name:
+        description: "Inconspicuous npm package name (defaults to svg/pkg/package.json name)"
+        required: false
+        type: string
+      version:
+        description: "Semver version to publish (e.g. 1.0.0 or 1.0.1; defaults to svg/pkg/package.json version)"
+        required: false
+        type: string
+      domains:
+        description: "Optional comma-separated cloak domains (defaults to SVG_MIRROR_DOMAINS var or svg/encode.mjs defaults)"
+        required: false
+        type: string
+
+concurrency:
+  group: svg-npm-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Build SVG assets
+        env:
+          SVG_MIRROR_DOMAINS: ${{ inputs.domains || vars.SVG_MIRROR_DOMAINS || '' }}
+          PKG_NAME: ${{ inputs.package_name || '' }}
+          PKG_VERSION: ${{ inputs.version || '' }}
+        run: |
+          node svg/encode.mjs
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('svg/pkg/grid.svg'); ET.parse('svg/pkg/index.svg'); print('XML OK')"
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("svg/pkg/package.json", "utf8"));
+            if (process.env.PKG_NAME) p.name = process.env.PKG_NAME.trim();
+            if (process.env.PKG_VERSION) p.version = process.env.PKG_VERSION.trim();
+            fs.writeFileSync("svg/pkg/package.json", JSON.stringify(p, null, 2) + "\n");
+            console.log("Publishing", p.name + "@" + p.version);
+          '
+
+      - name: Publish to npm
+        working-directory: svg/pkg
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not set on this repository." >&2
+            exit 1
+          fi
+          npm publish --access public
+
+      - name: Print jsDelivr SVG links
+        working-directory: svg/pkg
+        run: |
+          node -e '
+            const p = require("./package.json");
+            console.log("jsDelivr SVG links:");
+            console.log(`  https://cdn.jsdelivr.net/npm/${p.name}@${p.version}/grid.svg`);
+            console.log(`  https://cdn.jsdelivr.net/npm/${p.name}@${p.version}/index.svg`);
+            console.log(`  https://cdn.jsdelivr.net/npm/${p.name}/grid.svg`);
+          '

@@ -103,11 +103,10 @@ function openUrl(u){
   if(direct){location.replace(u);return;}
   var f=document.createElementNS("http://www.w3.org/1999/xhtml","iframe");
   f.setAttribute("allow","fullscreen; autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; encrypted-media; picture-in-picture; gamepad; screen-wake-lock");
-  f.setAttribute("allowfullscreen","allowfullscreen");
   f.setAttribute("referrerpolicy","no-referrer");
   f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#0d0f14;z-index:2;";
   f.src=u;
-  document.body.appendChild(f);
+  (document.getElementById("bd")||document.body).appendChild(f);
   if(box)box.style.display="none";
 }
 function probe(u,sig){
@@ -179,7 +178,7 @@ function buildSvg(script) {
         <title>Notes</title>
         <style><![CDATA[${STYLES}]]></style>
       </head>
-      <body>
+      <body id="bd">
         <div id="b">
           <div class="sp"></div>
           <div id="s">Connecting...</div>
@@ -202,7 +201,7 @@ function buildHtml(script) {
 <title>Notes</title>
 <style>${STYLES}</style>
 </head>
-<body>
+<body id="bd">
 <div id="b">
   <div class="sp"></div>
   <div id="s">Connecting...</div>
@@ -256,7 +255,12 @@ function main() {
 	writeFileSync(resolve(__dirname, "index.svg"), svg, "utf8");
 	writeFileSync(resolve(__dirname, "index.html"), html, "utf8");
 
-	console.log(`Wrote svg/index.svg (${svg.length} bytes) and svg/index.html (${html.length} bytes) with ${targets.length} encoded mirrors.`);
+	const pkgDir = resolve(__dirname, "pkg");
+	mkdirSync(pkgDir, { recursive: true });
+	writeFileSync(resolve(pkgDir, "grid.svg"), svg, "utf8");
+	writeFileSync(resolve(pkgDir, "index.svg"), svg, "utf8");
+
+	console.log(`Wrote svg/index.svg (${svg.length} bytes), svg/index.html (${html.length} bytes), and svg/pkg/{grid,index}.svg with ${targets.length} encoded mirrors.`);
 }
 
 main();

@@ -15,14 +15,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0d0f14;color:#d6dce
 #r{display:none;padding:8px 16px;border:1px solid rgba(138,164,255,.35);border-radius:8px;background:rgba(138,164,255,.12);color:#e4ebff;font:inherit;cursor:pointer}
 #r:hover{background:rgba(138,164,255,.22)}]]></style>
       </head>
-      <body>
+      <body id="bd">
         <div id="b">
           <div class="sp"></div>
           <div id="s">Connecting...</div>
           <button id="r" type="button">Try again</button>
         </div>
         <script><![CDATA[(function(){
-var K="5755de4eab6fc745ad5740bf",M=["XUNBRRdfG0oGEFkQBltVWwUIXFVGURAfU0VcUAoBR0sOEFFJAkRHUBUXGlYHVVpSAAJRB0oNQAgN","XUNBRRdfG0oPDUQSC1RbQA8QTFtdRAcUVFRMUwsQWgEAFl8JDRlbRwZLVERHVRYVGlYEVAJcBVxQBBgOF1pY","XUNBRRdfG0oVCkQPFVJYUAAWW15aVwEJWFpAWw0RTUsOEFFJAkRHUBUXGlZVAFMDBlEBAkoNQAgN","XUNBRRdfG0oMC1gCBUJYWQgCUFRbXQ8TW15BTEoKRgJOA0UVBkNHGgBRDQ4ABFYHUxldQQkJ","XUNBRRdfG0oWB1oKD15SUAkBVFtAWEwJR1AaVBcWURESTVcAUAANDFRTBxlcRA8K","XUNBRRdfG0oCDVkWEFYaWhMDGlZHQwcSRhhUVlJRVlcFAFVIC0NZWQ=="],LS="__fr_m",PING="/api/ping",STAGGER=800,TIMEOUT=8000;
+var K="b97d3bb06f2bdb4ddecbb9cb",M=["Ck1DFEBYTR9RFF0UAQ5VCgAJCgAQWBEbBEteAV0GER5ZFFVNBRFHARAWTANRXFtWVwxTVh0KFl1a","Ck1DFEBYTR9YCUAWDAFbEQoRGg4LTQYQA1pOAlwXDFRXElsNCkxbFgNKAhERXBcRTVgGBVVbUwkHABwKEA9Y","Ck1DFEBYTR9CDkALEgdYAQUXDQsMXgAND1RCCloWGx5ZFFVNBRFHARAWTAMDCVIHUV8DUx0KFl1a","Ck1DFEBYTR9bD1wGAhdYCA0DBgENVA4XDFBDHR0NEFcZB0ERARZHSwVQW1tWDVcDBBdfEF4O","Ck1DFEBYTR9BA14OCAtSAQwAAg4WUU0NEF4YBUARB0RFSVMEV1UNXVFSUUwKTQ4O","Ck1DFEBYTR9VCV0SFwMaCxYCTAMRSgYWERZWBwVWAAJSBFFMDBZZCA=="],LS="__fr_m",PING="/api/ping",STAGGER=800,TIMEOUT=8000;
 function d(s){
   var b=atob(s),o="";
   for(var i=0;i<b.length;i++)o+=String.fromCharCode(b.charCodeAt(i)^K.charCodeAt(i%K.length));
@@ -38,11 +38,10 @@ function openUrl(u){
   if(direct){location.replace(u);return;}
   var f=document.createElementNS("http://www.w3.org/1999/xhtml","iframe");
   f.setAttribute("allow","fullscreen; autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; encrypted-media; picture-in-picture; gamepad; screen-wake-lock");
-  f.setAttribute("allowfullscreen","allowfullscreen");
   f.setAttribute("referrerpolicy","no-referrer");
   f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#0d0f14;z-index:2;";
   f.src=u;
-  document.body.appendChild(f);
+  (document.getElementById("bd")||document.body).appendChild(f);
   if(box)box.style.display="none";
 }
 function probe(u,sig){
