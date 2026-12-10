@@ -1,27 +1,88 @@
 #!/usr/bin/env node
 /**
- * Builds svg/index.svg and svg/index.html from a list of cloak domains.
+ * Builds svg/grid.svg, svg/index.html, and svg/pkg/grid.svg from a list of
+ * cloak domains.
  *
- * Each bare domain is resolved to its per-domain app entry path using
- * appPath() from src/server/cloak-endpoints.ts, so plain visits to "/" on
- * those domains stay on the decoy site while the SVG loader opens the app
- * directly inside its full-viewport iframe.
+ * Each bare domain is resolved to its per-domain decoy embed path using
+ * embedPath() from src/server/cloak-endpoints.ts, so opening grid.svg shows
+ * the real decoy site of whichever backend domain wins /api/ping (including
+ * its real tab title and favicon), and pressing Ctrl+E opens the app inside
+ * the decoy's closed shadow root.
  *
  * Usage:
- *   npx tsx svg/encode.mjs
- *   SVG_MIRROR_DOMAINS="grovelandlibraryfriends.org,coopsa.org" npx tsx svg/encode.mjs
+ *   node svg/encode.mjs
+ *   SVG_MIRROR_DOMAINS="grovelandlibraryfriends.org,coopsa.org" node svg/encode.mjs
  */
 
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appPath } from "../src/server/cloak-endpoints.ts";
+import { embedPath } from "../src/server/cloak-endpoints.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
 
-export const DEFAULT_MIRROR_DOMAINS = ["grovelandlibraryfriends.org", "northcountyliteracyfoundation.org", "thrivelearningcommunity.org", "mindfullifecommunity.org", "welllifehealth.org", "coopsa.org"];
+export const DEFAULT_MIRROR_DOMAINS = [
+	"grovelandlibraryfriends.org",
+	"northcountyliteracyfoundation.org",
+	"thrivelearningcommunity.org",
+	"mindfullifecommunity.org",
+	"welllifehealth.org",
+	"coopsa.org",
+];
+
+// Fallback decoy metadata for CI runners that do not have CLOAKS_DIR on disk.
+const KNOWN_DECOY_META = {
+	"grovelandlibraryfriends.org": {
+		title: "Supporting Literacy & Public Library Services in Groveland | Friends of the Groveland Public Library",
+		icon: "/favicon.svg",
+	},
+	"northcountyliteracyfoundation.org": {
+		title: "Opening Doors Through Literacy Education | North County Literacy Foundation",
+		icon: "/favicon.svg",
+	},
+	"thrivelearningcommunity.org": {
+		title: "Adult Education, Literacy & Workforce Training | Thrive Learning Community",
+		icon: "/favicon.svg",
+	},
+	"mindfullifecommunity.org": {
+		title: "Evidence-Based Mindfulness Education & Wellness Programs | Mindful Life Community",
+		icon: "/favicon.svg",
+	},
+	"welllifehealth.org": {
+		title: "Functional & Integrative Medicine in Portland, OR | WellLife Integrative Health",
+		icon: "/favicon.svg",
+	},
+	"coopsa.org": {
+		title: "Coopsa Community Health Cooperative | Prevention Belongs to Everyone",
+		icon: "/favicon.svg",
+	},
+};
+
+function decodeHtmlEntities(str) {
+	return str
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'");
+}
+
+function resolveDecoyMeta(host) {
+	const cloaksDir = process.env.CLOAKS_DIR || resolve(homedir(), "src/cloaks-fracital");
+	const distDir = resolve(cloaksDir, host, "dist");
+	const indexHtml = resolve(distDir, "index.html");
+	if (existsSync(indexHtml)) {
+		const raw = readFileSync(indexHtml, "utf8");
+		const m = raw.match(/<title>([^<]+)<\/title>/i);
+		const title = m ? decodeHtmlEntities(m[1].trim()) : host;
+		const icon = existsSync(resolve(distDir, "favicon.svg")) ? "/favicon.svg" : "/favicon.ico";
+		return { title, icon };
+	}
+	return KNOWN_DECOY_META[host] || { title: "Notes", icon: "/favicon.ico" };
+}
 
 function parseMirrorTargets(rawEnv) {
 	const entries = rawEnv
@@ -41,24 +102,24 @@ function parseMirrorTargets(rawEnv) {
 
 	for (const entry of entries) {
 		let url;
+		let host;
 		if (/^https?:\/\//i.test(entry)) {
 			const parsed = new URL(entry);
+			host = parsed.hostname.toLowerCase();
 			if (parsed.pathname === "/" || parsed.pathname === "") {
-				parsed.pathname = appPath(parsed.hostname);
+				parsed.pathname = embedPath(host);
 			}
 			url = parsed.toString();
-			hostnames.push(parsed.hostname.toLowerCase());
 		} else {
-			const host = entry
-				.toLowerCase()
-				.replace(/^www\./, "")
-				.replace(/\/.*$/, "");
-			url = `https://${host}${appPath(host)}`;
-			hostnames.push(host);
+			host = entry.toLowerCase().replace(/^www\./, "").replace(/\/.*$/, "");
+			url = `https://${host}${embedPath(host)}`;
 		}
 		if (!seen.has(url)) {
 			seen.add(url);
-			targets.push(url);
+			const meta = resolveDecoyMeta(host);
+			// Pack as tab-separated string so url, title, and icon are all XOR-encoded together.
+			targets.push(`${url}\t${meta.title}\t${meta.icon}`);
+			hostnames.push(host);
 		}
 	}
 
@@ -93,50 +154,72 @@ function d(s){
   for(var i=0;i<b.length;i++)o+=String.fromCharCode(b.charCodeAt(i)^K.charCodeAt(i%K.length));
   return o;
 }
-var urls=M.map(d);
+var items=M.map(function(s){
+  var p=d(s).split("\\t");
+  return {u:p[0],t:p[1]||"Notes",i:p[2]||"/favicon.ico"};
+});
 var direct=false;
 try{direct=new URLSearchParams(location.search).has("direct");}catch(_){}
 var st=document.getElementById("s"),btn=document.getElementById("r"),box=document.getElementById("b");
 function setMsg(t){if(st)st.textContent=t;}
-function openUrl(u){
-  try{localStorage.setItem(LS,u);}catch(_){}
-  if(direct){location.replace(u);return;}
+function applyChrome(it){
+  try{
+    var te=document.getElementById("tt");
+    if(te)te.textContent=it.t;
+    document.title=it.t;
+    var hd=document.getElementById("hd");
+    if(hd){
+      var old=document.getElementById("fv");
+      if(old&&old.parentNode)old.parentNode.removeChild(old);
+      var lk=document.createElementNS("http://www.w3.org/1999/xhtml","link");
+      lk.id="fv";
+      lk.setAttribute("rel","icon");
+      lk.setAttribute("href",new URL(it.i,it.u).href);
+      hd.appendChild(lk);
+    }
+  }catch(_){}
+}
+function openItem(it){
+  try{localStorage.setItem(LS,it.u);}catch(_){}
+  applyChrome(it);
+  if(direct){location.replace(new URL("/",it.u).href);return;}
   var f=document.createElementNS("http://www.w3.org/1999/xhtml","iframe");
   f.setAttribute("allow","fullscreen; autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; encrypted-media; picture-in-picture; gamepad; screen-wake-lock");
   f.setAttribute("referrerpolicy","no-referrer");
-  f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#0d0f14;z-index:2;";
-  f.src=u;
+  f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;z-index:2;";
+  f.addEventListener("load",function(){try{f.focus();}catch(_){}});
+  f.src=it.u;
   (document.getElementById("bd")||document.body).appendChild(f);
   if(box)box.style.display="none";
 }
-function probe(u,sig){
-  var pingUrl=new URL(PING,u).href;
+function probe(it,sig){
+  var pingUrl=new URL(PING,it.u).href;
   var ctrl=new AbortController();
   var tm=setTimeout(function(){ctrl.abort();},TIMEOUT);
   if(sig)sig.addEventListener("abort",function(){ctrl.abort();},{once:true});
   return fetch(pingUrl,{mode:"cors",credentials:"omit",cache:"no-store",signal:ctrl.signal})
-    .then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("bad");return u;})
+    .then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("bad");return it;})
     .catch(function(e){clearTimeout(tm);throw e;});
 }
 function ordered(){
-  var list=urls.slice();
+  var list=items.slice();
   try{
     var last=localStorage.getItem(LS);
-    var idx=last?list.indexOf(last):-1;
-    if(idx>0){list.splice(idx,1);list.unshift(last);}
+    var idx=last?list.findIndex(function(x){return x.u===last;}):-1;
+    if(idx>0){var hit=list.splice(idx,1)[0];list.unshift(hit);}
   }catch(_){}
   return list;
 }
 function run(){
   if(btn)btn.style.display="none";
-  setMsg("Connecting...");
+  setMsg("Loading...");
   var list=ordered(),done=false,pending=list.length,timers=[],master=new AbortController();
-  function win(u){
+  function win(it){
     if(done)return;
     done=true;
     for(var i=0;i<timers.length;i++)clearTimeout(timers[i]);
     master.abort();
-    openUrl(u);
+    openItem(it);
   }
   function fail(){
     pending--;
@@ -145,10 +228,10 @@ function run(){
       if(btn)btn.style.display="inline-block";
     }
   }
-  list.forEach(function(u,idx){
+  list.forEach(function(it,idx){
     var t=setTimeout(function(){
       if(done)return;
-      probe(u,master.signal).then(win,fail);
+      probe(it,master.signal).then(win,fail);
     },idx*STAGGER);
     timers.push(t);
   });
@@ -159,29 +242,29 @@ run();
 }
 
 const STYLES = `*{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#0d0f14;color:#d6dce8;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+html,body{width:100%;height:100%;overflow:hidden;background:#f8fafc;color:#334155;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 #b{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:1}
-.sp{width:28px;height:28px;border:2.5px solid rgba(214,220,232,.18);border-top-color:#8aa4ff;border-radius:50%;animation:sp .8s linear infinite}
+.sp{width:28px;height:28px;border:2.5px solid rgba(51,65,85,.18);border-top-color:#3b82f6;border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-#s{font-size:13px;color:#9aa4b8;letter-spacing:.01em}
-#r{display:none;padding:8px 16px;border:1px solid rgba(138,164,255,.35);border-radius:8px;background:rgba(138,164,255,.12);color:#e4ebff;font:inherit;cursor:pointer}
-#r:hover{background:rgba(138,164,255,.22)}`;
+#s{font-size:13px;color:#64748b;letter-spacing:.01em}
+#r{display:none;padding:8px 16px;border:1px solid rgba(59,130,246,.35);border-radius:8px;background:rgba(59,130,246,.1);color:#1e40af;font:inherit;cursor:pointer}
+#r:hover{background:rgba(59,130,246,.18)}`;
 
 function buildSvg(script) {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
   <foreignObject x="0" y="0" width="100%" height="100%">
     <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
-      <head>
+      <head id="hd">
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>Notes</title>
+        <title id="tt">Notes</title>
         <style><![CDATA[${STYLES}]]></style>
       </head>
       <body id="bd">
         <div id="b">
           <div class="sp"></div>
-          <div id="s">Connecting...</div>
+          <div id="s">Loading...</div>
           <button id="r" type="button">Try again</button>
         </div>
         <script><![CDATA[${script}]]></script>
@@ -195,16 +278,16 @@ function buildSvg(script) {
 function buildHtml(script) {
 	return `<!doctype html>
 <html lang="en">
-<head>
+<head id="hd">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Notes</title>
+<title id="tt">Notes</title>
 <style>${STYLES}</style>
 </head>
 <body id="bd">
 <div id="b">
   <div class="sp"></div>
-  <div id="s">Connecting...</div>
+  <div id="s">Loading...</div>
   <button id="r" type="button">Try again</button>
 </div>
 <script>${script}</script>

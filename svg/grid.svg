@@ -2,76 +2,98 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
   <foreignObject x="0" y="0" width="100%" height="100%">
     <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
-      <head>
+      <head id="hd">
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>Notes</title>
+        <title id="tt">Notes</title>
         <style><![CDATA[*{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#0d0f14;color:#d6dce8;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+html,body{width:100%;height:100%;overflow:hidden;background:#f8fafc;color:#334155;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 #b{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:1}
-.sp{width:28px;height:28px;border:2.5px solid rgba(214,220,232,.18);border-top-color:#8aa4ff;border-radius:50%;animation:sp .8s linear infinite}
+.sp{width:28px;height:28px;border:2.5px solid rgba(51,65,85,.18);border-top-color:#3b82f6;border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-#s{font-size:13px;color:#9aa4b8;letter-spacing:.01em}
-#r{display:none;padding:8px 16px;border:1px solid rgba(138,164,255,.35);border-radius:8px;background:rgba(138,164,255,.12);color:#e4ebff;font:inherit;cursor:pointer}
-#r:hover{background:rgba(138,164,255,.22)}]]></style>
+#s{font-size:13px;color:#64748b;letter-spacing:.01em}
+#r{display:none;padding:8px 16px;border:1px solid rgba(59,130,246,.35);border-radius:8px;background:rgba(59,130,246,.1);color:#1e40af;font:inherit;cursor:pointer}
+#r:hover{background:rgba(59,130,246,.18)}]]></style>
       </head>
       <body id="bd">
         <div id="b">
           <div class="sp"></div>
-          <div id="s">Connecting...</div>
+          <div id="s">Loading...</div>
           <button id="r" type="button">Try again</button>
         </div>
         <script><![CDATA[(function(){
-var K="e83d8145ae470e2c3bbe005b",M=["DUxHFEsLGxoGF1tBVQlTDVcOCwdCUUcbA0paAVZVRxsOF1MYURZBBkcRTQQDVQ1WUA1XVhZZQFgN","DUxHFEsLGxoPCkZDWAZdFl0WGwlZRFAQBFtKAldEWlEAEV1YXktdEVRNAxZDVUERSlkCBV4IBQxQAxpfRAhe","DUxHFEsLGxoVDUZeRgBeBlIQDAxeV1YNCFVGClFFTRsOF1MYURZBBkcRTQRRAAQHVl4HUxZZQFgN","DUxHFEsLGxoMDFpTVhBeD1oEBwZfXVgXC1FHHRZeRlJOBEdEVRFBTFJXWlwEBAEDAxZbEFVd","DUxHFEsLGxoWAFhbXAxUBlsHAwlEWBsNF18cBUtCUUESSlVRA1ILWgZVUEtYRFgO","DUxHFEsLGxoCCltHQwQcDEEFTQRDQ1AWFhdSBw4FVgcFB1cZWBFfDw=="],LS="__fr_m",PING="/api/ping",STAGGER=800,TIMEOUT=8000;
+var K="e6cb38990f0a106ae5abb963",M=["DUIXEkACFhZXFF8XVFxXDwFZCAAQWERKA0QKB11cShdfFFdOUENFBBFGTgdQDwQLAFABAx1QTVRcb2MUQUBZExFcDwVCdV9HAEQCAUoYHxlgE1INWFMWLQxXEwMQQBZgAEQVC1BdShlZCBAmQ19ABAlUDwZCRRZ1F18GDFdLGVZWRkQJVBBxEwpDBA4DV1ITNUMBDlpbGXVZBEIAQ0k/TgNUFwsBVlgdFkAE","DUIXEkACFhZeCUIVWVNZFAtBGA4LTVNBBFUaBFxNV11RElkOXx5ZEwIaABERXEJASlNXUAEJW1oDUh4JRV1aaCpFBAwLV1ETIVkMEEAYbVFCCUUGWRB6CBFQEwMBQBZ2AUMAA0dRVlcQGhAvXkJCCUV2DhcMTU8TKV8XB0FZWkAQIF8UX1RXFQxaD2tNX1dFDFUMDB1LT14=","DUIXEkACFhZEDkIIR1VaBARHDwsMXlVcCFsWDFpMQBdfFFdOUENFBBFGTgcAAFMCBgNRVR1QTVRcb3EFRFxCQSBRFAEDTV9cCxpDLlpMXEtRBUlBFxBhDhdeBw0QWlMTMUQCC11RV14QGhA1WUJfFwAVLQcDS1haC1FDIVxVVExeD0QYOB9QABNcAg0MF0VFAg==","DUIXEkACFhZdD14FV0VaDQxTBAENVFtGC18XGx1XS14fB0MSVERFTgAEBVtWWlRXVRgLFl5UMHxGD1QEX1NTTCdUEgcGGXtaC1IFF19WXEpDRnUFRFNXFQxaD0JEGWFWCVoNB0BLGWlCCVcTUF1FQRkVLAsMXVBGCRYvC1VdGXpfC10UX1lCGGwaBwMUUFVcCxgQFFQ=","DUIXEkACFhZHA1wNXVlQBA1QAA4WURhcF1FMA0BLXE1DSVVXBFQPU11UVkwKTVtfbHAWDFBMUFZeB1xBFxB/DxFQBhADTV9FABYuB1dRWlBeAxAIXxBmDhdBDQMMXRoTKmRDHhNvXFVcKlkHVBB/DxFQBhADTV9FABYrB1JUTVE5SVYAR1lVDgsbEhQF","DUIXEkACFhZTCV8RQlEYDhdSTgMRSlNHFhkGW1YODFoGVgdPWURbDWx2Dg0SSlcTJlkOD0ZWUE1JRngEUFxCCUV2Dg0SXERSEV8VBxNEGWlCA0YEX0RfDgsVIwcOVlhUFhYXDRN9T1xCH18PVDkZBwRDCAENVxhAE1E="],LS="__fr_m",PING="/api/ping",STAGGER=800,TIMEOUT=8000;
 function d(s){
   var b=atob(s),o="";
   for(var i=0;i<b.length;i++)o+=String.fromCharCode(b.charCodeAt(i)^K.charCodeAt(i%K.length));
   return o;
 }
-var urls=M.map(d);
+var items=M.map(function(s){
+  var p=d(s).split("\t");
+  return {u:p[0],t:p[1]||"Notes",i:p[2]||"/favicon.ico"};
+});
 var direct=false;
 try{direct=new URLSearchParams(location.search).has("direct");}catch(_){}
 var st=document.getElementById("s"),btn=document.getElementById("r"),box=document.getElementById("b");
 function setMsg(t){if(st)st.textContent=t;}
-function openUrl(u){
-  try{localStorage.setItem(LS,u);}catch(_){}
-  if(direct){location.replace(u);return;}
+function applyChrome(it){
+  try{
+    var te=document.getElementById("tt");
+    if(te)te.textContent=it.t;
+    document.title=it.t;
+    var hd=document.getElementById("hd");
+    if(hd){
+      var old=document.getElementById("fv");
+      if(old&&old.parentNode)old.parentNode.removeChild(old);
+      var lk=document.createElementNS("http://www.w3.org/1999/xhtml","link");
+      lk.id="fv";
+      lk.setAttribute("rel","icon");
+      lk.setAttribute("href",new URL(it.i,it.u).href);
+      hd.appendChild(lk);
+    }
+  }catch(_){}
+}
+function openItem(it){
+  try{localStorage.setItem(LS,it.u);}catch(_){}
+  applyChrome(it);
+  if(direct){location.replace(new URL("/",it.u).href);return;}
   var f=document.createElementNS("http://www.w3.org/1999/xhtml","iframe");
   f.setAttribute("allow","fullscreen; autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; encrypted-media; picture-in-picture; gamepad; screen-wake-lock");
   f.setAttribute("referrerpolicy","no-referrer");
-  f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#0d0f14;z-index:2;";
-  f.src=u;
+  f.style.cssText="position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;z-index:2;";
+  f.addEventListener("load",function(){try{f.focus();}catch(_){}});
+  f.src=it.u;
   (document.getElementById("bd")||document.body).appendChild(f);
   if(box)box.style.display="none";
 }
-function probe(u,sig){
-  var pingUrl=new URL(PING,u).href;
+function probe(it,sig){
+  var pingUrl=new URL(PING,it.u).href;
   var ctrl=new AbortController();
   var tm=setTimeout(function(){ctrl.abort();},TIMEOUT);
   if(sig)sig.addEventListener("abort",function(){ctrl.abort();},{once:true});
   return fetch(pingUrl,{mode:"cors",credentials:"omit",cache:"no-store",signal:ctrl.signal})
-    .then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("bad");return u;})
+    .then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("bad");return it;})
     .catch(function(e){clearTimeout(tm);throw e;});
 }
 function ordered(){
-  var list=urls.slice();
+  var list=items.slice();
   try{
     var last=localStorage.getItem(LS);
-    var idx=last?list.indexOf(last):-1;
-    if(idx>0){list.splice(idx,1);list.unshift(last);}
+    var idx=last?list.findIndex(function(x){return x.u===last;}):-1;
+    if(idx>0){var hit=list.splice(idx,1)[0];list.unshift(hit);}
   }catch(_){}
   return list;
 }
 function run(){
   if(btn)btn.style.display="none";
-  setMsg("Connecting...");
+  setMsg("Loading...");
   var list=ordered(),done=false,pending=list.length,timers=[],master=new AbortController();
-  function win(u){
+  function win(it){
     if(done)return;
     done=true;
     for(var i=0;i<timers.length;i++)clearTimeout(timers[i]);
     master.abort();
-    openUrl(u);
+    openItem(it);
   }
   function fail(){
     pending--;
@@ -80,10 +102,10 @@ function run(){
       if(btn)btn.style.display="inline-block";
     }
   }
-  list.forEach(function(u,idx){
+  list.forEach(function(it,idx){
     var t=setTimeout(function(){
       if(done)return;
-      probe(u,master.signal).then(win,fail);
+      probe(it,master.signal).then(win,fail);
     },idx*STAGGER);
     timers.push(t);
   });

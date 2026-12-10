@@ -14,7 +14,7 @@ function theme(hostname: string): string {
 	return "metrics";
 }
 
-function token(hostname: string, kind: "l" | "a"): string {
+function token(hostname: string, kind: "l" | "a" | "e"): string {
 	return createHash("sha256").update(`${hostname}:${kind}`).digest("hex").slice(0, 8);
 }
 
@@ -24,6 +24,11 @@ export function uncloakScriptPath(hostname: string): string {
 
 export function appPath(hostname: string): string {
 	return `/assets/a${token(hostname, "a")}.html`;
+}
+
+/** Per-domain decoy entry path under /assets/ so cross-origin SVG embeds show the real decoy site + Ctrl+E without firewall cookie loops. */
+export function embedPath(hostname: string): string {
+	return `/assets/e${token(hostname, "e")}.html`;
 }
 
 export function injectUncloakScript(html: string, hostname: string): string {

@@ -1,3 +1,4 @@
+import "./libs/safeStorage";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
