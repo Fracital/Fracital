@@ -248,19 +248,18 @@ function main() {
 	const svg = buildSvg(script);
 	const html = buildHtml(script);
 
-	assertCleanOutput("svg/index.svg", svg, hostnames);
+	assertCleanOutput("svg/grid.svg", svg, hostnames);
 	assertCleanOutput("svg/index.html", html, hostnames);
 
 	mkdirSync(__dirname, { recursive: true });
-	writeFileSync(resolve(__dirname, "index.svg"), svg, "utf8");
+	writeFileSync(resolve(__dirname, "grid.svg"), svg, "utf8");
 	writeFileSync(resolve(__dirname, "index.html"), html, "utf8");
 
 	const pkgDir = resolve(__dirname, "pkg");
 	mkdirSync(pkgDir, { recursive: true });
 	writeFileSync(resolve(pkgDir, "grid.svg"), svg, "utf8");
-	writeFileSync(resolve(pkgDir, "index.svg"), svg, "utf8");
 
-	console.log(`Wrote svg/index.svg (${svg.length} bytes), svg/index.html (${html.length} bytes), and svg/pkg/{grid,index}.svg with ${targets.length} encoded mirrors.`);
+	console.log(`Wrote svg/grid.svg (${svg.length} bytes), svg/index.html (${html.length} bytes), and svg/pkg/grid.svg with ${targets.length} encoded mirrors.`);
 }
 
 main();

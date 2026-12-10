@@ -51,3 +51,14 @@ Configure either or both deployment targets in repository Variables and Secrets 
 ### Optional mirror list override
 
 - Variable `SVG_MIRROR_DOMAINS`: comma-separated list of cloak domains to bake into the build instead of the defaults in `svg/encode.mjs`.
+
+## npm + jsDelivr auto-publish workflow
+
+`.github/workflows/svg-npm-publish.yml` rebuilds `svg/pkg/{grid,index}.svg`, checks XML and canaries, auto-bumps the patch version above the latest published version on npm, publishes `svg/pkg` without provenance (so the npm page never links back to this repository), and purges the unpinned jsDelivr cache.
+
+It runs automatically on pushes to `main` touching `svg/encode.mjs`, `svg/pkg/package.json`, `svg/pkg/README.md`, or `src/server/cloak-endpoints.ts`, and on manual `workflow_dispatch` runs.
+
+Required secret in `Settings -> Secrets and variables -> Actions`:
+
+- Secret `NPM_TOKEN`: granular npm access token for `notebook-grid-svg` with 2FA bypass enabled. (Do not use npm Trusted Publishing / OIDC here, because OIDC attaches provenance that links the npm package back to `Fracital/Fracital`.)
+

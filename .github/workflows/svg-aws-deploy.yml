@@ -42,15 +42,15 @@ jobs:
           SVG_MIRROR_DOMAINS: ${{ inputs.domains || vars.SVG_MIRROR_DOMAINS || '' }}
         run: |
           node svg/encode.mjs
-          python3 -c "import xml.etree.ElementTree as ET; ET.parse('svg/index.svg'); print('XML OK')"
-          ls -la svg/index.svg svg/index.html
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('svg/grid.svg'); print('XML OK')"
+          ls -la svg/grid.svg svg/index.html
 
       - name: Upload SVG artifact
         uses: actions/upload-artifact@v4
         with:
           name: svg-loader
           path: |
-            svg/index.svg
+            svg/grid.svg
             svg/index.html
           retention-days: 14
 
@@ -91,7 +91,7 @@ jobs:
             CLEAN_PREFIX="${CLEAN_PREFIX%/}"
             DEST="${DEST}/${CLEAN_PREFIX}"
           fi
-          aws s3 cp svg-out/index.svg "${DEST}/index.svg" \
+          aws s3 cp svg-out/grid.svg "${DEST}/grid.svg" \
             --content-type "image/svg+xml" \
             --cache-control "no-cache, no-store, must-revalidate"
           aws s3 cp svg-out/index.html "${DEST}/index.html" \
@@ -105,7 +105,7 @@ jobs:
         run: |
           aws cloudfront create-invalidation \
             --distribution-id "$DIST_ID" \
-            --paths "/index.svg" "/index.html" "/"
+            --paths "/grid.svg" "/index.html" "/"
 
   deploy-ec2:
     needs: build
@@ -132,7 +132,7 @@ jobs:
           ssh-keyscan -p "$EC2_PORT" -H "$EC2_HOST" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/id_ec2 -p "$EC2_PORT" "${EC2_USER}@${EC2_HOST}" "mkdir -p '${EC2_DIR}'"
           rsync -avz -e "ssh -i ~/.ssh/id_ec2 -p ${EC2_PORT}" \
-            svg-out/index.svg svg-out/index.html \
+            svg-out/grid.svg svg-out/index.html \
             "${EC2_USER}@${EC2_HOST}:${EC2_DIR}/"
           rm -f ~/.ssh/id_ec2
 
