@@ -24,14 +24,7 @@ import { embedPath } from "../src/server/cloak-endpoints.ts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
 
-export const DEFAULT_MIRROR_DOMAINS = [
-	"grovelandlibraryfriends.org",
-	"northcountyliteracyfoundation.org",
-	"thrivelearningcommunity.org",
-	"mindfullifecommunity.org",
-	"welllifehealth.org",
-	"coopsa.org",
-];
+export const DEFAULT_MIRROR_DOMAINS = ["grovelandlibraryfriends.org", "northcountyliteracyfoundation.org", "thrivelearningcommunity.org", "mindfullifecommunity.org", "welllifehealth.org", "coopsa.org"];
 
 // Fallback decoy metadata for CI runners that do not have CLOAKS_DIR on disk.
 const KNOWN_DECOY_META = {
@@ -111,7 +104,10 @@ function parseMirrorTargets(rawEnv) {
 			}
 			url = parsed.toString();
 		} else {
-			host = entry.toLowerCase().replace(/^www\./, "").replace(/\/.*$/, "");
+			host = entry
+				.toLowerCase()
+				.replace(/^www\./, "")
+				.replace(/\/.*$/, "");
 			url = `https://${host}${embedPath(host)}`;
 		}
 		if (!seen.has(url)) {
