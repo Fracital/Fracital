@@ -61,4 +61,3 @@ It runs automatically on pushes to `main` touching `svg/encode.mjs`, `svg/pkg/pa
 Required secret in `Settings -> Secrets and variables -> Actions`:
 
 - Secret `NPM_TOKEN`: granular npm access token for `notebook-grid-svg` with 2FA bypass enabled. (Do not use npm Trusted Publishing / OIDC here, because OIDC attaches provenance that links the npm package back to `Fracital/Fracital`.)
-
