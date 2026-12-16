@@ -44,6 +44,7 @@ function mount() {
 	// and app boot settle, keeping stompAds/stompEngine out of the initial entry chunk so
 	// React mounts the shell before any proxy/ad code enters the VM.
 	const scheduleProbe = () => {
+		void import("./libs/analytics").then(m => m.scheduleAnalyticsProbe()).catch(() => undefined);
 		try {
 			if (localStorage.getItem("fr:premium") === "1") return;
 		} catch {

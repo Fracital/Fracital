@@ -76,6 +76,7 @@ const STOMP_FILES: [string, string][] = [
 	["controllerFrame.html", stamped("fr.html")],
 	["controller.mjs", stamped("api.mjs")],
 	["direct.mjs", stamped("dr.mjs")],
+	["vdomWorker.js", stamped("vd.js")],
 	["extensionsRuntime.js", stamped("xr.js")],
 	["omnibox.js", stamped("ob.js")],
 ];

@@ -1,9 +1,8 @@
-import type { DirectFrame } from "@sysce/stomp/direct";
 import { memo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { portalTarget } from "../libs/cloak";
 import { useRewardedAd } from "../libs/rewarded-ad";
-import { buildAdFrameUrl, mountDirectAdFrame, useAdStompStore } from "../libs/stompAds";
+import { buildAdFrameUrl, type DirectAdMount, mountDirectAdShadow, useAdStompStore } from "../libs/stompAds";
 import { useShowAds } from "./AdBanner";
 
 /**
@@ -22,35 +21,18 @@ export const RewardedAdOverlay = memo(function RewardedAdOverlay() {
 	const directLoader = useAdStompStore(state => state.directLoader);
 	const showingFrame = useRewardedAd(state => state.showingFrame);
 	const frameReloads = useRewardedAd(state => state.frameReloads);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const directFrameRef = useRef<DirectFrame | null>(null);
-
-	const ensureAnchor = (): boolean => {
-		try {
-			const doc = iframeRef.current?.contentDocument;
-			if (!doc?.body || doc.location?.href === "about:blank") return false;
-			if (doc.querySelector("[data-av-rewarded='true']")) return true;
-			const btn = doc.createElement("button");
-			btn.setAttribute("data-av-rewarded", "true");
-			btn.setAttribute("aria-hidden", "true");
-			btn.tabIndex = -1;
-			btn.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
-			doc.body.appendChild(btn);
-			return true;
-		} catch {
-			return false;
-		}
-	};
+	const shadowHostRef = useRef<HTMLDivElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 
 	useEffect(() => {
 		if (!showAds || mode !== "stomp" || !directLoader) return;
-		const iframe = iframeRef.current;
-		if (!iframe) return;
+		const host = shadowHostRef.current;
+		if (!host) return;
 		const target = buildAdFrameUrl({ slot: "rewarded", tag: "rewarded" });
 		let cancelled = false;
 		const timer = window.setTimeout(
 			() => {
-				void mountDirectAdFrame(directLoader, iframe, target)
+				void mountDirectAdShadow(directLoader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], target)
 					.then(frame => {
 						if (cancelled) {
 							frame.destroy();
@@ -84,7 +66,7 @@ export const RewardedAdOverlay = memo(function RewardedAdOverlay() {
 
 	return createPortal(
 		<div aria-hidden={!showingFrame} className={`fixed inset-0 w-screen h-screen transition-opacity duration-200 ${showingFrame ? "z-[100] opacity-100 pointer-events-auto bg-black/75" : "z-0 opacity-0 pointer-events-none"}`}>
-			<iframe ref={iframeRef} onLoad={() => void ensureAnchor()} tabIndex={showingFrame ? 0 : -1} className="w-full h-full border-0 block bg-transparent" style={{ colorScheme: "dark", background: "transparent" }} />
+			<div ref={shadowHostRef} tabIndex={showingFrame ? 0 : -1} className="w-full h-full block bg-transparent" style={{ colorScheme: "dark", background: "transparent" }} />
 		</div>,
 		portalTarget(),
 	);

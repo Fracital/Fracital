@@ -9,14 +9,14 @@
  */
 
 import { createId } from "@paralleldrive/cuid2";
-import type { HelperNames, StompController } from "@sysce/stomp";
+import type { HelperNames, ProxyTransport, StompController } from "@sysce/stomp";
 import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoader, DirectRequestInfo, DirectShadowFrame } from "@sysce/stomp/direct";
 import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
-import { CONTROLLER_MODULE, CORE_WASM_URL, DIRECT_MODULE, H3_MODULE, HOLYWISP_TRANSPORT_MODULE, hostOf, TRANSPORT_WORKER_URL, useStompStore } from "./stompEngine";
+import { CONTROLLER_MODULE, CORE_WASM_URL, DIRECT_MODULE, H3_MODULE, HOLYWISP_TRANSPORT_MODULE, hostOf, TRANSPORT_WORKER_URL, useStompStore, VDOM_WORKER_URL } from "./stompEngine";
 
 declare const __STOMP_NAMES__: HelperNames;
 
@@ -356,7 +356,7 @@ export function startAdTransportProbe(): void {
 const AD_LOG_SIZE = 100;
 const directRequestLog: DirectRequestInfo[] = [];
 const directErrorLog: DirectErrorEvent[] = [];
-let activeRewardedDirectFrame: DirectFrame | null = null;
+let activeRewardedDirectFrame: DirectAdMount | null = null;
 
 /** Sends a rewarded-ad lifecycle command directly to the mounted DirectFrame, if active. */
 export function sendRewardedFrameCommand(cmd: "show-rewarded" | "refresh-rewarded"): boolean {
@@ -562,11 +562,37 @@ function installDirectAdFrameHooks(win: Window, ctx: DirectFrameInitContext): vo
 type DirectModule = typeof import("@sysce/stomp/direct");
 type ControllerModule = typeof import("@sysce/stomp");
 
+let directTransportPromise: Promise<ProxyTransport> | undefined;
 let directBootPromise: Promise<DirectLoader> | undefined;
 
 /**
+ * Returns the shared off-main-thread 0xE5 transparent Wisp/WebTransport transport
+ * used by both DirectLoader ads and the GA4 analytics proxy fallback (zero duplicate handshake).
+ */
+export function getSharedDirectTransport(): Promise<ProxyTransport> {
+	directTransportPromise ??= (async () => {
+		if (!wispURL) throw new Error("No relay URL");
+		const [{ createDirectTransport }, { AD_TRANSPARENT_DOMAINS }] = await Promise.all([import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<ControllerModule>, import("./ad-domains")]);
+		return createDirectTransport({
+			worker: TRANSPORT_WORKER_URL,
+			transport: {
+				module: HOLYWISP_TRANSPORT_MODULE,
+				options: [{ wisp: wispURL }],
+				http3: { module: H3_MODULE },
+				webTransport: true,
+				transparentDomains: AD_TRANSPARENT_DOMAINS,
+			},
+		});
+	})().catch(err => {
+		directTransportPromise = undefined;
+		throw err;
+	});
+	return directTransportPromise;
+}
+
+/**
  * Boots the zero-SW DirectLoader (`@sysce/stomp/direct`) for all ad slots once (idempotent).
- * Spawns a dedicated off-main-thread transport worker (`tw.<stamp>.js`) with Epoxy TLS +
+ * Reuses the shared off-main-thread transport worker (`tw.<stamp>.js`) with HolyWisp TLS +
  * WebTransport/HTTP3 + `0xE5` transparent HTTP/S (`AD_TRANSPARENT_DOMAINS`), reuses a
  * booted browsing StompController's compiled `core.wasm` when available, and pre-warms
  * RevIQ + GPT into the shared rewritten-JS cache.
@@ -578,24 +604,12 @@ export function bootDirectAds(): Promise<DirectLoader> {
 			if (!wispURL) throw new Error("No relay URL");
 
 			const browsingCtrl = useStompStore.getState().controller as (StompController & { getWasmModule?: () => Promise<WebAssembly.Module | undefined> }) | null;
-			const [{ createDirectLoader }, { createDirectTransport }, { AD_TRANSPARENT_DOMAINS }, config, sharedWasm] = await Promise.all([
+			const [{ createDirectLoader }, transport, config, sharedWasm] = await Promise.all([
 				import(/* @vite-ignore */ DIRECT_MODULE) as Promise<DirectModule>,
-				import(/* @vite-ignore */ CONTROLLER_MODULE) as Promise<ControllerModule>,
-				import("./ad-domains"),
+				getSharedDirectTransport(),
 				fetchAdConfig(),
 				browsingCtrl && typeof browsingCtrl.getWasmModule === "function" ? browsingCtrl.getWasmModule().catch(() => undefined) : Promise.resolve(undefined),
 			]);
-
-			const transport = await createDirectTransport({
-				worker: TRANSPORT_WORKER_URL,
-				transport: {
-					module: HOLYWISP_TRANSPORT_MODULE,
-					options: [{ wisp: wispURL }],
-					http3: { module: H3_MODULE },
-					webTransport: true,
-					transparentDomains: AD_TRANSPARENT_DOMAINS,
-				},
-			});
 			const id = `d-${createId().slice(0, 12)}`;
 
 			const loader = await createDirectLoader({
@@ -681,12 +695,12 @@ async function fetchFirstPartyAdHtml(targetUrl: string): Promise<string | undefi
 
 /**
  * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `container`'s closed ShadowRoot
- * with zero Service Worker and zero `<iframe>` elements, passing first-party `/_/v` HTML so
- * the initial Wisp HTML round-trip is skipped completely.
+ * backed by STomp's VDOM Web Worker (`vd.<stamp>.js`) with zero Service Worker and zero `<iframe>`
+ * elements, passing first-party `/_/v` HTML so the initial Wisp HTML round-trip is skipped completely.
  */
 export async function mountDirectAdShadow(loader: DirectLoader, container: Parameters<DirectLoader["mountShadow"]>[0], targetUrl: string): Promise<DirectShadowFrame> {
 	const html = await fetchFirstPartyAdHtml(targetUrl);
-	return loader.mountShadow(container, targetUrl, html ? { html, preload: true } : { preload: true });
+	return loader.mountShadow(container, targetUrl, html ? { html, preload: true, workerUrl: VDOM_WORKER_URL } : { preload: true, workerUrl: VDOM_WORKER_URL });
 }
 
 /**

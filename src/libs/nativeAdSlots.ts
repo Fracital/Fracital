@@ -6,7 +6,7 @@ import { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec }
 import { IS_LOW_SPEC } from "./device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "./fallbackCards";
 import { adFreeNow } from "./rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdFrame, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdShadow, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
 
 export { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec };
 
@@ -509,23 +509,17 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 		};
 
 		let stompStarted = false;
-		let directLoadedSrc = false;
 		const startStompFrame = () => {
 			if (stompStarted || !state || state.filled || state.fallbackShown || !hostEl.isConnected) return;
 			const cur = useAdStompStore.getState();
 			if (!cur.directLoader) return;
 			stompStarted = true;
-			// Replace the iframe if it already navigated cross-origin in direct mode so DirectLoader
-			// gets a clean same-origin iframe.
-			if (directLoadedSrc) {
-				const fresh = createCleanIframe();
-				slotWrap.replaceChildren(fresh);
-				iframe = fresh;
-				directLoadedSrc = false;
-			}
+			const shadowHost = doc.createElement("div");
+			shadowHost.style.cssText = `display:block;width:${spec.width}px;height:${spec.height}px;overflow:hidden;background:transparent;color-scheme:dark;`;
+			slotWrap.replaceChildren(shadowHost);
 			armFillTimer(28000);
 			const adUrl = buildAdFrameUrl({ slot: spec.revSlot, maxWidth: spec.width, tag });
-			void mountDirectAdFrame(cur.directLoader, iframe, adUrl).catch(() => {
+			void mountDirectAdShadow(cur.directLoader, shadowHost as unknown as Parameters<typeof mountDirectAdShadow>[1], adUrl).catch(() => {
 				if (state) showFallbackInCard(state);
 			});
 		};
@@ -574,7 +568,6 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			if (adState.directLoader) startStompFrame();
 			else armFillTimer(32000);
 		} else {
-			directLoadedSrc = true;
 			const params = new URLSearchParams({ slot: spec.revSlot, mw: String(spec.width), t: tag });
 			iframe.src = `${directOrigin}${AD_FRAME_PATH}?${params.toString()}`;
 			armFillTimer(18000);

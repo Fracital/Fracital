@@ -82,6 +82,8 @@ export const STOMP_ASSETS: Required<Assets> = {
 export const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
 /** The No-SW direct iframe loader module (`@sysce/stomp/direct`), imported lazily for ad slots. */
 export const DIRECT_MODULE = `${STOMP_DIRECTORY}${stamped("dr.mjs")}`;
+/** The vendored VDOM Web Worker script (`vdomWorker.js`) backing worker-mode ShadowFrame ad slots. */
+export const VDOM_WORKER_URL = `${STOMP_DIRECTORY}${stamped("vd.js")}`;
 /** The vendored core.wasm module shared by STomp and DirectLoader. */
 export const CORE_WASM_URL = `${STOMP_DIRECTORY}${STOMP_ASSETS.core}`;
 /** The vendored transport worker script (`tw.<stamp>.js`) for off-main-thread Epoxy + 0xE5. */

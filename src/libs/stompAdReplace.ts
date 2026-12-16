@@ -207,7 +207,7 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 	if (!isFrameActive(entry.frame)) return;
 
 	void loadStompAds()
-		.then(({ AD_FRAME_PATH, bootDirectAds, buildAdFrameUrl, mountDirectAdFrame, useAdStompStore, waitForAdFrameOrigin }) => {
+		.then(({ AD_FRAME_PATH, bootDirectAds, buildAdFrameUrl, mountDirectAdFrame, mountDirectAdShadow, useAdStompStore, waitForAdFrameOrigin }) => {
 			if (entry.dead || entry.mounted || !activeSlotsByTag.has(entry.tag)) return;
 			const mode = useAdStompStore.getState().mode;
 			if (mode === "blocked") {
@@ -258,14 +258,17 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 						const adUrl = buildAdFrameUrl({ slot: entry.revSlot, maxWidth: entry.mw, tag: entry.tag });
 						const loaderPromise = state.directLoader ? Promise.resolve(state.directLoader) : bootDirectAds();
 						const slotOpts = { width: entry.slot.width, height: entry.slot.height, waitForReady: true };
-						void Promise.all([loaderPromise, entry.slot.ensureFrame(slotOpts)])
-							.then(([loader, iframe]) => {
-								if (!iframe || entry.dead || !activeSlotsByTag.has(entry.tag) || !isFrameActive(entry.frame)) {
+						const useShadow = typeof entry.slot.ensureShadowHost === "function";
+						const hostPromise = useShadow ? entry.slot.ensureShadowHost(slotOpts) : entry.slot.ensureFrame(slotOpts);
+						void Promise.all([loaderPromise, hostPromise])
+							.then(([loader, host]) => {
+								if (!host || entry.dead || !activeSlotsByTag.has(entry.tag) || !isFrameActive(entry.frame)) {
 									disposeSlot(entry, true);
 									return;
 								}
 								entry.mounted = true;
-								return mountDirectAdFrame(loader, iframe, adUrl).then(df => {
+								const mountPromise = useShadow && typeof loader.mountShadow === "function" ? mountDirectAdShadow(loader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], adUrl) : mountDirectAdFrame(loader, host as HTMLIFrameElement, adUrl);
+								return mountPromise.then(df => {
 									if (entry.dead || !activeSlotsByTag.has(entry.tag)) {
 										df.destroy();
 										return;
