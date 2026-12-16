@@ -314,18 +314,10 @@ static const hw_app_module g_fracital_bot_module = {
 	.default_mounts = {
 		"/discord/verify",
 		"/ask",
-		"/api/auth",
-		"/api/discord",
-		"/api/announcements",
-		"/api/blog",
-		"/api/store",
-		"/api/profiles",
-		"/api/me",
-		"/api/comments",
-		"/api/feedback",
-		"/api/billing"
+		"/api/",
+		"/api"
 	},
-	.default_mount_count = 12,
+	.default_mount_count = 4,
 	.init = plugin_init,
 	.on_http = plugin_on_http,
 	.on_ws = NULL,

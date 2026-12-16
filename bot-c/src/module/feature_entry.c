@@ -770,6 +770,16 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 	return 0;
 }
 
+static int is_holt_owned_api_path(const hw_app_http_req *req) {
+	if (!req || !req->path) return 0;
+	if (req->method && strcasecmp(req->method, "OPTIONS") == 0) return 1;
+	if (strcmp(req->path, "/api/session") == 0) return 1;
+	if (strcmp(req->path, "/api/me") == 0) return 1;
+	if (strncmp(req->path, "/api/discord/bridge/", 20) == 0) return 1;
+	if (strncmp(req->path, "/api/platform/", 14) == 0) return 1;
+	return 0;
+}
+
 static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp *resp) {
 	fb_mod_state *st = state;
 	if (!st || !req || !resp) return -1;
@@ -779,7 +789,16 @@ static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp
 	if (rc != 0) return rc;
 	rc = fb_api_on_http(st, req, resp);
 	if (rc != 0) return rc;
-	return fb_verify_on_http(st, req, resp);
+	rc = fb_verify_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	/* Never let unhandled /api/ requests fall through to vite-spa index.html. */
+	if (req->path &&
+	    (strncmp(req->path, "/api/", 5) == 0 || strcmp(req->path, "/api") == 0) &&
+	    !is_holt_owned_api_path(req)) {
+		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
+		return 1;
+	}
+	return 0;
 }
 
 static int mod_allow_domain(void *state, const char *domain) {

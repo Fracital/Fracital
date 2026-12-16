@@ -1868,6 +1868,151 @@ static int handle_billing_webhook(fb_mod_state *st, const hw_app_http_req *req, 
 	return 1;
 }
 
+/* ---- 11. GET /api/me/options ---- */
+
+static int env_nonempty(const char *name) {
+	const char *v = getenv(name);
+	if (!v) return 0;
+	while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n') v++;
+	return *v != '\0';
+}
+
+static void extract_url_host(const char *url, char *out, size_t out_sz) {
+	out[0] = '\0';
+	if (!url || !url[0]) return;
+	const char *p = strstr(url, "://");
+	p = p ? p + 3 : url;
+	size_t n = 0;
+	while (p[n] && p[n] != '/' && p[n] != '?' && p[n] != '#' && n + 1 < out_sz) {
+		out[n] = p[n];
+		n++;
+	}
+	out[n] = '\0';
+}
+
+static void extract_url_origin(const char *url, char *out, size_t out_sz) {
+	out[0] = '\0';
+	if (!url || !url[0]) return;
+	const char *scheme_end = strstr(url, "://");
+	if (!scheme_end) return;
+	const char *path_start = scheme_end + 3;
+	while (*path_start && *path_start != '/' && *path_start != '?' && *path_start != '#') {
+		path_start++;
+	}
+	size_t len = (size_t)(path_start - url);
+	if (len >= out_sz) len = out_sz - 1;
+	memcpy(out, url, len);
+	out[len] = '\0';
+}
+
+static void strip_port_copy(const char *host, char *out, size_t out_sz) {
+	size_t n = 0;
+	while (host && host[n] && host[n] != ':' && n + 1 < out_sz) {
+		out[n] = host[n];
+		n++;
+	}
+	out[n] = '\0';
+}
+
+static int host_matches_rp(const char *hostname, const char *rp) {
+	if (!hostname || !hostname[0] || !rp || !rp[0]) return 0;
+	if (strcasecmp(hostname, rp) == 0) return 1;
+	size_t hlen = strlen(hostname);
+	size_t rlen = strlen(rp);
+	if (hlen > rlen + 1 && hostname[hlen - rlen - 1] == '.' &&
+	    strcasecmp(hostname + hlen - rlen, rp) == 0) {
+		return 1;
+	}
+	return 0;
+}
+
+static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *resp) {
+	static const struct {
+		const char *id;
+		const char *cid;
+		const char *csec;
+	} k_social[] = {
+		{ "google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET" },
+		{ "discord", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET" },
+		{ "github", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET" },
+		{ "microsoft", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET" },
+	};
+
+	const char *req_host = fb_http_get_header(req, "x-forwarded-host");
+	if (!req_host || !req_host[0]) req_host = fb_http_get_header(req, "host");
+	if (!req_host || !req_host[0]) req_host = req->host ? req->host : "";
+
+	char req_hostname[256];
+	strip_port_copy(req_host, req_hostname, sizeof(req_hostname));
+
+	const char *base = getenv("BETTER_AUTH_URL");
+	char base_host[256];
+	extract_url_host(base, base_host, sizeof(base_host));
+	int redirect_ok = (!base || !base[0] || strcasecmp(base_host, req_host) == 0);
+
+	char rp_id[256];
+	const char *explicit_rp = getenv("PASSKEY_RP_ID");
+	if (explicit_rp && explicit_rp[0]) {
+		snprintf(rp_id, sizeof(rp_id), "%s", explicit_rp);
+	} else if (base_host[0]) {
+		strip_port_copy(base_host, rp_id, sizeof(rp_id));
+	} else {
+		snprintf(rp_id, sizeof(rp_id), "localhost");
+	}
+	int passkeys = host_matches_rp(req_hostname, rp_id);
+
+	int lastfm = env_nonempty("LASTFM_API_KEY") && env_nonempty("LASTFM_API_SECRET");
+	int terbium = env_nonempty("TERBIUM_AUTH_URL");
+	int mail = env_nonempty("SMTP_HOST") && env_nonempty("MAIL_FROM");
+
+	const char *sealed_hdr = fb_http_get_header(req, "x-fracital-seal");
+	int sealed = (sealed_hdr && sealed_hdr[0] != '\0');
+
+	char hub_origin[256];
+	const char *hub_raw = getenv("SIGNIN_HUB_URL");
+	if (!hub_raw || !hub_raw[0]) hub_raw = base;
+	extract_url_origin(hub_raw, hub_origin, sizeof(hub_origin));
+
+	char auth_origin[256];
+	extract_url_origin(base, auth_origin, sizeof(auth_origin));
+
+	fb_strbuf sb;
+	sb_init(&sb, 512);
+	sb_append(&sb, "{\"social\":[");
+	int first = 1;
+	for (size_t i = 0; i < sizeof(k_social) / sizeof(k_social[0]); i++) {
+		if (env_nonempty(k_social[i].cid) && env_nonempty(k_social[i].csec)) {
+			if (!first) sb_append_n(&sb, ",", 1);
+			sb_append_json_str(&sb, k_social[i].id);
+			first = 0;
+		}
+	}
+	sb_appendf(&sb,
+	           "],\"lastfm\":%s,\"terbium\":%s,\"passkeys\":%s,\"mail\":%s,\"redirectOk\":%s,\"hub\":",
+	           lastfm ? "true" : "false",
+	           terbium ? "true" : "false",
+	           passkeys ? "true" : "false",
+	           mail ? "true" : "false",
+	           redirect_ok ? "true" : "false");
+	if (sealed && hub_origin[0]) {
+		sb_append_json_str(&sb, hub_origin);
+	} else {
+		sb_append(&sb, "null");
+	}
+	sb_append(&sb, ",\"authHost\":");
+	if (sealed && !redirect_ok && auth_origin[0]) {
+		sb_append_json_str(&sb, auth_origin);
+	} else {
+		sb_append(&sb, "null");
+	}
+	sb_append_n(&sb, "}", 1);
+
+	fb_http_add_header(resp, "Cache-Control: no-store");
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
 /* ---- Top-level HTTP router ---- */
 
 int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
@@ -1910,6 +2055,13 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 	/* /api/profiles/<handle> */
 	if (strncmp(path, "/api/profiles/", 14) == 0 && path[14] != '\0' && strchr(path + 14, '/') == NULL) {
 		if (strcasecmp(method, "GET") == 0) return handle_profile_public_get(st, req, path + 14, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+
+	/* /api/me/options (public sign-in capability probe) */
+	if (strcmp(path, "/api/me/options") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_options_get(req, resp);
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;
 	}

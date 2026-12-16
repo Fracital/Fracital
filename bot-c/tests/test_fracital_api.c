@@ -878,6 +878,30 @@ int main(void) {
 	assert(strstr((const char *)resp.body, "\"plan\":\"annual\"") != NULL);
 	free_resp(&resp);
 
+	/* 14. Public /api/me/options returns JSON capabilities and unknown /api routes return JSON 404. */
+	setenv("DISCORD_CLIENT_ID", "cid", 1);
+	setenv("DISCORD_CLIENT_SECRET", "csec", 1);
+	setenv("BETTER_AUTH_URL", "https://fracit.al", 1);
+	const hw_app_header host_hdr[] = { { "Host", "fracit.al" } };
+	assert(do_http(mod, st, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"social\":[") != NULL);
+	assert(strstr((const char *)resp.body, "\"discord\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"passkeys\":true") != NULL);
+	assert(strstr((const char *)resp.body, "\"redirectOk\":true") != NULL);
+	assert(strstr((const char *)resp.body, "\"hub\":null") != NULL);
+	assert(strstr((const char *)resp.body, "\"authHost\":null") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/does-not-exist", NULL, NULL, host_hdr, 1, &resp) == 1);
+	assert(resp.status == 404);
+	assert(strstr((const char *)resp.body, "\"error\":\"Not found\"") != NULL);
+	free_resp(&resp);
+
+	/* Holt-owned /api routes pass through unhandled (rc == 0). */
+	assert(do_http(mod, st, "GET", "/api/session", NULL, NULL, host_hdr, 1, &resp) == 0);
+	assert(do_http(mod, st, "GET", "/api/me", NULL, NULL, host_hdr, 1, &resp) == 0);
+
 	mod->destroy(st);
 	printf("test_fracital_api: ALL PASSED\n");
 	return 0;
