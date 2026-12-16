@@ -16,7 +16,8 @@
 #include <string.h>
 
 typedef struct fb_plugin_state {
-	const hw_app_host_ctx *hw; /* Borrowed; never destroy host->pg or host->redis */
+	hw_app_host_ctx hw_copy;   /* Snapshot of stack-allocated host_ctx passed to init */
+	const hw_app_host_ctx *hw; /* Points to hw_copy; never destroy pg or redis */
 	fb_host_api host_api;
 	fb_cmd_sync_ctx *cmd_sync;
 	fb_holt_bridge *holt;
@@ -180,9 +181,12 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 		return NULL;
 	}
 
-	st->hw = host;
+	/* Copy host_ctx by value: holyWisp passes a stack-allocated struct to init(). */
+	st->hw_copy = *host;
+	st->hw_copy.arg = NULL;
+	st->hw = &st->hw_copy;
 	st->host_api.abi_version = FRACITAL_BOT_ABI_VERSION;
-	st->host_api.hw = host;
+	st->host_api.hw = &st->hw_copy;
 	st->host_api.host_ud = st;
 	st->host_api.max_user_routes = atoi(env_or("FRACITAL_BOT_MAX_USER_ROUTES", "5"));
 	if (st->host_api.max_user_routes <= 0) {
