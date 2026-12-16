@@ -81,13 +81,15 @@ jobs:
   deploy:
     needs: build
     if: needs.build.outputs.superseded != 'true'
-    runs-on: [divide, deploy]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       superseded: ${{ steps.head.outputs.superseded }}
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      JUMP_HOST: 91.199.82.174
+      JUMP_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM71k9bEMvZK8FPmBiwlLvfoELeFOqeRUHvmYZnHns1M
     steps:
       - name: Still main's head?
         id: head
@@ -124,8 +126,23 @@ jobs:
           dir="$RUNNER_TEMP/edge-ssh"
           install -d -m 700 "$dir"
           (umask 077 && printf '%s\n' "$EDGE_DEPLOY_SSH_KEY" >"$dir/key")
-          printf '%s\n' "$host_key" >"$dir/known_hosts"
-          echo "EDGE_TARGET_HOST=$host" >>"$GITHUB_ENV"
+          {
+            printf '%s\n' "$host_key"
+            printf '%s %s\n' "$JUMP_HOST" "$JUMP_HOST_KEY"
+          } >"$dir/known_hosts"
+          cat >"$dir/config" <<EOF
+          Host edge
+            HostName $host
+            User deploy-fracital
+            ProxyJump root@$JUMP_HOST
+          Host *
+            IdentityFile $dir/key
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            StrictHostKeyChecking yes
+            UserKnownHostsFile $dir/known_hosts
+          EOF
 
       - name: Deploy ${{ github.sha }} to edge
         if: steps.head.outputs.superseded != 'true'
@@ -133,10 +150,7 @@ jobs:
           dir="$RUNNER_TEMP/edge-ssh"
           bundle="$RUNNER_TEMP/edge-artifact/fracital-edge.tar.gz"
           test -s "$bundle"
-          ssh -F /dev/null -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
-            -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$dir/known_hosts" \
-            "deploy-fracital@$EDGE_TARGET_HOST" <"$bundle"
+          ssh -F "$dir/config" edge <"$bundle"
 
       - name: Clean up deploy key and bundle
         if: always()
