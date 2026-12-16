@@ -48,6 +48,8 @@ export interface TabProps {
 	refreshKey?: number;
 	/** Bumped by every navigation the user asks for (navigateTab); a proxied tab runs one go() per value. */
 	navNonce?: number;
+	/** Opened by clicking an ad: keeps 0xE5 transparent HTTP/S sticky across redirects until the user navigates away. */
+	fromAd?: boolean;
 }
 
 /**

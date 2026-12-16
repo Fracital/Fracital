@@ -1,9 +1,8 @@
-import type { DirectFrame } from "@sysce/stomp/direct";
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "../libs/fallbackCards";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdFrame, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
+import { AD_FRAME_PATH, buildAdFrameUrl, type DirectAdMount, mountDirectAdFrame, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import { HolyText } from "./common/HolyText";
 
 /**
@@ -103,8 +102,8 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 	const frameOrigin = useAdStompStore(state => state.frameOrigin);
 	const frameOriginState = useAdStompStore(state => state.frameOriginState);
 	const directRef = useRef<HTMLDivElement>(null);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const directFrameRef = useRef<DirectFrame | null>(null);
+	const stompFrameRef = useRef<HTMLIFrameElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 	const [activeName, setActiveName] = useState(name);
 	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
@@ -237,13 +236,11 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		};
 	}, [show, mode, frameOriginState, dropped, maxWidth, onFilled]);
 
-	// STomp fallback mode: keep the iframe at full slot size (never 0x0) so RevIQ/GPT
-	// IntersectionObserver triggers bids, while keeping opacity-0 until a creative renders
-	// so Chromium never flashes a white box during iframe navigation. Stagger each slot
-	// so multiple STomp ad frames never freeze the main thread on initial open.
+	// STomp fallback mode: mount into a standard non-worker iframe via DirectLoader
+	// at full slot size so RevIQ/GPT IntersectionObserver triggers bids with zero white flash.
 	useEffect(() => {
 		if (!show || mode !== "stomp" || !directLoader || stompDead) return;
-		const iframe = iframeRef.current;
+		const iframe = stompFrameRef.current;
 		if (!iframe) return;
 		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
@@ -297,7 +294,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		const dims = slotDimensions(activeName, maxWidth, height);
 		return (
 			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ inlineSize: dims.width, maxInlineSize: "100%", blockSize: dims.height }}>
-				<iframe ref={iframeRef} className="border-0 block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
+				<iframe ref={stompFrameRef} className="border-0 block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
@@ -327,8 +324,8 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	const mode = useAdStompStore(state => state.mode);
 	const directLoader = useAdStompStore(state => state.directLoader);
 	const frameId = useAdStompStore(state => state.frameId);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const directFrameRef = useRef<DirectFrame | null>(null);
+	const stompFrameRef = useRef<HTMLIFrameElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 	const [filled, setFilled] = useState(false);
 	const [dead, setDead] = useState(false);
 	const rawId = useId();
@@ -341,7 +338,7 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 
 	useEffect(() => {
 		if (!show || mode !== "stomp" || !directLoader || dead || !slotKey) return;
-		const iframe = iframeRef.current;
+		const iframe = stompFrameRef.current;
 		if (!iframe) return;
 		setFilled(false);
 		const target = buildAdFrameUrl({ slots: slotKey.split(","), maxWidth, tag });
@@ -382,7 +379,7 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	if (!show || mode !== "stomp" || dead) return null;
 	return (
 		<div className={`relative flex-1 w-full min-h-[600px] overflow-hidden ${className}`} style={{ width: maxWidth }}>
-			<iframe ref={iframeRef} className={`w-full h-full border-0 block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
+			<iframe ref={stompFrameRef} className={`w-full h-full border-0 block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
 		</div>
 	);
 };

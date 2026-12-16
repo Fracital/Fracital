@@ -264,6 +264,8 @@ export const bootStomp = (): Promise<StompController> => {
 				const { StompController, registration } = await ensureStompRegistration();
 				const c = new StompController({
 					serviceworker: registration,
+					// Use standard iframe mode by default (threaded VDOM worker/ShadowFrame mode is unstable).
+					renderMode: "iframe",
 					// STomp loads the masked bs.<stamp>.bin uBlock Origin snapshot in ~5 ms
 					// automatically for default lists in both `block` and `replace` modes,
 					// serves built-in display-ad SDK shims in `replace` mode, and auto-sizes
@@ -275,12 +277,9 @@ export const bootStomp = (): Promise<StompController> => {
 					// page's synchronous XHR complete.
 					transport: {
 						module: HOLYWISP_TRANSPORT_MODULE,
-						// Pass webTransport inside HolyWispTransport's own options so it uses
-						// its built-in WebTransport -> WebSocket fallback directly (powerMouse's
-						// outer CarrierTransport WispPipe wrapper currently hangs with HolyWispTransport).
-						options: [{ wisp: wispURL, webTransport: true }],
+						options: [{ wisp: wispURL }],
 						http3: { module: H3_MODULE },
-						webTransport: false,
+						webTransport: true,
 					},
 					directory: STOMP_DIRECTORY,
 					assets: STOMP_ASSETS,

@@ -515,11 +515,12 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			const cur = useAdStompStore.getState();
 			if (!cur.directLoader) return;
 			stompStarted = true;
-			// If a blocked direct OOPIF had already set `src`, swap in a fresh iframe before
-			// handing it to DirectLoader so the failed direct load never interferes.
+			// Replace the iframe if it already navigated cross-origin in direct mode so DirectLoader
+			// gets a clean same-origin iframe.
 			if (directLoadedSrc) {
-				iframe = createCleanIframe();
-				slotWrap.replaceChildren(iframe);
+				const fresh = createCleanIframe();
+				slotWrap.replaceChildren(fresh);
+				iframe = fresh;
 				directLoadedSrc = false;
 			}
 			armFillTimer(28000);

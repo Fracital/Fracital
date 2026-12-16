@@ -10,11 +10,10 @@
 
 import { createId } from "@paralleldrive/cuid2";
 import type { HelperNames, StompController } from "@sysce/stomp";
-import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoader, DirectRequestInfo } from "@sysce/stomp/direct";
+import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoader, DirectRequestInfo, DirectShadowFrame } from "@sysce/stomp/direct";
 import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
-import { extractAdDestination } from "./adSwapMatch";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
 import { CONTROLLER_MODULE, CORE_WASM_URL, DIRECT_MODULE, H3_MODULE, HOLYWISP_TRANSPORT_MODULE, hostOf, TRANSPORT_WORKER_URL, useStompStore } from "./stompEngine";
@@ -132,23 +131,23 @@ export const useAdStompStore = create<AdStompState>()(() => ({
 let lastOpenedAd: { url: string; at: number } | null = null;
 
 /**
- * Opens a clicked ad landing URL in a new Fracital tab (unwrapping any
- * embedded click-tracker destination like `adurl=` so the browsing tab loads
- * the advertiser page directly instead of hitting a blocked tracker).
+ * Opens a clicked ad URL in a new Fracital tab with `fromAd: true`, preserving
+ * the raw click-tracker URL so STomp's `AdSessionTracker` keeps `0xE5`
+ * transparent HTTP/S sticky across the entire redirect chain and landing site
+ * until the user manually navigates away in the address bar.
  */
 export async function openAdUrl(url: string): Promise<void> {
-	const unrouted = url.trim();
-	if (!/^https?:\/\//i.test(unrouted)) return;
+	const target = url.trim();
+	if (!/^https?:\/\//i.test(target)) return;
 	try {
-		if (new URL(unrouted).pathname === AD_FRAME_PATH) return;
+		if (new URL(target).pathname === AD_FRAME_PATH) return;
 	} catch {
 		return;
 	}
-	const target = extractAdDestination(unrouted) || unrouted;
 	const now = Date.now();
 	if (lastOpenedAd && lastOpenedAd.url === target && now - lastOpenedAd.at < 1500) return;
 	lastOpenedAd = { url: target, at: now };
-	useTabsStore.getState().newTab({ id: createId(), url: target, displayUrl: target, title: hostOf(target), icon: null, current: true });
+	useTabsStore.getState().newTab({ id: createId(), url: target, displayUrl: target, title: hostOf(target), icon: null, current: true, fromAd: true });
 }
 
 if (typeof window !== "undefined") {
@@ -591,9 +590,9 @@ export function bootDirectAds(): Promise<DirectLoader> {
 				worker: TRANSPORT_WORKER_URL,
 				transport: {
 					module: HOLYWISP_TRANSPORT_MODULE,
-					options: [{ wisp: wispURL, webTransport: true }],
+					options: [{ wisp: wispURL }],
 					http3: { module: H3_MODULE },
-					webTransport: false,
+					webTransport: true,
 					transparentDomains: AD_TRANSPARENT_DOMAINS,
 				},
 			});
@@ -659,13 +658,9 @@ export function bootDirectAds(): Promise<DirectLoader> {
 	return directBootPromise;
 }
 
-/**
- * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `iframe` via DirectLoader,
- * passing first-party `/_/v` HTML from the current origin so the initial Wisp HTML
- * round-trip is skipped completely.
- */
-export async function mountDirectAdFrame(loader: DirectLoader, iframe: HTMLIFrameElement, targetUrl: string): Promise<DirectFrame> {
-	let html: string | undefined;
+export type DirectAdMount = DirectFrame | DirectShadowFrame;
+
+async function fetchFirstPartyAdHtml(targetUrl: string): Promise<string | undefined> {
 	try {
 		const parsed = new URL(targetUrl);
 		if (parsed.pathname === AD_FRAME_PATH) {
@@ -675,12 +670,32 @@ export async function mountDirectAdFrame(loader: DirectLoader, iframe: HTMLIFram
 			});
 			if (res.ok) {
 				const text = await res.text();
-				if (text && text.includes("<html")) html = text;
+				if (text && text.includes("<html")) return text;
 			}
 		}
 	} catch {
 		// Fall back to DirectLoader fetching the HTML over Wisp.
 	}
+	return undefined;
+}
+
+/**
+ * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `container`'s closed ShadowRoot
+ * with zero Service Worker and zero `<iframe>` elements, passing first-party `/_/v` HTML so
+ * the initial Wisp HTML round-trip is skipped completely.
+ */
+export async function mountDirectAdShadow(loader: DirectLoader, container: Parameters<DirectLoader["mountShadow"]>[0], targetUrl: string): Promise<DirectShadowFrame> {
+	const html = await fetchFirstPartyAdHtml(targetUrl);
+	return loader.mountShadow(container, targetUrl, html ? { html, preload: true } : { preload: true });
+}
+
+/**
+ * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `iframe` via DirectLoader,
+ * passing first-party `/_/v` HTML from the current origin so the initial Wisp HTML
+ * round-trip is skipped completely.
+ */
+export async function mountDirectAdFrame(loader: DirectLoader, iframe: HTMLIFrameElement, targetUrl: string): Promise<DirectFrame> {
+	const html = await fetchFirstPartyAdHtml(targetUrl);
 	return loader.mount(iframe, targetUrl, html ? { html, preload: true } : { preload: true });
 }
 

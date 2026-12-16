@@ -1,0 +1,27 @@
+{
+  "name": "cloak-cloudflare-tooling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript Cloudflare API + wrangler tooling for cloak domain configuration. Run per-domain to create a zone, wire DNS, and deploy a Pages project.",
+  "bin": {
+    "cf-configure": "./dist/configure-domain.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "configure": "tsx src/configure-domain.ts",
+    "deploy-pages": "tsx src/deploy-pages.ts",
+    "point-edge": "tsx src/point-edge.ts",
+    "status": "tsx src/status.ts"
+  },
+  "dependencies": {
+    "@e9x/cloudflare": "^1.0.6",
+    "dotenv": "^16.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

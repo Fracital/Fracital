@@ -10,7 +10,7 @@
  * - Gates every mount on IntersectionObserver visibility + requestIdleCallback staggering.
  */
 import type { AdSlotHandle, Frame as StompFrame } from "@sysce/stomp";
-import type { DirectFrame } from "@sysce/stomp/direct";
+import type { DirectFrame, DirectShadowFrame } from "@sysce/stomp/direct";
 import { isKnownPremium } from "../components/AdBanner";
 import { adblock } from "../extensions/adblock";
 import { extensionSettings } from "../extensions/state";
@@ -57,7 +57,7 @@ interface ActiveSlot {
 	pageKey: string;
 	slot: AdSlotHandle;
 	frame: StompFrame | null;
-	directFrame: DirectFrame | null;
+	directFrame: DirectFrame | DirectShadowFrame | null;
 	revSlot: string;
 	mw: number;
 	staggerIndex: number;
@@ -257,7 +257,8 @@ function scheduleEntryMount(entry: ActiveSlot): void {
 					if (state.mode === "stomp") {
 						const adUrl = buildAdFrameUrl({ slot: entry.revSlot, maxWidth: entry.mw, tag: entry.tag });
 						const loaderPromise = state.directLoader ? Promise.resolve(state.directLoader) : bootDirectAds();
-						void Promise.all([loaderPromise, entry.slot.ensureFrame({ width: entry.slot.width, height: entry.slot.height, waitForReady: true })])
+						const slotOpts = { width: entry.slot.width, height: entry.slot.height, waitForReady: true };
+						void Promise.all([loaderPromise, entry.slot.ensureFrame(slotOpts)])
 							.then(([loader, iframe]) => {
 								if (!iframe || entry.dead || !activeSlotsByTag.has(entry.tag) || !isFrameActive(entry.frame)) {
 									disposeSlot(entry, true);

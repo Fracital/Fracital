@@ -1,0 +1,20 @@
+{
+  "name": "cloak-domain-hunter-tooling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript CLI for the cloak-domain-hunter skill: score candidate domains, rank them into TABLE.md, set Spaceship prices, derive Cloudflare Pages slugs, and record Discord /check results. Reads/writes ../candidates.jsonl.",
+  "scripts": {
+    "score": "tsx src/score.ts",
+    "table": "tsx src/table.ts",
+    "set-price": "tsx src/set-price.ts",
+    "price-from-cart": "tsx src/price-from-cart.ts",
+    "slug": "tsx src/slug.ts",
+    "record-check": "tsx src/record-check.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.0"
+  }
+}
