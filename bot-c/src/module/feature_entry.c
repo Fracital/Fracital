@@ -1,0 +1,813 @@
+/*
+ * feature_entry.c - Hot-reloadable entry point for libfracital_bot_features.so.
+ * Exports fracital_bot_feature_v1(), the canonical Discord slash-command
+ * manifest JSON, interaction/HTTP/allow_domain dispatchers, and HMR state
+ * export/restore for confirm tokens and per-user rate limits.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include "module_internal.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+/* ---- Shared utilities ---- */
+
+uint64_t fb_now_ms(const fb_host_api *host) {
+	if (host && host->hw && host->hw->now_ms) {
+		return host->hw->now_ms(host->hw->clock_ud);
+	}
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
+}
+
+int64_t fb_wall_sec(const fb_host_api *host) {
+	if (host && host->hw && host->hw->wall_sec) {
+		return host->hw->wall_sec(host->hw->clock_ud);
+	}
+	return (int64_t)time(NULL);
+}
+
+void fb_random_hex(fb_mod_state *st, char *out, size_t nbytes) {
+	static const char hex[] = "0123456789abcdef";
+	pthread_mutex_lock(&st->mu);
+	uint64_t x = st->rng_state;
+	if (x == 0) x = (uint64_t)time(NULL) ^ (uintptr_t)st ^ 0x9e3779b97f4a7c15ULL;
+	for (size_t i = 0; i < nbytes; i++) {
+		x ^= x << 13;
+		x ^= x >> 7;
+		x ^= x << 17;
+		unsigned char b = (unsigned char)(x & 0xFF);
+		out[i * 2] = hex[b >> 4];
+		out[i * 2 + 1] = hex[b & 0x0F];
+	}
+	st->rng_state = x;
+	pthread_mutex_unlock(&st->mu);
+	out[nbytes * 2] = '\0';
+}
+
+const fb_brand_cfg *fb_find_brand_by_guild(const fb_host_api *host, const char *guild_id) {
+	if (!host || !host->brands || !guild_id || !guild_id[0]) return NULL;
+	for (size_t i = 0; i < host->brand_count; i++) {
+		if (host->brands[i].guild_id && strcmp(host->brands[i].guild_id, guild_id) == 0) {
+			return &host->brands[i];
+		}
+	}
+	return NULL;
+}
+
+const fb_brand_cfg *fb_find_brand_by_key(const fb_host_api *host, const char *key) {
+	if (!host || !host->brands || !key || !key[0]) return NULL;
+	for (size_t i = 0; i < host->brand_count; i++) {
+		if (host->brands[i].key && strcmp(host->brands[i].key, key) == 0) {
+			return &host->brands[i];
+		}
+	}
+	return NULL;
+}
+
+const char *fb_brand_name_or_key(const fb_host_api *host, const char *key) {
+	const fb_brand_cfg *b = fb_find_brand_by_key(host, key);
+	if (b && b->name && b->name[0]) return b->name;
+	return (key && key[0]) ? key : "server";
+}
+
+const fb_option *fb_find_opt(const fb_interaction *ix, const char *name) {
+	if (!ix || !ix->options || !name) return NULL;
+	for (size_t i = 0; i < ix->option_count; i++) {
+		if (ix->options[i].name && strcmp(ix->options[i].name, name) == 0) {
+			return &ix->options[i];
+		}
+	}
+	return NULL;
+}
+
+const char *fb_opt_str(const fb_interaction *ix, const char *name) {
+	const fb_option *o = fb_find_opt(ix, name);
+	if (!o || !o->value) return NULL;
+	return o->value;
+}
+
+int fb_opt_bool(const fb_interaction *ix, const char *name, int fallback) {
+	const char *v = fb_opt_str(ix, name);
+	if (!v || !v[0]) return fallback;
+	if (strcasecmp(v, "true") == 0 || strcmp(v, "1") == 0 || strcasecmp(v, "yes") == 0) return 1;
+	if (strcasecmp(v, "false") == 0 || strcmp(v, "0") == 0 || strcasecmp(v, "no") == 0) return 0;
+	return fallback;
+}
+
+int64_t fb_opt_int(const fb_interaction *ix, const char *name, int64_t fallback) {
+	const char *v = fb_opt_str(ix, name);
+	if (!v || !v[0]) return fallback;
+	char *end = NULL;
+	long long n = strtoll(v, &end, 10);
+	if (end == v) return fallback;
+	return (int64_t)n;
+}
+
+int fb_member_has_role(const fb_interaction *ix, const char *role_id) {
+	if (!ix || !ix->role_ids || !role_id || !role_id[0]) return 0;
+	for (size_t i = 0; i < ix->role_count; i++) {
+		if (ix->role_ids[i] && strcmp(ix->role_ids[i], role_id) == 0) return 1;
+	}
+	return 0;
+}
+
+int fb_is_blocked_member(const fb_brand_cfg *brand, const fb_interaction *ix) {
+	if (!brand || !ix) return 0;
+	if (brand->muted_role_id && brand->muted_role_id[0] && fb_member_has_role(ix, brand->muted_role_id)) return 1;
+	if (brand->alt_role_id && brand->alt_role_id[0] && fb_member_has_role(ix, brand->alt_role_id)) return 1;
+	return 0;
+}
+
+int fb_is_snowflake(const char *s) {
+	if (!s) return 0;
+	size_t n = strlen(s);
+	if (n < 17 || n > 20) return 0;
+	for (size_t i = 0; i < n; i++) {
+		if (!isdigit((unsigned char)s[i])) return 0;
+	}
+	return 1;
+}
+
+int fb_check_rate_limit(fb_mod_state *st, const char *key, int max_per_min) {
+	if (!st || !key || max_per_min <= 0) return 1;
+	uint64_t now = fb_now_ms(st->host);
+	int allowed = 1;
+
+	pthread_mutex_lock(&st->mu);
+	int found = -1;
+	int empty = -1;
+	int oldest = 0;
+	for (int i = 0; i < FB_MAX_RATE_LIMITS; i++) {
+		if (st->rates[i].active) {
+			if (now - st->rates[i].window_start_ms >= 60000ULL) {
+				st->rates[i].active = 0;
+				if (empty < 0) empty = i;
+				continue;
+			}
+			if (strcmp(st->rates[i].key, key) == 0) {
+				found = i;
+				break;
+			}
+			if (st->rates[i].window_start_ms < st->rates[oldest].window_start_ms) oldest = i;
+		} else if (empty < 0) {
+			empty = i;
+		}
+	}
+
+	if (found >= 0) {
+		if (st->rates[found].count >= max_per_min) {
+			allowed = 0;
+		} else {
+			st->rates[found].count++;
+		}
+	} else {
+		int idx = (empty >= 0) ? empty : oldest;
+		st->rates[idx].active = 1;
+		snprintf(st->rates[idx].key, sizeof(st->rates[idx].key), "%s", key);
+		st->rates[idx].window_start_ms = now;
+		st->rates[idx].count = 1;
+	}
+	pthread_mutex_unlock(&st->mu);
+	return allowed;
+}
+
+void fb_create_confirm_token(fb_mod_state *st, const char *user_id, const char *guild_id,
+                             const char *brand_key, fb_site site, char *token_out, size_t token_cap) {
+	char tok[20];
+	fb_random_hex(st, tok, 8);
+	uint64_t now = fb_now_ms(st->host);
+
+	pthread_mutex_lock(&st->mu);
+	size_t slot = 0;
+	for (size_t i = 0; i < FB_MAX_CONFIRM_TOKENS; i++) {
+		if (!st->confirms[i].active || now - st->confirms[i].created_ms > FB_CONFIRM_TTL_MS) {
+			slot = i;
+			break;
+		}
+		if (st->confirms[i].created_ms < st->confirms[slot].created_ms) slot = i;
+	}
+	st->confirms[slot].active = 1;
+	snprintf(st->confirms[slot].token, sizeof(st->confirms[slot].token), "%s", tok);
+	snprintf(st->confirms[slot].user_id, sizeof(st->confirms[slot].user_id), "%s", user_id ? user_id : "");
+	snprintf(st->confirms[slot].guild_id, sizeof(st->confirms[slot].guild_id), "%s", guild_id ? guild_id : "");
+	snprintf(st->confirms[slot].brand_key, sizeof(st->confirms[slot].brand_key), "%s", brand_key ? brand_key : "");
+	st->confirms[slot].site = site;
+	st->confirms[slot].created_ms = now;
+	pthread_mutex_unlock(&st->mu);
+
+	if (token_out && token_cap > 0) snprintf(token_out, token_cap, "%s", tok);
+}
+
+int fb_take_confirm_token(fb_mod_state *st, const char *token, const char *user_id,
+                          const char *guild_id, int consume, fb_site *site_out) {
+	if (!st || !token || !token[0]) return 0;
+	uint64_t now = fb_now_ms(st->host);
+	int ok = 0;
+
+	pthread_mutex_lock(&st->mu);
+	for (size_t i = 0; i < FB_MAX_CONFIRM_TOKENS; i++) {
+		if (!st->confirms[i].active) continue;
+		if (now - st->confirms[i].created_ms > FB_CONFIRM_TTL_MS) {
+			st->confirms[i].active = 0;
+			continue;
+		}
+		if (strcmp(st->confirms[i].token, token) == 0) {
+			int user_ok = (!user_id || strcmp(st->confirms[i].user_id, user_id) == 0);
+			int guild_ok = (!guild_id || strcmp(st->confirms[i].guild_id, guild_id) == 0);
+			if (user_ok && guild_ok) {
+				if (site_out) *site_out = st->confirms[i].site;
+				if (consume) st->confirms[i].active = 0;
+				ok = 1;
+			}
+			break;
+		}
+	}
+	pthread_mutex_unlock(&st->mu);
+	return ok;
+}
+
+size_t fb_json_escape(const char *src, char *dst, size_t dst_cap) {
+	if (!dst || dst_cap == 0) return 0;
+	if (!src) {
+		dst[0] = '\0';
+		return 0;
+	}
+	size_t n = 0;
+	for (const unsigned char *p = (const unsigned char *)src; *p && n + 2 < dst_cap; p++) {
+		unsigned char c = *p;
+		if (c == '"' || c == '\\') {
+			if (n + 2 >= dst_cap) break;
+			dst[n++] = '\\';
+			dst[n++] = (char)c;
+		} else if (c == '\n') {
+			if (n + 2 >= dst_cap) break;
+			dst[n++] = '\\';
+			dst[n++] = 'n';
+		} else if (c == '\r') {
+			if (n + 2 >= dst_cap) break;
+			dst[n++] = '\\';
+			dst[n++] = 'r';
+		} else if (c == '\t') {
+			if (n + 2 >= dst_cap) break;
+			dst[n++] = '\\';
+			dst[n++] = 't';
+		} else if (c < 0x20) {
+			continue;
+		} else {
+			dst[n++] = (char)c;
+		}
+	}
+	dst[n] = '\0';
+	return n;
+}
+
+int fb_normalize_link_url(const char *raw, char *out, size_t out_cap) {
+	if (!raw || !out || out_cap < 16) return -1;
+	char dom[FB_DOMAIN_MAX];
+	if (fb_normalize_domain(raw, dom, sizeof(dom)) != 0) return -1;
+
+	/* Preserve path/query if present after host, strip hash and trailing bare '/'. */
+	const char *p = raw;
+	while (*p && (isspace((unsigned char)*p) || *p == '<')) p++;
+	const char *sep = strstr(p, "://");
+	if (sep) p = sep + 3;
+	const char *slash = strchr(p, '/');
+	const char *qmark = strchr(p, '?');
+	const char *rest = NULL;
+	if (slash && (!qmark || slash < qmark)) rest = slash;
+	else if (qmark) rest = qmark;
+
+	if (!rest) {
+		snprintf(out, out_cap, "https://%s", dom);
+		return 0;
+	}
+	char suffix[256] = { 0 };
+	size_t n = 0;
+	for (; *rest && *rest != '#' && *rest != '>' && !isspace((unsigned char)*rest) && n + 1 < sizeof(suffix); rest++) {
+		suffix[n++] = *rest;
+	}
+	suffix[n] = '\0';
+	if (strcmp(suffix, "/") == 0) suffix[0] = '\0';
+	snprintf(out, out_cap, "https://%s%s", dom, suffix);
+	return 0;
+}
+
+void fb_reply_ephemeral(fb_reply *reply, const char *msg) {
+	if (!reply) return;
+	reply->ephemeral = 1;
+	snprintf(reply->content, sizeof(reply->content), "%s", msg ? msg : "");
+}
+
+void fb_send_webhook_fmt(const fb_host_api *host, const fb_brand_cfg *brand, const char *fmt, ...) {
+	if (!host || !host->send_webhook || !brand || !brand->webhook_url || !brand->webhook_url[0]) return;
+	char msg[1024];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, ap);
+	va_end(ap);
+	(void)host->send_webhook(host->host_ud, brand->webhook_url, msg);
+}
+
+/* ---- Shared PG, HTTP, and lightweight JSON helpers ---- */
+
+int fb_pg_exec(const fb_host_api *host, const char *sql, int nparams,
+               const char *const *params, hw_app_pg_result *out) {
+	if (!host || !host->hw || !host->hw->pg || !host->hw->pg->ops || !host->hw->pg->ops->exec_params) {
+		if (out) memset(out, 0, sizeof(*out));
+		return -1;
+	}
+	return host->hw->pg->ops->exec_params(host->hw->pg->impl, sql, nparams, params, out);
+}
+
+int fb_http_set_body(hw_app_http_resp *resp, const void *data, size_t len) {
+	if (!resp || (!data && len > 0)) return -1;
+	if (len < HW_APP_INLINE_BODY && (!resp->body || resp->body == resp->inline_body)) {
+		resp->body = resp->inline_body;
+		resp->body_cap = HW_APP_INLINE_BODY - 1;
+		if (len > 0) memcpy(resp->body, data, len);
+		resp->body[len] = '\0';
+		resp->body_len = len;
+		return 0;
+	}
+	if (len > resp->body_cap || resp->body == resp->inline_body) {
+		uint8_t *old_heap = (resp->body && resp->body != resp->inline_body) ? resp->body : NULL;
+		uint8_t *nb = realloc(old_heap, len + 1);
+		if (!nb) return -1;
+		resp->body = nb;
+		resp->body_cap = len;
+	}
+	if (len > 0) memcpy(resp->body, data, len);
+	if (resp->body) resp->body[len] = '\0';
+	resp->body_len = len;
+	return 0;
+}
+
+int fb_http_set_json(hw_app_http_resp *resp, int status, const char *json) {
+	if (!resp || !json) return -1;
+	resp->status = status;
+	snprintf(resp->content_type, sizeof(resp->content_type), "application/json; charset=utf-8");
+	return fb_http_set_body(resp, json, strlen(json));
+}
+
+int fb_http_set_html(hw_app_http_resp *resp, int status, const char *html) {
+	if (!resp || !html) return -1;
+	resp->status = status;
+	snprintf(resp->content_type, sizeof(resp->content_type), "text/html; charset=utf-8");
+	return fb_http_set_body(resp, html, strlen(html));
+}
+
+int fb_http_add_header(hw_app_http_resp *resp, const char *line) {
+	if (!resp || !line || !line[0] || resp->extra_header_count >= HW_APP_MAX_HEADERS) return -1;
+	snprintf(resp->extra_headers[resp->extra_header_count], HW_APP_MAX_HDR_LINE, "%s", line);
+	resp->extra_header_count++;
+	return 0;
+}
+
+const char *fb_http_get_header(const hw_app_http_req *req, const char *name) {
+	if (!req || !req->headers || !name) return NULL;
+	for (size_t i = 0; i < req->header_count; i++) {
+		if (req->headers[i].name && strcasecmp(req->headers[i].name, name) == 0) {
+			return req->headers[i].value;
+		}
+	}
+	return NULL;
+}
+
+int fb_query_param(const char *qs, const char *key, char *out, size_t out_cap) {
+	if (!qs || !key || !out || out_cap == 0) return 0;
+	out[0] = '\0';
+	size_t klen = strlen(key);
+	const char *p = qs;
+	while (*p) {
+		if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+			p += klen + 1;
+			size_t n = 0;
+			while (*p && *p != '&' && n + 1 < out_cap) {
+				if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+					char hex[3] = { p[1], p[2], '\0' };
+					out[n++] = (char)strtol(hex, NULL, 16);
+					p += 3;
+				} else if (*p == '+') {
+					out[n++] = ' ';
+					p++;
+				} else {
+					out[n++] = *p++;
+				}
+			}
+			out[n] = '\0';
+			return 1;
+		}
+		const char *amp = strchr(p, '&');
+		if (!amp) break;
+		p = amp + 1;
+	}
+	return 0;
+}
+
+int fb_json_get_string(const char *json, const char *key, char *out, size_t out_cap) {
+	if (!json || !key || !out || out_cap == 0) return 0;
+	out[0] = '\0';
+	char pat[96];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = json;
+	while ((p = strstr(p, pat)) != NULL) {
+		p += strlen(pat);
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (*p != ':') continue;
+		p++;
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (*p != '"') return 0;
+		p++;
+		size_t n = 0;
+		while (*p && *p != '"' && n + 1 < out_cap) {
+			if (*p == '\\' && p[1]) {
+				p++;
+				if (*p == 'n') out[n++] = '\n';
+				else if (*p == 'r') out[n++] = '\r';
+				else if (*p == 't') out[n++] = '\t';
+				else out[n++] = *p;
+				p++;
+			} else {
+				out[n++] = *p++;
+			}
+		}
+		out[n] = '\0';
+		return 1;
+	}
+	return 0;
+}
+
+int fb_json_get_bool(const char *json, const char *key, int fallback) {
+	if (!json || !key) return fallback;
+	char pat[96];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = json;
+	while ((p = strstr(p, pat)) != NULL) {
+		p += strlen(pat);
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (*p != ':') continue;
+		p++;
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (strncmp(p, "true", 4) == 0) return 1;
+		if (strncmp(p, "false", 5) == 0) return 0;
+		return fallback;
+	}
+	return fallback;
+}
+
+/* ---- HMR state export / restore ---- */
+
+static int parse_json_str_field(const char *obj, const char *key, char *out, size_t out_cap) {
+	char pat[64];
+	snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+	const char *p = strstr(obj, pat);
+	if (!p) return 0;
+	p += strlen(pat);
+	size_t n = 0;
+	while (*p && *p != '"' && n + 1 < out_cap) {
+		if (*p == '\\' && p[1]) p++;
+		out[n++] = *p++;
+	}
+	out[n] = '\0';
+	return 1;
+}
+
+static uint64_t parse_json_u64_field(const char *obj, const char *key) {
+	char pat[64];
+	snprintf(pat, sizeof(pat), "\"%s\":", key);
+	const char *p = strstr(obj, pat);
+	if (!p) return 0;
+	p += strlen(pat);
+	return (uint64_t)strtoull(p, NULL, 10);
+}
+
+static void restore_state_json(fb_mod_state *st, const char *json) {
+	if (!st || !json || !json[0]) return;
+	uint64_t now = fb_now_ms(st->host);
+
+	const char *csec = strstr(json, "\"confirms\":[");
+	if (csec) {
+		const char *p = csec + 12;
+		size_t idx = 0;
+		while (*p && *p != ']' && idx < FB_MAX_CONFIRM_TOKENS) {
+			const char *ob = strchr(p, '{');
+			const char *cb = ob ? strchr(ob, '}') : NULL;
+			if (!ob || !cb) break;
+			size_t len = (size_t)(cb - ob + 1);
+			char chunk[512];
+			if (len >= sizeof(chunk)) len = sizeof(chunk) - 1;
+			memcpy(chunk, ob, len);
+			chunk[len] = '\0';
+
+			uint64_t created = parse_json_u64_field(chunk, "t");
+			if (created > 0 && now >= created && now - created <= FB_CONFIRM_TTL_MS) {
+				fb_confirm_slot *s = &st->confirms[idx];
+				parse_json_str_field(chunk, "tok", s->token, sizeof(s->token));
+				parse_json_str_field(chunk, "u", s->user_id, sizeof(s->user_id));
+				parse_json_str_field(chunk, "g", s->guild_id, sizeof(s->guild_id));
+				parse_json_str_field(chunk, "b", s->brand_key, sizeof(s->brand_key));
+				s->site = (fb_site)parse_json_u64_field(chunk, "s");
+				s->created_ms = created;
+				if (s->token[0]) {
+					s->active = 1;
+					idx++;
+				}
+			}
+			p = cb + 1;
+		}
+	}
+
+	const char *rsec = strstr(json, "\"rates\":[");
+	if (rsec) {
+		const char *p = rsec + 9;
+		size_t idx = 0;
+		while (*p && *p != ']' && idx < FB_MAX_RATE_LIMITS) {
+			const char *ob = strchr(p, '{');
+			const char *cb = ob ? strchr(ob, '}') : NULL;
+			if (!ob || !cb) break;
+			size_t len = (size_t)(cb - ob + 1);
+			char chunk[256];
+			if (len >= sizeof(chunk)) len = sizeof(chunk) - 1;
+			memcpy(chunk, ob, len);
+			chunk[len] = '\0';
+
+			uint64_t ws = parse_json_u64_field(chunk, "w");
+			if (ws > 0 && now >= ws && now - ws < 60000ULL) {
+				fb_rate_slot *r = &st->rates[idx];
+				parse_json_str_field(chunk, "k", r->key, sizeof(r->key));
+				r->window_start_ms = ws;
+				r->count = (int)parse_json_u64_field(chunk, "c");
+				if (r->key[0] && r->count > 0) {
+					r->active = 1;
+					idx++;
+				}
+			}
+			p = cb + 1;
+		}
+	}
+
+	fb_oauth_restore_json(st, json, now);
+}
+
+static int mod_export_state(void *state, char *buf, size_t cap) {
+	fb_mod_state *st = state;
+	if (!st || !buf || cap < 32) return -1;
+	uint64_t now = fb_now_ms(st->host);
+	size_t pos = 0;
+
+	pthread_mutex_lock(&st->mu);
+	pos += (size_t)snprintf(buf + pos, cap - pos, "{\"confirms\":[");
+	int first = 1;
+	for (size_t i = 0; i < FB_MAX_CONFIRM_TOKENS; i++) {
+		const fb_confirm_slot *s = &st->confirms[i];
+		if (!s->active || now - s->created_ms > FB_CONFIRM_TTL_MS) continue;
+		if (pos + 256 >= cap) break;
+		pos += (size_t)snprintf(buf + pos, cap - pos,
+		                        "%s{\"tok\":\"%s\",\"u\":\"%s\",\"g\":\"%s\",\"b\":\"%s\",\"s\":%d,\"t\":%llu}",
+		                        first ? "" : ",", s->token, s->user_id, s->guild_id,
+		                        s->brand_key, (int)s->site, (unsigned long long)s->created_ms);
+		first = 0;
+	}
+	pos += (size_t)snprintf(buf + pos, cap - pos, "],\"rates\":[");
+	first = 1;
+	for (size_t i = 0; i < FB_MAX_RATE_LIMITS; i++) {
+		const fb_rate_slot *r = &st->rates[i];
+		if (!r->active || now - r->window_start_ms >= 60000ULL) continue;
+		if (pos + 160 >= cap) break;
+		pos += (size_t)snprintf(buf + pos, cap - pos,
+		                        "%s{\"k\":\"%s\",\"w\":%llu,\"c\":%d}",
+		                        first ? "" : ",", r->key, (unsigned long long)r->window_start_ms, r->count);
+		first = 0;
+	}
+	pos += (size_t)snprintf(buf + pos, cap - pos, "],\"oauth_states\":[");
+	if (pos < cap) {
+		pos += fb_oauth_export_json(st, buf + pos, cap - pos, now);
+	}
+	pos += (size_t)snprintf(buf + pos, cap - pos, "]}");
+	pthread_mutex_unlock(&st->mu);
+	return (int)pos;
+}
+
+/* ---- Canonical slash-command manifest JSON ---- */
+
+#define SITE_CHOICES_JSON \
+	"[{\"name\":\"Fracital\",\"value\":\"fracital\"}," \
+	"{\"name\":\"STomp\",\"value\":\"stomp\"}," \
+	"{\"name\":\"Abstract\",\"value\":\"abstract\"}," \
+	"{\"name\":\"Holy Unblocker\",\"value\":\"holy\"}," \
+	"{\"name\":\"Splash\",\"value\":\"splash\"}]"
+
+static const char k_commands_manifest_json[] =
+	"["
+	"{\"name\":\"domain\",\"description\":\"Register, own, and bulk-manage your BYOD domains.\",\"contexts\":[0],\"options\":["
+	  "{\"type\":1,\"name\":\"add\",\"description\":\"Add one or many domains (leave domains/file empty for a paste box).\",\"options\":["
+	    "{\"type\":3,\"name\":\"domains\",\"description\":\"Domain(s) or 'domain site' pairs, separated by spaces/commas\",\"max_length\":4000},"
+	    "{\"type\":3,\"name\":\"site\",\"description\":\"Destination site (defaults to this server's site)\",\"choices\":" SITE_CHOICES_JSON "},"
+	    "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of domains, one per line\"},"
+	    "{\"type\":5,\"name\":\"community\",\"description\":\"Staff only: also add to this server's /links pool\"},"
+	    "{\"type\":6,\"name\":\"owner\",\"description\":\"Staff only: assign ownership to this member (default: server)\"}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"modify\",\"description\":\"Bulk-change destination site for domains you own (or staff routes).\",\"options\":["
+	    "{\"type\":3,\"name\":\"site\",\"description\":\"New destination site\",\"required\":true,\"choices\":" SITE_CHOICES_JSON "},"
+	    "{\"type\":3,\"name\":\"domains\",\"description\":\"Domain(s), or 'all' for all yours (leave empty for paste box)\",\"max_length\":4000,\"autocomplete\":true},"
+	    "{\"type\":3,\"name\":\"from_site\",\"description\":\"Update all routes currently pointing to this site\",\"choices\":" SITE_CHOICES_JSON "},"
+	    "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of domains to update\"},"
+	    "{\"type\":3,\"name\":\"scope\",\"description\":\"Staff only: update your personal routes or server routes\",\"choices\":[{\"name\":\"My domains\",\"value\":\"mine\"},{\"name\":\"Server routes (staff)\",\"value\":\"server\"}]}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"remove\",\"description\":\"Remove one or many domains you own (use 'all' or a site filter to clear in bulk).\",\"options\":["
+	    "{\"type\":3,\"name\":\"domains\",\"description\":\"Domain(s) to remove, or 'all' (leave empty for paste box)\",\"max_length\":4000,\"autocomplete\":true},"
+	    "{\"type\":3,\"name\":\"site\",\"description\":\"Remove all of your personal domains pointing to this site\",\"choices\":" SITE_CHOICES_JSON "},"
+	    "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of domains to remove\"},"
+	    "{\"type\":3,\"name\":\"scope\",\"description\":\"Staff only: remove personal routes or explicit server routes\",\"choices\":[{\"name\":\"My domains\",\"value\":\"mine\"},{\"name\":\"Server routes (staff)\",\"value\":\"server\"}]}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"list\",\"description\":\"List or export domains you own (staff can view server/member routes).\",\"options\":["
+	    "{\"type\":3,\"name\":\"site\",\"description\":\"Filter by destination site\",\"choices\":" SITE_CHOICES_JSON "},"
+	    "{\"type\":3,\"name\":\"scope\",\"description\":\"Staff only: which routes to show\",\"choices\":[{\"name\":\"My domains\",\"value\":\"mine\"},{\"name\":\"Server routes (staff)\",\"value\":\"server\"},{\"name\":\"User routes in this server (staff)\",\"value\":\"users\"},{\"name\":\"All routes in this server (staff)\",\"value\":\"all\"}]},"
+	    "{\"type\":6,\"name\":\"owner\",\"description\":\"Staff only: list routes owned by this member\"},"
+	    "{\"type\":4,\"name\":\"page\",\"description\":\"Page number\",\"min_value\":1},"
+	    "{\"type\":5,\"name\":\"export\",\"description\":\"Attach a domains.txt file of all matching routes\"}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"info\",\"description\":\"Check where a domain leads, who owns it, and whether DNS points to the edge.\",\"options\":["
+	    "{\"type\":3,\"name\":\"domain\",\"description\":\"The domain or subdomain\",\"required\":true,\"max_length\":300,\"autocomplete\":true}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"transfer\",\"description\":\"Transfer ownership of one, many, or all of your domains.\",\"options\":["
+	    "{\"type\":6,\"name\":\"to\",\"description\":\"New owner (staff may leave empty to transfer to server)\"},"
+	    "{\"type\":3,\"name\":\"domains\",\"description\":\"Domain(s) to transfer, or 'all' (leave empty for paste box)\",\"max_length\":4000,\"autocomplete\":true},"
+	    "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of domains to transfer\"}"
+	  "]}"
+	"]},"
+	"{\"name\":\"links\",\"description\":\"Get links from the link dispenser.\",\"contexts\":[0],\"options\":["
+	  "{\"type\":1,\"name\":\"get\",\"description\":\"Get a new link (counts toward your monthly allowance).\"},"
+	  "{\"type\":1,\"name\":\"mine\",\"description\":\"Show the links you got this month and how many you have left.\"},"
+	  "{\"type\":1,\"name\":\"plans\",\"description\":\"See the monthly link allowance and how to get more.\"}"
+	"]},"
+	"{\"name\":\"linkadmin\",\"description\":\"Manage the link dispenser.\",\"default_member_permissions\":\"32\",\"contexts\":[0],\"options\":["
+	  "{\"type\":1,\"name\":\"panel\",\"description\":\"Post the link dispenser panel in this channel.\"},"
+	  "{\"type\":1,\"name\":\"add\",\"description\":\"Add links to the pool (restores retired links; routes unrouted hosts).\",\"options\":["
+	    "{\"type\":3,\"name\":\"urls\",\"description\":\"One or more links, separated by spaces or commas\",\"required\":true,\"max_length\":4000}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"retire\",\"description\":\"Stop handing out one or more links (separated by spaces, commas, or newlines).\",\"options\":["
+	    "{\"type\":3,\"name\":\"url\",\"description\":\"One or more links to retire\",\"required\":true,\"max_length\":4000,\"autocomplete\":true}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"list\",\"description\":\"List the pool with how often each link was handed out.\"},"
+	  "{\"type\":1,\"name\":\"credit\",\"description\":\"Give a member extra links this month.\",\"options\":["
+	    "{\"type\":6,\"name\":\"member\",\"description\":\"Who gets the extra links\",\"required\":true},"
+	    "{\"type\":4,\"name\":\"amount\",\"description\":\"How many extra links\",\"required\":true,\"min_value\":1,\"max_value\":20},"
+	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Why (logged)\",\"max_length\":200}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"reset\",\"description\":\"Give a member their full monthly allowance back.\",\"options\":["
+	    "{\"type\":6,\"name\":\"member\",\"description\":\"Whose allowance to reset\",\"required\":true},"
+	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Why (logged)\",\"max_length\":200}"
+	  "]}"
+	"]},"
+	"{\"name\":\"verify\",\"description\":\"Interactively verify a user via OAuth and Turnstile.\",\"default_member_permissions\":\"268435456\",\"contexts\":[0],\"options\":["
+	  "{\"type\":6,\"name\":\"user\",\"description\":\"The user to verify.\",\"required\":true}"
+	"]},"
+	"{\"name\":\"manverify\",\"description\":\"Manually verify a user against a staff-supplied IP address.\",\"default_member_permissions\":\"268435456\",\"contexts\":[0],\"options\":["
+	  "{\"type\":6,\"name\":\"user\",\"description\":\"The user to verify.\",\"required\":true},"
+	  "{\"type\":3,\"name\":\"ip\",\"description\":\"The IP address to record.\",\"required\":true}"
+	"]},"
+	"{\"name\":\"panel\",\"description\":\"Send a verification panel button in this channel.\",\"default_member_permissions\":\"32\",\"contexts\":[0]},"
+	"{\"name\":\"mod\",\"description\":\"Server moderation commands.\",\"default_member_permissions\":\"32\",\"contexts\":[0],\"options\":["
+	  "{\"type\":1,\"name\":\"kick\",\"description\":\"Kick a member from the server.\",\"options\":["
+	    "{\"type\":6,\"name\":\"user\",\"description\":\"Member to kick\",\"required\":true},"
+	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Reason for kick\",\"max_length\":300}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"ban\",\"description\":\"Ban a member from the server.\",\"options\":["
+	    "{\"type\":6,\"name\":\"user\",\"description\":\"Member to ban\",\"required\":true},"
+	    "{\"type\":4,\"name\":\"delete_seconds\",\"description\":\"Seconds of messages to delete (0-604800)\",\"min_value\":0,\"max_value\":604800},"
+	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Reason for ban\",\"max_length\":300}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"timeout\",\"description\":\"Timeout a member (0 minutes clears timeout).\",\"options\":["
+	    "{\"type\":6,\"name\":\"user\",\"description\":\"Member to timeout\",\"required\":true},"
+	    "{\"type\":4,\"name\":\"minutes\",\"description\":\"Timeout duration in minutes (0-40320)\",\"required\":true,\"min_value\":0,\"max_value\":40320},"
+	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Reason for timeout\",\"max_length\":300}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"purge\",\"description\":\"Bulk-delete recent messages in this channel.\",\"options\":["
+	    "{\"type\":4,\"name\":\"count\",\"description\":\"Number of messages to delete (2-100)\",\"required\":true,\"min_value\":2,\"max_value\":100}"
+	  "]},"
+	  "{\"type\":1,\"name\":\"audit\",\"description\":\"Fetch recent guild audit log entries.\",\"options\":["
+	    "{\"type\":4,\"name\":\"limit\",\"description\":\"Number of entries (1-25)\",\"min_value\":1,\"max_value\":25}"
+	  "]}"
+	"]},"
+	"{\"name\":\"account\",\"description\":\"Link your Fracital account and sync Discord roles.\",\"contexts\":[0],\"options\":["
+	  "{\"type\":1,\"name\":\"link\",\"description\":\"Get a link to connect your Discord account to Fracital.\"},"
+	  "{\"type\":1,\"name\":\"sync\",\"description\":\"Sync your Fracital Premium and linked Discord roles now.\"},"
+	  "{\"type\":1,\"name\":\"status\",\"description\":\"Check whether your Discord account is linked to Fracital.\"}"
+	"]}"
+	"]";
+
+/* ---- Module lifecycle & dispatch ---- */
+
+static void *mod_init(const fb_host_api *host, const char *prev_state_json, char *err, size_t err_cap) {
+	if (!host || host->abi_version != FRACITAL_BOT_ABI_VERSION) {
+		if (err && err_cap > 0) snprintf(err, err_cap, "incompatible fracital bot ABI version");
+		return NULL;
+	}
+	fb_mod_state *st = calloc(1, sizeof(*st));
+	if (!st) {
+		if (err && err_cap > 0) snprintf(err, err_cap, "out of memory");
+		return NULL;
+	}
+	st->host = host;
+	pthread_mutex_init(&st->mu, NULL);
+	st->rng_state = (uint64_t)time(NULL) ^ (uintptr_t)st ^ 0x2545F4914F6CDD1DULL;
+	if (prev_state_json && prev_state_json[0]) {
+		restore_state_json(st, prev_state_json);
+	}
+	return st;
+}
+
+static const char *mod_commands_manifest(void *state) {
+	(void)state;
+	return k_commands_manifest_json;
+}
+
+static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *out_reply) {
+	fb_mod_state *st = state;
+	if (!st || !ix || !out_reply) return -1;
+	memset(out_reply, 0, sizeof(*out_reply));
+
+	if (ix->kind == FB_INTERACTION_COMMAND && ix->command_name) {
+		if (strcmp(ix->command_name, "domain") == 0) return fb_domain_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "links") == 0) return fb_links_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "linkadmin") == 0) return fb_linkadmin_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "verify") == 0) return fb_verify_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "manverify") == 0) return fb_manverify_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "panel") == 0) return fb_panel_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "mod") == 0) return fb_mod_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "account") == 0) return fb_account_on_command(st, ix, out_reply);
+		return 0;
+	}
+
+	if (ix->kind == FB_INTERACTION_AUTOCOMPLETE && ix->command_name) {
+		if (strcmp(ix->command_name, "domain") == 0) return fb_domain_on_autocomplete(st, ix, out_reply);
+		if (strcmp(ix->command_name, "linkadmin") == 0) return fb_linkadmin_on_autocomplete(st, ix, out_reply);
+		out_reply->is_autocomplete = 1;
+		snprintf(out_reply->choices_json, sizeof(out_reply->choices_json), "[]");
+		return 1;
+	}
+
+	if (ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id) {
+		if (strncmp(ix->custom_id, "domain:", 7) == 0) return fb_domain_on_component(st, ix, out_reply);
+		if (strncmp(ix->custom_id, "links:", 6) == 0) return fb_links_on_component(st, ix, out_reply);
+		return 0;
+	}
+
+	if (ix->kind == FB_INTERACTION_MODAL && ix->custom_id) {
+		if (strncmp(ix->custom_id, "domain:modal:", 13) == 0) return fb_domain_on_modal(st, ix, out_reply);
+		return 0;
+	}
+
+	return 0;
+}
+
+static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_mod_state *st = state;
+	if (!st || !req || !resp) return -1;
+	int rc = fb_accounts_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	rc = fb_discord_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	rc = fb_api_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	return fb_verify_on_http(st, req, resp);
+}
+
+static int mod_allow_domain(void *state, const char *domain) {
+	fb_mod_state *st = state;
+	if (!st || !domain) return 0;
+	return fb_verify_allow_domain(st, domain);
+}
+
+static void mod_destroy(void *state) {
+	fb_mod_state *st = state;
+	if (!st) return;
+	pthread_mutex_destroy(&st->mu);
+	free(st);
+}
+
+static const fb_feature_module k_fracital_bot_feature_module = {
+	.abi_version = FRACITAL_BOT_ABI_VERSION,
+	.name = "fracital_bot_features",
+	.version = "1.0.0",
+	.init = mod_init,
+	.commands_manifest_json = mod_commands_manifest,
+	.on_interaction = mod_on_interaction,
+	.on_http = mod_on_http,
+	.allow_domain = mod_allow_domain,
+	.export_state = mod_export_state,
+	.destroy = mod_destroy,
+};
+
+const fb_feature_module *fracital_bot_feature_v1(void) {
+	return &k_fracital_bot_feature_module;
+}

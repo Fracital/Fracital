@@ -1,0 +1,195 @@
+cmake_minimum_required(VERSION 3.16)
+project(fracital_bot_c C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+enable_testing()
+
+find_package(Threads REQUIRED)
+find_package(CURL REQUIRED)
+find_package(OpenSSL REQUIRED)
+
+set(HOLYWISP_INCLUDE_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../holyWisp/include"
+    CACHE PATH "Path to holyWisp include directory")
+
+set(CONCORD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/concord")
+set(CONCORD_LIB "${CONCORD_DIR}/lib/libdiscord.a")
+
+set(FB_COMMON_CFLAGS -std=c11 -Wall -Wextra -Werror -fPIC)
+
+# ---- Persistent Gateway Host Plugin (libhw_fracital_bot.so) ----------------
+
+add_library(hw_fracital_bot SHARED
+    src/host/cmd_sync.c
+    src/host/hmr_loader.c
+    src/host/holt_bridge.c
+    src/host/concord_gateway.c
+    src/host/hw_plugin.c
+)
+
+set_target_properties(hw_fracital_bot PROPERTIES
+    OUTPUT_NAME "hw_fracital_bot"
+)
+
+target_compile_options(hw_fracital_bot PRIVATE ${FB_COMMON_CFLAGS})
+target_compile_definitions(hw_fracital_bot PRIVATE FB_WITH_CONCORD=1)
+
+target_include_directories(hw_fracital_bot
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${HOLYWISP_INCLUDE_DIR}"
+    PRIVATE
+        "${CONCORD_DIR}/include"
+        "${CONCORD_DIR}/core"
+        "${CONCORD_DIR}/gencodecs"
+)
+
+target_link_libraries(hw_fracital_bot
+    PRIVATE
+        "${CONCORD_LIB}"
+        CURL::libcurl
+        OpenSSL::Crypto
+        Threads::Threads
+        ${CMAKE_DL_LIBS}
+)
+
+# ---- Hot-Reloadable Feature Module (libfracital_bot_features.so) -----------
+
+add_library(fracital_bot_features SHARED
+    src/module/domain_core.c
+    src/module/domain_cmd.c
+    src/module/links_cmd.c
+    src/module/verify_mod.c
+    src/module/accounts_auth.c
+    src/module/discord_sync.c
+    src/module/fracital_api.c
+    src/module/feature_entry.c
+)
+
+set_target_properties(fracital_bot_features PROPERTIES
+    OUTPUT_NAME "fracital_bot_features"
+)
+
+target_compile_options(fracital_bot_features PRIVATE ${FB_COMMON_CFLAGS})
+
+target_include_directories(fracital_bot_features
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+        "${HOLYWISP_INCLUDE_DIR}"
+)
+
+target_link_libraries(fracital_bot_features
+    PRIVATE
+        OpenSSL::Crypto
+        Threads::Threads
+)
+
+# ---- Standalone Daemon Runner (fracital-botd) ------------------------------
+
+add_executable(fracital-botd
+    src/host/main_daemon.c
+)
+
+target_compile_options(fracital-botd PRIVATE ${FB_COMMON_CFLAGS})
+target_link_libraries(fracital-botd
+    PRIVATE
+        hw_fracital_bot
+        Threads::Threads
+        ${CMAKE_DL_LIBS}
+)
+
+# ---- Test Mock Feature Modules (mock_feature_v1.so, mock_feature_v2.so) ----
+
+add_library(mock_feature_v1 SHARED tests/mock_feature_v1.c)
+set_target_properties(mock_feature_v1 PROPERTIES PREFIX "" OUTPUT_NAME "mock_feature_v1")
+target_compile_options(mock_feature_v1 PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(mock_feature_v1 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+
+add_library(mock_feature_v2 SHARED tests/mock_feature_v2.c)
+set_target_properties(mock_feature_v2 PROPERTIES PREFIX "" OUTPUT_NAME "mock_feature_v2")
+target_compile_options(mock_feature_v2 PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(mock_feature_v2 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+
+# ---- CTest Unit & Live Integration Tests -----------------------------------
+
+add_executable(test_domain_bulk
+    tests/test_domain_bulk.c
+    src/module/domain_core.c
+)
+target_compile_options(test_domain_bulk PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_domain_bulk PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_domain_bulk PRIVATE Threads::Threads)
+add_test(NAME test_domain_bulk COMMAND test_domain_bulk)
+
+add_executable(test_hmr_live
+    tests/test_hmr_live.c
+)
+target_compile_options(test_hmr_live PRIVATE ${FB_COMMON_CFLAGS})
+target_compile_definitions(test_hmr_live PRIVATE
+    FB_TEST_MOCK_V1_PATH="$<TARGET_FILE:mock_feature_v1>"
+    FB_TEST_MOCK_V2_PATH="$<TARGET_FILE:mock_feature_v2>"
+    FB_TEST_REAL_FEATURES_PATH="$<TARGET_FILE:fracital_bot_features>"
+)
+target_link_libraries(test_hmr_live PRIVATE
+    hw_fracital_bot
+    Threads::Threads
+    ${CMAKE_DL_LIBS}
+)
+add_dependencies(test_hmr_live mock_feature_v1 mock_feature_v2 fracital_bot_features)
+add_test(NAME test_hmr_live COMMAND test_hmr_live)
+
+add_executable(test_sharding_and_bridge
+    tests/test_sharding_and_bridge.c
+)
+target_compile_options(test_sharding_and_bridge PRIVATE ${FB_COMMON_CFLAGS})
+target_link_libraries(test_sharding_and_bridge PRIVATE
+    hw_fracital_bot
+    Threads::Threads
+    ${CMAKE_DL_LIBS}
+)
+add_test(NAME test_sharding_and_bridge COMMAND test_sharding_and_bridge)
+
+add_executable(test_accounts_and_sync
+    tests/test_accounts_and_sync.c
+)
+target_compile_options(test_accounts_and_sync PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_accounts_and_sync PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_accounts_and_sync PRIVATE
+    fracital_bot_features
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_accounts_and_sync COMMAND test_accounts_and_sync)
+
+add_executable(test_fracital_api
+    tests/test_fracital_api.c
+)
+target_compile_options(test_fracital_api PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_fracital_api PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_fracital_api PRIVATE
+    fracital_bot_features
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_fracital_api COMMAND test_fracital_api)
