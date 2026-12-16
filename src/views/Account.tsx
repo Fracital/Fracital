@@ -298,7 +298,7 @@ export const SignIn = ({ initialPage, resetToken, notice, onSignedIn, branding =
 					<>
 						{/* Last.fm returns to whichever of our sites started it, so it runs right here on every site. */}
 						{options?.lastfm && <LastfmButton label={page === "login" ? "Continue with Last.fm" : "Sign up with Last.fm"} busy={busy === "lastfm"} onClick={() => run("lastfm", async () => (await connectLastfm("signin"), await finish()))} />}
-						{!!options?.social.length && oauthOk && (
+						{!!options?.social?.length && oauthOk && (
 							<div className="grid gap-2 w-full" style={{ gridTemplateColumns: `repeat(${Math.min(options.social.length, 3)}, minmax(0, 1fr))` }}>
 								{options.social.map(p => (
 									<button
@@ -952,7 +952,7 @@ const DiscordActivityCard = ({ me, options, busy, run }: { me: Me; options: Auth
 						{v.stream && <ComputerDesktopIcon className="size-4 shrink-0 text-(--text-secondary)" />}
 					</div>
 				)}
-				{!presence.activities.length && !v && note(presence.status === "offline" ? "You're offline on Discord." : "Nothing going on right now.")}
+				{!presence.activities?.length && !v && note(presence.status === "offline" ? "You're offline on Discord." : "Nothing going on right now.")}
 			</div>
 		);
 	}

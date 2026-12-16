@@ -41,10 +41,16 @@ let optionsCache: Promise<AuthOptions> | null = null;
 
 /** Sign-in methods this server offers. */
 export function getAuthOptions(): Promise<AuthOptions> {
-	optionsCache ??= meFetch<AuthOptions>("/api/me/options").catch(() => {
-		optionsCache = null;
-		return NO_OPTIONS;
-	});
+	optionsCache ??= meFetch<Partial<AuthOptions>>("/api/me/options")
+		.then(raw => ({
+			...NO_OPTIONS,
+			...(raw && typeof raw === "object" ? raw : {}),
+			social: Array.isArray(raw?.social) ? raw.social : [],
+		}))
+		.catch(() => {
+			optionsCache = null;
+			return NO_OPTIONS;
+		});
 	return optionsCache;
 }
 
@@ -115,6 +121,10 @@ export async function meFetch<T>(path: string, init: RequestInit = {}): Promise<
 		credentials: "include",
 		headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
 	});
+	const ct = (res.headers.get("content-type") || "").toLowerCase();
+	if (res.ok && ct.includes("text/html")) {
+		throw Object.assign(new Error(`Unexpected HTML response for ${path}`), { status: 502, data: {} });
+	}
 	const data = await res.json().catch(() => ({}));
 	if (!res.ok) {
 		// The session expired while the app thought it was signed in: update the account state once.
