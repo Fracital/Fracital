@@ -14,12 +14,12 @@ not the number of agents.
 
 ## Inputs (per domain, from `candidates.jsonl`)
 
-| Field | Use |
-| :--- | :--- |
-| `{domain}` | FQDN, e.g. `cedarhollowlibrary.org` |
-| `{alias}` | short build token, e.g. `cedarlib` (not the FQDN) |
-| `{archetype}` | persona hint, e.g. `Community Library Non-Profit` |
-| `{slug}` | domain dots→hyphens, e.g. `cedarhollowlibrary-org` (Pages project `cloak-{slug}`) |
+| Field         | Use                                                                               |
+| :------------ | :-------------------------------------------------------------------------------- |
+| `{domain}`    | FQDN, e.g. `cedarhollowlibrary.org`                                               |
+| `{alias}`     | short build token, e.g. `cedarlib` (not the FQDN)                                 |
+| `{archetype}` | persona hint, e.g. `Community Library Non-Profit`                                 |
+| `{slug}`      | domain dots→hyphens, e.g. `cedarhollowlibrary-org` (Pages project `cloak-{slug}`) |
 
 ---
 

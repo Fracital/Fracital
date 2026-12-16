@@ -1,4 +1,5 @@
 ---
+
 name: decoy-site-generator
 description: Comprehensive formula and step-by-step procedure for consistently building high-trust, firewall-clearing decoy/cloak websites for Abstract Unblocked given any domain name.
 ---
@@ -12,13 +13,16 @@ This skill provides an end-to-end, repeatable methodology for designing, scaffol
 ## 1. The Core Firewall Bypass Heuristic Model
 
 Enterprise firewalls and automated web crawlers classify domains using automated scrapers, keyword density models, DOM complexity analyzers, and reputation databases. A domain will be flagged and blocked if it:
+
 - Looks newly registered or uncategorized.
 - Has low word count (<300 words), single-page layout, or placeholder lorem-ipsum content.
 - Contains proxy, circumvention, gaming, or obfuscation keywords.
 - Lacks legal footers, privacy policies, real physical addresses, or valid XML sitemaps.
 
 ### The Decoy Solution
+
 A successful cloak transforms the domain into an **established, content-dense, authentic organization** with:
+
 1. **Universal Safe-List Categorization**: Classified under `Education`, `Community & Non-Profit`, `Healthcare & Wellness`, `Local Business & Professional Services`, or `Food & Dining (Non-Alcoholic)`.
 2. **Deep Content Density**: 800 to 1,500+ words per page with domain-specific terminology.
 3. **Interactive Client Utility (TypeScript Islands)**: Fully functional calculators, diagnostics, or search tools that prove genuine web application behavior to deep scrapers.
@@ -32,12 +36,12 @@ A successful cloak transforms the domain into an **established, content-dense, a
 
 Analyze the incoming domain string and Top-Level Domain (TLD) to map it to a natural, plausible industry archetype:
 
-| Domain Pattern | Natural Entity Archetype | Firewall Target Category | Real-World Example in Monorepo |
-| :--- | :--- | :--- | :--- |
-| **`.org`** | 501(c)(3) Non-Profit, Youth Foundation, Academic Archive, Standards Coalition | `Non-Profit / Education / Society` | `magicbridgecommunity.org`, `antizionistleague.org` |
-| **`.com` (Service / Professional)** | Independent Trade Alliance, Insurance Brokerage, Medical/Skincare Studio | `Business Services / Automotive / Health` | `oneinsurancesolutions.org`, `honestmechanic.org`, `estheticsbyabby.com` |
-| **`.com` (Community / Social)** | International Cultural Exchange, Pen-Pal Society, Botanical Society | `Culture / Hobbies / Community` | `mailfriends.org` |
-| **`.nl`, `.de`, `.fr`, `.uk` (ccTLD)** | Regional European Heritage, Artisanal Craft Soda / Bakery, Local Tourism | `Food & Drink (Non-Alcoholic) / Tourism` | `dnscheleos.nl` (Ambachtelijke Root Beer) |
+| Domain Pattern                         | Natural Entity Archetype                                                      | Firewall Target Category                  | Real-World Example in Monorepo                                           |
+| :------------------------------------- | :---------------------------------------------------------------------------- | :---------------------------------------- | :----------------------------------------------------------------------- |
+| **`.org`**                             | 501(c)(3) Non-Profit, Youth Foundation, Academic Archive, Standards Coalition | `Non-Profit / Education / Society`        | `magicbridgecommunity.org`, `antizionistleague.org`                      |
+| **`.com` (Service / Professional)**    | Independent Trade Alliance, Insurance Brokerage, Medical/Skincare Studio      | `Business Services / Automotive / Health` | `oneinsurancesolutions.org`, `honestmechanic.org`, `estheticsbyabby.com` |
+| **`.com` (Community / Social)**        | International Cultural Exchange, Pen-Pal Society, Botanical Society           | `Culture / Hobbies / Community`           | `mailfriends.org`                                                        |
+| **`.nl`, `.de`, `.fr`, `.uk` (ccTLD)** | Regional European Heritage, Artisanal Craft Soda / Bakery, Local Tourism      | `Food & Drink (Non-Alcoholic) / Tourism`  | `dnscheleos.nl` (Ambachtelijke Root Beer)                                |
 
 > [!CRITICAL]
 > **Alcohol Rule**: If a domain suggests beer, wine, or spirits (e.g. Dutch/German heritage names like `dnscheleos.nl`), **ALWAYS pivot to Non-Alcoholic / Artisanal Root Beer / Craft Botanical Soda (0.0% ABV)**. Educational and corporate firewalls universally blacklist `Alcohol & Tobacco` and require 18+ age verification gateways which trigger content filters. Root beer is 100% school-safe, family-friendly, and maintains authentic brewing aesthetic.
@@ -80,14 +84,15 @@ Choose one or two interactive features to build as client-side Astro islands:
 ### Step 4: Visual Design & Styling Formula
 
 Adhere to modern, high-end web design principles using **Vanilla Scoped CSS**:
+
 - **Curated Color Palette**: Never use raw `#ff0000` or `#0000ff`. Use tailored HSL-balanced palettes:
-  - *Luxury/Skincare*: Linen (`#faf7f2`), terracotta rose (`#c27866`), eucalyptus sage (`#4b6354`), charcoal (`#231f20`).
-  - *Civic/Non-Profit*: Deep navy (`#0f172a`), emerald (`#059669`), crisp white (`#ffffff`).
-  - *Automotive/Industrial*: Slate gray (`#1e293b`), amber/safety orange (`#f59e0b`), steel blue (`#0284c7`).
-  - *Artisanal Craft*: Sarsaparilla brown (`#2b1810`), vanilla cream (`#fef3c7`), brass gold (`#d97706`).
+  - _Luxury/Skincare_: Linen (`#faf7f2`), terracotta rose (`#c27866`), eucalyptus sage (`#4b6354`), charcoal (`#231f20`).
+  - _Civic/Non-Profit_: Deep navy (`#0f172a`), emerald (`#059669`), crisp white (`#ffffff`).
+  - _Automotive/Industrial_: Slate gray (`#1e293b`), amber/safety orange (`#f59e0b`), steel blue (`#0284c7`).
+  - _Artisanal Craft_: Sarsaparilla brown (`#2b1810`), vanilla cream (`#fef3c7`), brass gold (`#d97706`).
 - **Typography Pairing**:
-  - Editorial Serifs for headings: *Playfair Display*, *Cormorant Garamond*, *Cinzel*.
-  - Clean Sans-Serif for body & UI: *Inter*, *Plus Jakarta Sans*.
+  - Editorial Serifs for headings: _Playfair Display_, _Cormorant Garamond_, _Cinzel_.
+  - Clean Sans-Serif for body & UI: _Inter_, _Plus Jakarta Sans_.
 - **UI Components**:
   - Rounded pill badges (`.badge`, `.badge-rose`, `.badge-sage`).
   - Elevated cards (`.card` with subtle borders and hover lifts).
@@ -102,6 +107,7 @@ Adhere to modern, high-end web design principles using **Vanilla Scoped CSS**:
 Fracital's server (`src/server/ad-tag.ts`) injects `AD_SETUP` and `<script src="//js.rev.iq/<request-hostname>" defer></script>` per request hostname. Never hardcode `js.rev.iq` in decoy `.astro` files, and never use `fracital`, `cloak`, or `proxy` in class names or attributes.
 
 Every decoy site must include a scoped `AdSlot.astro` component and place exact Fracital-dimensioned RevIQ `<div data-ad="...">` slots for maximum fill across all pages:
+
 - **Top Leaderboard (`leaderboard-newtab`)**: `728x90` on desktop (`>= 768px`), centered band between `<Header />` and `<main>` in `BaseLayout.astro`.
 - **Sticky Side Rails (`left-rail-2` and `right-rail-2`)**: `300x600` fixed/sticky left and right rails on wide viewports (`>= 1480px`) so they never overlap `<main>` content.
 - **In-Content Medium Rectangle (`mobile-unit-swap-1`)**: `300x250` centered card mid-page on `src/pages/index.astro`.
@@ -132,7 +138,9 @@ Every decoy site must include a scoped `AdSlot.astro` component and place exact 
 Follow this standardized procedure for adding a new site:
 
 #### 1. Register in Root `package.json`
+
 Add the domain to `workspaces` and create a `build:<alias>` script:
+
 ```json
 "workspaces": [
   "...",
@@ -144,45 +152,50 @@ Add the domain to `workspaces` and create a `build:<alias>` script:
 ```
 
 #### 2. Create Site Directory & Core Configs
+
 Create `/home/user/src/cloaks/<domain>/`:
 
 **`package.json`**:
+
 ```json
 {
-  "name": "newdomain.com",
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview"
-  }
+	"name": "newdomain.com",
+	"version": "1.0.0",
+	"type": "module",
+	"scripts": {
+		"dev": "astro dev",
+		"build": "astro build",
+		"preview": "astro preview"
+	}
 }
 ```
 
 **`astro.config.mjs`**:
+
 ```javascript
-import { defineConfig } from 'astro/config';
-import sitemap from '@astrojs/sitemap';
+import { defineConfig } from "astro/config";
+import sitemap from "@astrojs/sitemap";
 
 export default defineConfig({
-  site: 'https://newdomain.com',
-  integrations: [sitemap()],
+	site: "https://newdomain.com",
+	integrations: [sitemap()],
 });
 ```
 
 **`tsconfig.json`**:
+
 ```json
 {
-  "extends": "astro/tsconfigs/strict",
-  "compilerOptions": {
-    "strictNullChecks": true,
-    "allowJs": true
-  }
+	"extends": "astro/tsconfigs/strict",
+	"compilerOptions": {
+		"strictNullChecks": true,
+		"allowJs": true
+	}
 }
 ```
 
 **`public/robots.txt`**:
+
 ```txt
 User-agent: *
 Allow: /
@@ -193,6 +206,7 @@ Sitemap: https://newdomain.com/sitemap-index.xml
 A clean, scalable vector icon (24x24 or 48x48) matching the brand palette and theme.
 
 #### 3. Create Core Source Files
+
 - `src/styles/global.css`: Complete design system tokens and utilities.
 - `src/components/SEO.astro`: OpenGraph, Twitter, canonical, Schema.org JSON-LD.
 - `src/components/Header.astro`: Brand logo, navigation links, primary CTA button.

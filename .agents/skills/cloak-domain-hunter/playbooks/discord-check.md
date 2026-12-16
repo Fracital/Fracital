@@ -10,15 +10,16 @@
 
 Slash autocomplete in the gn-math DM (gn-math app):
 
-| Command | Description |
-| :--- | :--- |
-| **`/check all`** | Checks a url to see if it is blocked ← **default for bulk** |
-| `/check aristotle` | aristotlek12 only |
-| `/check barracuda` | Barracuda only |
-| `/check blocksiai` | Blocksi AI only |
-| (more vendor-specific `/check …`) | only when LO asks |
+| Command                           | Description                                                 |
+| :-------------------------------- | :---------------------------------------------------------- |
+| **`/check all`**                  | Checks a url to see if it is blocked ← **default for bulk** |
+| `/check aristotle`                | aristotlek12 only                                           |
+| `/check barracuda`                | Barracuda only                                              |
+| `/check blocksiai`                | Blocksi AI only                                             |
+| (more vendor-specific `/check …`) | only when LO asks                                           |
 
 **`/check all` options:**
+
 - **`url`** (required) — “The URL to check”
 - **+2 more** optional (expand in slash UI; document exact names in `/memories/session/cloak-domain-hunter.md` when read)
 
@@ -52,13 +53,13 @@ Reply: `Results for <domain>` then per-vendor lines, e.g.:
 
 ## Batching guidance
 
-| Rule | Value |
-| :--- | :--- |
-| Batch size | **5–10** URLs per wave |
-| Between checks in a batch | Wait for the embed/reply to land before sending the next |
-| Between batches | Pause; if healthy, 30–60s is fine |
-| On **429** / rate-limit | **Backoff** — stop the wave, wait (start ~60–120s, escalate), then resume with smaller batches (3–5) |
-| Sustained 429s | Pause Phase 2 entirely; tell LO; do not hammer |
+| Rule                      | Value                                                                                                |
+| :------------------------ | :--------------------------------------------------------------------------------------------------- |
+| Batch size                | **5–10** URLs per wave                                                                               |
+| Between checks in a batch | Wait for the embed/reply to land before sending the next                                             |
+| Between batches           | Pause; if healthy, 30–60s is fine                                                                    |
+| On **429** / rate-limit   | **Backoff** — stop the wave, wait (start ~60–120s, escalate), then resume with smaller batches (3–5) |
+| Sustained 429s            | Pause Phase 2 entirely; tell LO; do not hammer                                                       |
 
 Never spam. Prefer fewer excellent greens over exhausting the bot.
 
@@ -89,12 +90,12 @@ Update the same line in `candidates.jsonl` (rewrite file or surgical replace —
 
 ### Status mapping
 
-| Observed result | `status` value | Action |
-| :--- | :--- | :--- |
-| Clear / safe / education / similar “good” signal | `green` | Eligible for `ready-to-buy.md` if archetype still fits |
-| Caution / unknown category / mixed | `yellow` | Hold; LO decides whether to buy |
-| Blocked / malicious / proxy / adult / etc. | `blocked` | Do not buy |
-| Timeout / parse failure / no embed | `unknown` | Retry once later; leave notes |
+| Observed result                                  | `status` value | Action                                                 |
+| :----------------------------------------------- | :------------- | :----------------------------------------------------- |
+| Clear / safe / education / similar “good” signal | `green`        | Eligible for `ready-to-buy.md` if archetype still fits |
+| Caution / unknown category / mixed               | `yellow`       | Hold; LO decides whether to buy                        |
+| Blocked / malicious / proxy / adult / etc.       | `blocked`      | Do not buy                                             |
+| Timeout / parse failure / no embed               | `unknown`      | Retry once later; leave notes                          |
 
 Put category strings, filter names, or embed titles into `detail` (short). Optionally add message link to `notes`.
 
@@ -102,20 +103,20 @@ Put category strings, filter names, or embed titles into `detail` (short). Optio
 
 ```json
 {
-  "domain": "cedarlibraryfriends.org",
-  "source": "expiredorg",
-  "page": 1,
-  "cloakFit": 5,
-  "archetype": "Library Friends / Community Literacy",
-  "discord": {
-    "status": "green",
-    "detail": "Education / benign",
-    "checkedAt": "2026-10-09T18:22:00Z"
-  },
-  "spaceship": { "available": null, "purchased": false, "orderId": null },
-  "cloudflare": { "zoneId": null, "pagesProject": null, "apex": null, "www": null },
-  "build": { "alias": null, "status": "pending" },
-  "notes": "msg link optional"
+	"domain": "cedarlibraryfriends.org",
+	"source": "expiredorg",
+	"page": 1,
+	"cloakFit": 5,
+	"archetype": "Library Friends / Community Literacy",
+	"discord": {
+		"status": "green",
+		"detail": "Education / benign",
+		"checkedAt": "2026-10-09T18:22:00Z"
+	},
+	"spaceship": { "available": null, "purchased": false, "orderId": null },
+	"cloudflare": { "zoneId": null, "pagesProject": null, "apex": null, "www": null },
+	"build": { "alias": null, "status": "pending" },
+	"notes": "msg link optional"
 }
 ```
 

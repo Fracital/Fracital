@@ -1,4 +1,5 @@
 ---
+
 name: cloak-domain-hunter
 description: Phased orchestrator for hunting expired cloak-friendly domains, Discord /check greenness, Spaceship purchase (LO-authorized), Cloudflare Pages+DNS, and fanning out decoy-site-generator subagents.
 ---
@@ -8,6 +9,7 @@ description: Phased orchestrator for hunting expired cloak-friendly domains, Dis
 End-to-end pipeline to acquire ~12 cloak-ready domains and stand up a Cloudflare Pages decoy per domain, then fan out builds via `decoy-site-generator`.
 
 **Human gates (non-negotiable):**
+
 - LO authorizes **each** Spaceship purchase.
 - LO handles any login / 2FA / CAPTCHA the agent cannot clear.
 - Never commit secrets. Never deploy amph production without per-turn auth.
@@ -18,14 +20,14 @@ End-to-end pipeline to acquire ~12 cloak-ready domains and stand up a Cloudflare
 
 ## Phase map
 
-| Phase | Name | Autonomy | Exit criteria |
-| :--- | :--- | :--- | :--- |
-| **0** | Explore & login map | Agent + LO | ExpiredDomains filters known; Discord `/check all url:` verified in gn-math DM; Spaceship + CF dashboards reachable |
-| **1** | Candidate harvest | Agent | First ~3–5 pages of cloak-friendly names scraped + shortlisted (~40–80) |
-| **2** | Discord bulk check | Agent | `/check all url:` run in batches; greens / yellows / blocked scored into queue |
-| **3** | Purchase gate | LO auth each | ~12 greens bought on Spaceship; nameservers → Cloudflare |
-| **4** | Cloudflare Pages + DNS | Agent (+ LO if billing) | Per-domain Pages project; `@` + `www` → Pages; HTTPS ok |
-| **5** | Fan-out build | Subagents | Each domain scaffolded via decoy-site-generator; `npm run build:<alias>` clean |
+| Phase | Name                   | Autonomy                | Exit criteria                                                                                                       |
+| :---- | :--------------------- | :---------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| **0** | Explore & login map    | Agent + LO              | ExpiredDomains filters known; Discord `/check all url:` verified in gn-math DM; Spaceship + CF dashboards reachable |
+| **1** | Candidate harvest      | Agent                   | First ~3–5 pages of cloak-friendly names scraped + shortlisted (~40–80)                                             |
+| **2** | Discord bulk check     | Agent                   | `/check all url:` run in batches; greens / yellows / blocked scored into queue                                      |
+| **3** | Purchase gate          | LO auth each            | ~12 greens bought on Spaceship; nameservers → Cloudflare                                                            |
+| **4** | Cloudflare Pages + DNS | Agent (+ LO if billing) | Per-domain Pages project; `@` + `www` → Pages; HTTPS ok                                                             |
+| **5** | Fan-out build          | Subagents               | Each domain scaffolded via decoy-site-generator; `npm run build:<alias>` clean                                      |
 
 Session state lives in `/memories/session/cloak-domain-hunter.md` and the candidate queue JSON beside this skill.
 
@@ -34,6 +36,7 @@ Session state lives in `/memories/session/cloak-domain-hunter.md` and the candid
 ## Phase 0 — Explore
 
 ### ExpiredDomains.net
+
 - Entry: `https://member.expireddomains.net/domains/combinedexpired/`
 - Prefer **Deleted .org** / **Deleted .com** plus cloak-friendly ccTLDs (`.nl` `.de` `.uk` `.ca` `.si` …) when the name fits craft/local.
 - Default filters (tune live):
@@ -45,6 +48,7 @@ Session state lives in `/memories/session/cloak-domain-hunter.md` and the candid
 - Playbook: [`playbooks/expireddomains.md`](playbooks/expireddomains.md)
 
 ### Discord `/check` (gn-math DM)
+
 - Channel: the **gn-math DM** (open the direct message named "gn-math")
 - Command shape LO specified: `/check all url:` then the bare domain or `https://domain/`
 - Batch politely — Discord rate-limits (429s already observed). Prefer small batches, wait for embeds, parse green/blocked/category.
@@ -52,11 +56,13 @@ Session state lives in `/memories/session/cloak-domain-hunter.md` and the candid
 - Playbook: [`playbooks/discord-check.md`](playbooks/discord-check.md)
 
 ### Spaceship
+
 - Buy only after LO says yes for that exact domain.
 - After purchase: set nameservers to the Cloudflare pair for the new zone (or use Spaceship DNS → CNAME/ALIAS only if LO prefers; default = CF nameservers).
 - Playbook: [`playbooks/spaceship.md`](playbooks/spaceship.md)
 
 ### Cloudflare
+
 - Create **zone** for the domain (if NS cutover).
 - Create **Pages** project `cloak-<slug>` (slug = domain with dots → hyphens).
 - Production branch deploy from built `cloaks/<domain>/dist` (direct upload or Git — prefer direct upload for speed unless LO wants Git).
@@ -88,6 +94,7 @@ Session state lives in `/memories/session/cloak-domain-hunter.md` and the candid
 ## Phase 3 — Purchase (LO gate)
 
 For each domain in `ready-to-buy.md`:
+
 1. Agent opens Spaceship search/cart for that domain.
 2. **Stop and ask LO** to authorize.
 3. On yes: complete checkout (LO completes payment/2FA if prompted).
@@ -98,6 +105,7 @@ For each domain in `ready-to-buy.md`:
 ## Phase 4 — Cloudflare Pages + DNS
 
 Per purchased domain:
+
 1. Add site / zone on Cloudflare; copy NS → set at Spaceship; wait active.
 2. Create Pages project; upload or CI the static cloak (placeholder index ok until Phase 5 finishes).
 3. Custom domains: `example.org` and `www.example.org`.
@@ -124,16 +132,16 @@ Subagent prompt template: [`playbooks/subagent-build.md`](playbooks/subagent-bui
 
 ```json
 {
-  "domain": "example.org",
-  "source": "combinedexpired",
-  "page": 1,
-  "cloakFit": 4,
-  "archetype": "Education Non-Profit",
-  "discord": { "status": "green", "detail": "", "checkedAt": "" },
-  "spaceship": { "available": null, "purchased": false, "orderId": null },
-  "cloudflare": { "zoneId": null, "pagesProject": null, "apex": null, "www": null },
-  "build": { "alias": null, "status": "pending" },
-  "notes": ""
+	"domain": "example.org",
+	"source": "combinedexpired",
+	"page": 1,
+	"cloakFit": 4,
+	"archetype": "Education Non-Profit",
+	"discord": { "status": "green", "detail": "", "checkedAt": "" },
+	"spaceship": { "available": null, "purchased": false, "orderId": null },
+	"cloudflare": { "zoneId": null, "pagesProject": null, "apex": null, "www": null },
+	"build": { "alias": null, "status": "pending" },
+	"notes": ""
 }
 ```
 

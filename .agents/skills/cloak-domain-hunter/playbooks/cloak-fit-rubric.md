@@ -36,13 +36,14 @@ Also reject if SLD is mostly numbers, starts with digits, or is a pure brand col
 
 ## Positive patterns by TLD
 
-| TLD | Prefer | Soft boost | Caution |
-| :--- | :--- | :--- | :--- |
-| **`.org`** | Non-profit, education, community, foundation, alliance, society, league, library, museum, youth, trust, research, archive | Civic / standards / coalition language | Avoid hate-org spam framing; academic/archive coalitions OK |
-| **`.com`** | Professional services, clinic/studio, trade alliance, insurance/broker, mechanic/diagnostic, esthetics/wellness, local business | Person+trade (`estheticsbyabby`), `solutions`, `services`, `studio`, `care` | Generic parked-looking brands; hard sales / lead-gen vibes |
-| **ccTLD** (`.nl` `.de` `.uk` `.ca` `.si` `.fr` …) | Regional craft food (non-alc), heritage bakery/soda, local tourism, municipal-adjacent civic | Foreign-looking SLD that still maps to Food & Drink (Non-Alcoholic) or Tourism | Random English spam on ccTLD with no regional story |
+| TLD                                               | Prefer                                                                                                                          | Soft boost                                                                     | Caution                                                     |
+| :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------- | :---------------------------------------------------------- |
+| **`.org`**                                        | Non-profit, education, community, foundation, alliance, society, league, library, museum, youth, trust, research, archive       | Civic / standards / coalition language                                         | Avoid hate-org spam framing; academic/archive coalitions OK |
+| **`.com`**                                        | Professional services, clinic/studio, trade alliance, insurance/broker, mechanic/diagnostic, esthetics/wellness, local business | Person+trade (`estheticsbyabby`), `solutions`, `services`, `studio`, `care`    | Generic parked-looking brands; hard sales / lead-gen vibes  |
+| **ccTLD** (`.nl` `.de` `.uk` `.ca` `.si` `.fr` …) | Regional craft food (non-alc), heritage bakery/soda, local tourism, municipal-adjacent civic                                    | Foreign-looking SLD that still maps to Food & Drink (Non-Alcoholic) or Tourism | Random English spam on ccTLD with no regional story         |
 
 **Structural positives (any TLD):**
+
 - Length: SLD roughly **6–20** chars
 - No hyphens preferred; one hyphen ok if both sides are real words
 - No numbers preferred; trailing year soft-penalize (−1)
@@ -50,6 +51,7 @@ Also reject if SLD is mostly numbers, starts with digits, or is a pure brand col
 - Soft-prefer stems: `edu`, `school`, `learn`, `health`, `care`, `clinic`, `community`, `library`, `museum`, `craft`, `garden`, `youth`, `family`, `trust`, `foundation`, `alliance`, `society`, `friends`, `bridge`, `honest`, `solutions`
 
 **Structural negatives:**
+
 - Hyphen stacks, keyboard smash
 - `best-`, `top-`, `cheap-`, `free-`, `buy-` lead-gen prefixes
 - Parked SEO doorway tone
@@ -58,14 +60,14 @@ Also reject if SLD is mostly numbers, starts with digits, or is a pure brand col
 
 ## Score ladder (0–5)
 
-| Score | Meaning | When to use |
-| :---: | :--- | :--- |
-| **5** | Ideal cloak seed | TLD + SLD scream a safe-list archetype; maps 1:1 to monorepo pattern; no reject tokens |
-| **4** | Strong | Clear archetype with minor ambiguity; still buy-worthy if green |
+| Score | Meaning           | When to use                                                                                                |
+| :---: | :---------------- | :--------------------------------------------------------------------------------------------------------- |
+| **5** | Ideal cloak seed  | TLD + SLD scream a safe-list archetype; maps 1:1 to monorepo pattern; no reject tokens                     |
+| **4** | Strong            | Clear archetype with minor ambiguity; still buy-worthy if green                                            |
 | **3** | Usable with pivot | Alcohol→root-beer pivot, or stretch but still Education / Wellness / Local Business / Food(NA) / Community |
-| **2** | Weak | Vague brand, awkward compound, weak TLD fit; only check if harvest is thin |
-| **1** | Poor | Spammy/parked/lead-gen; archetype forced; usually skip |
-| **0** | Reject | Hit instant-reject list or unusable structure |
+| **2** | Weak              | Vague brand, awkward compound, weak TLD fit; only check if harvest is thin                                 |
+| **1** | Poor              | Spammy/parked/lead-gen; archetype forced; usually skip                                                     |
+| **0** | Reject            | Hit instant-reject list or unusable structure                                                              |
 
 ### Quick additive checklist (start at 3, clamp 0–5)
 
@@ -84,50 +86,50 @@ Also reject if SLD is mostly numbers, starts with digits, or is a pure brand col
 
 ### Score 4–5
 
-| Domain | Score | Why | Archetype string |
-| :--- | :---: | :--- | :--- |
-| `magicbridgecommunity.org` | 5 | `.org` + community + youth/edu | `Youth & Education Non-Profit` |
-| `mailfriends.org` | 5 | Cultural exchange / pen-pal | `International Pen-Pal & Cultural Exchange` |
-| `honestmechanic.org` | 5 | Trade alliance | `Independent Auto Diagnostic Alliance` |
-| `oneinsurancesolutions.org` | 4 | Clear broker; slightly corporate | `Commercial & Personal Insurance Broker` |
-| `estheticsbyabby.com` | 5 | Person+clinical studio on `.com` | `Clinical Skincare & Esthetics Studio` |
-| `greenfieldyouthtrust.org` | 5 | Trust + youth + `.org` | `Youth & Education Non-Profit` |
-| `cedarlibraryfriends.org` | 5 | Library + friends | `Library Friends / Community Literacy` |
-| `rivermuseumalliance.org` | 4 | Museum/alliance | `Historical Archives & Research Coalition` |
-| `dnscheleos.nl` | 3–4 | ccTLD craft; alcohol pivot | `Artisanal Dutch Root Beer & Craft Soda` |
+| Domain                      | Score | Why                              | Archetype string                            |
+| :-------------------------- | :---: | :------------------------------- | :------------------------------------------ |
+| `magicbridgecommunity.org`  |   5   | `.org` + community + youth/edu   | `Youth & Education Non-Profit`              |
+| `mailfriends.org`           |   5   | Cultural exchange / pen-pal      | `International Pen-Pal & Cultural Exchange` |
+| `honestmechanic.org`        |   5   | Trade alliance                   | `Independent Auto Diagnostic Alliance`      |
+| `oneinsurancesolutions.org` |   4   | Clear broker; slightly corporate | `Commercial & Personal Insurance Broker`    |
+| `estheticsbyabby.com`       |   5   | Person+clinical studio on `.com` | `Clinical Skincare & Esthetics Studio`      |
+| `greenfieldyouthtrust.org`  |   5   | Trust + youth + `.org`           | `Youth & Education Non-Profit`              |
+| `cedarlibraryfriends.org`   |   5   | Library + friends                | `Library Friends / Community Literacy`      |
+| `rivermuseumalliance.org`   |   4   | Museum/alliance                  | `Historical Archives & Research Coalition`  |
+| `dnscheleos.nl`             |  3–4  | ccTLD craft; alcohol pivot       | `Artisanal Dutch Root Beer & Craft Soda`    |
 
 ### Score 1–2
 
-| Domain | Score | Why |
-| :--- | :---: | :--- |
-| `bestfreequotesonline.com` | 1 | Doorway / lead-gen |
-| `x7k9plan.com` | 1 | Keyboard smash |
-| `cheap-insurance-deals.com` | 1 | Hyphen stack + sales spam |
-| `tokenbridge.io` | 0 | Crypto / wrong class |
-| `vpnhelper.org` | 0 | Hard reject (`vpn`) |
-| `casinonights.nl` | 0 | Hard reject (`casino`) |
-| `abby-rx-meds.com` | 0 | Pharma reject |
-| `coolsite2024.com` | 2 | Trailing year + empty brand |
-| `mybusinessplatform.com` | 2 | Generic mush; no decoy hook |
+| Domain                      | Score | Why                         |
+| :-------------------------- | :---: | :-------------------------- |
+| `bestfreequotesonline.com`  |   1   | Doorway / lead-gen          |
+| `x7k9plan.com`              |   1   | Keyboard smash              |
+| `cheap-insurance-deals.com` |   1   | Hyphen stack + sales spam   |
+| `tokenbridge.io`            |   0   | Crypto / wrong class        |
+| `vpnhelper.org`             |   0   | Hard reject (`vpn`)         |
+| `casinonights.nl`           |   0   | Hard reject (`casino`)      |
+| `abby-rx-meds.com`          |   0   | Pharma reject               |
+| `coolsite2024.com`          |   2   | Trailing year + empty brand |
+| `mybusinessplatform.com`    |   2   | Generic mush; no decoy hook |
 
 ---
 
 ## Name → `archetype` string
 
-| Signal in name / TLD | `archetype` value | Firewall target |
-| :--- | :--- | :--- |
-| `.org` + community/youth/school/learn/bridge/friends | `Youth & Education Non-Profit` | Education / Non-Profit |
-| `.org` + foundation/trust/alliance/society (civic) | `Community Foundation / Civic Alliance` | Non-Profit / Society |
-| `.org` + museum/archive/history/league/research | `Historical Archives & Research Coalition` | History / Academic Research |
-| library / literacy / reading | `Library Friends / Community Literacy` | Education / Community |
-| insurance / broker / underwriting / coverage | `Commercial & Personal Insurance Broker` | Finance & Insurance |
-| mechanic / auto / repair / diagnostic / garage | `Independent Auto Diagnostic Alliance` | Automotive / Consumer Protection |
-| esthetic / skin / spa / clinic / wellness / care (beauty) | `Clinical Skincare & Esthetics Studio` | Health & Beauty / Wellness |
-| health / clinic / care (medical-adjacent, non-pharma) | `Community Health & Wellness Practice` | Healthcare & Wellness |
-| penpal / friends / exchange / culture / mail | `International Pen-Pal & Cultural Exchange` | Culture & Society / Community |
-| ccTLD + craft / brew* / soda / bakery / garden | `Artisanal [Region] Root Beer & Craft Soda` or `Regional Heritage Bakery` | Food & Drink (Non-Alcoholic) |
-| tourism / trails / heritage / visitor | `Regional Heritage & Tourism Society` | Tourism / Community |
-| generic professional `.com` with service words | `Local Professional Services Firm` | Business Services |
+| Signal in name / TLD                                      | `archetype` value                                                         | Firewall target                  |
+| :-------------------------------------------------------- | :------------------------------------------------------------------------ | :------------------------------- |
+| `.org` + community/youth/school/learn/bridge/friends      | `Youth & Education Non-Profit`                                            | Education / Non-Profit           |
+| `.org` + foundation/trust/alliance/society (civic)        | `Community Foundation / Civic Alliance`                                   | Non-Profit / Society             |
+| `.org` + museum/archive/history/league/research           | `Historical Archives & Research Coalition`                                | History / Academic Research      |
+| library / literacy / reading                              | `Library Friends / Community Literacy`                                    | Education / Community            |
+| insurance / broker / underwriting / coverage              | `Commercial & Personal Insurance Broker`                                  | Finance & Insurance              |
+| mechanic / auto / repair / diagnostic / garage            | `Independent Auto Diagnostic Alliance`                                    | Automotive / Consumer Protection |
+| esthetic / skin / spa / clinic / wellness / care (beauty) | `Clinical Skincare & Esthetics Studio`                                    | Health & Beauty / Wellness       |
+| health / clinic / care (medical-adjacent, non-pharma)     | `Community Health & Wellness Practice`                                    | Healthcare & Wellness            |
+| penpal / friends / exchange / culture / mail              | `International Pen-Pal & Cultural Exchange`                               | Culture & Society / Community    |
+| ccTLD + craft / brew* / soda / bakery / garden            | `Artisanal [Region] Root Beer & Craft Soda` or `Regional Heritage Bakery` | Food & Drink (Non-Alcoholic)     |
+| tourism / trails / heritage / visitor                     | `Regional Heritage & Tourism Society`                                     | Tourism / Community              |
+| generic professional `.com` with service words            | `Local Professional Services Firm`                                        | Business Services                |
 
 \*Beer/brew → always store Non-Alcoholic / Root Beer / Botanical Craft Soda (0.0% ABV) when pivot applies.
 
@@ -142,14 +144,14 @@ Also reject if SLD is mostly numbers, starts with digits, or is a pure brand col
 
 ### Calibration (live cloaks)
 
-| Folder | Archetype | Score if rediscovered |
-| :--- | :--- | :---: |
-| `magicbridgecommunity.org/` | Youth & Education Non-Profit | 5 |
-| `oneinsurancesolutions.org/` | Commercial & Personal Insurance Broker | 4 |
-| `mailfriends.org/` | International Pen-Pal & Cultural Exchange | 5 |
-| `honestmechanic.org/` | Independent Auto Diagnostic Alliance | 5 |
-| `antizionistleague.org/` | Historical Archives & Research Coalition | 4 |
-| `dnscheleos.nl/` | Artisanal Dutch Root Beer & Craft Soda | 3–4 |
-| `estheticsbyabby.com/` | Clinical Skincare & Esthetics Studio | 5 |
+| Folder                       | Archetype                                 | Score if rediscovered |
+| :--------------------------- | :---------------------------------------- | :-------------------: |
+| `magicbridgecommunity.org/`  | Youth & Education Non-Profit              |           5           |
+| `oneinsurancesolutions.org/` | Commercial & Personal Insurance Broker    |           4           |
+| `mailfriends.org/`           | International Pen-Pal & Cultural Exchange |           5           |
+| `honestmechanic.org/`        | Independent Auto Diagnostic Alliance      |           5           |
+| `antizionistleague.org/`     | Historical Archives & Research Coalition  |           4           |
+| `dnscheleos.nl/`             | Artisanal Dutch Root Beer & Craft Soda    |          3–4          |
+| `estheticsbyabby.com/`       | Clinical Skincare & Esthetics Studio      |           5           |
 
 **Closing rule:** Name-fit ≠ buy signal. Greens + LO auth still gate Phase 3. Prefer fewer excellent names over a dozen mediocre ones.

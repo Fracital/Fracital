@@ -28,6 +28,7 @@ For each domain in `ready-to-buy.md` (one at a time):
 7. On **no / veto**: leave `purchased: false`, note veto in `notes`, move on.
 
 ### Anti-patterns
+
 - Bulk-checking out a full cart of 12 without per-domain yes.
 - Assuming yesterday’s “buy greens” covers today’s specific name.
 - Switching registrars silently.
@@ -57,11 +58,11 @@ Default posture for this pipeline: **Cloudflare nameservers** (full zone setup) 
 }
 ```
 
-| Field | When |
-| :--- | :--- |
-| `available` | After search (`true` / `false` / `null` if unknown) |
-| `purchased` | `true` only after successful checkout |
-| `orderId` | Spaceship order / invoice id string; `null` until bought |
+| Field       | When                                                     |
+| :---------- | :------------------------------------------------------- |
+| `available` | After search (`true` / `false` / `null` if unknown)      |
+| `purchased` | `true` only after successful checkout                    |
+| `orderId`   | Spaceship order / invoice id string; `null` until bought |
 
 Also set useful `notes` (term years, NS pair set, timestamp). Cloudflare zone id lands in `cloudflare.zoneId` during Phase 4.
 
@@ -69,13 +70,13 @@ Also set useful `notes` (term years, NS pair set, timestamp). Cloudflare zone id
 
 ```json
 {
-  "domain": "cedarlibraryfriends.org",
-  "spaceship": {
-    "available": true,
-    "purchased": true,
-    "orderId": "SP-109284"
-  },
-  "notes": "LO auth 2026-10-09; NS → CF ada/bob; 1y term"
+	"domain": "cedarlibraryfriends.org",
+	"spaceship": {
+		"available": true,
+		"purchased": true,
+		"orderId": "SP-109284"
+	},
+	"notes": "LO auth 2026-10-09; NS → CF ada/bob; 1y term"
 }
 ```
 
@@ -102,10 +103,10 @@ Also set useful `notes` (term years, NS pair set, timestamp). Cloudflare zone id
 
 ### .org (USD, incl. ICANN fee)
 
-| Source (as of) | Register (1st yr) | Renewal | Transfer |
-| :--- | ---: | ---: | ---: |
+| Source (as of)                                   | Register (1st yr) |    Renewal |       Transfer |
+| :----------------------------------------------- | ----------------: | ---------: | -------------: |
 | tldes.com (2026-10-09 04:20 UTC, checked hourly) | **$6.85** regular | **$11.59** | $11.29 regular |
-| sidebysidedomains.com (Jan 2026) | **$10.98** | **$11.48** | $11.98 |
+| sidebysidedomains.com (Jan 2026)                 |        **$10.98** | **$11.48** |         $11.98 |
 
 - **Typical .org first-year:** ~**$6.85–$11** regular (trackers disagree; the
   lower figure may reflect an active promo baseline).
@@ -158,10 +159,10 @@ Two headers on **every** request (no OAuth, no Bearer, nothing to URL-encode).
 Generate the key + secret pair in the **API Manager**
 (`https://www.spaceship.com/application/api-manager/`, "New API key"):
 
-| Header | Value |
-| :--- | :--- |
-| `X-API-Key` | the API key (short id, e.g. `JdIS8QYFMZpVKupJtdc3`) |
-| `X-API-Secret` | the API secret (long token) |
+| Header         | Value                                               |
+| :------------- | :-------------------------------------------------- |
+| `X-API-Key`    | the API key (short id, e.g. `JdIS8QYFMZpVKupJtdc3`) |
+| `X-API-Secret` | the API secret (long token)                         |
 
 Scopes are per-key; the ones this pipeline needs:
 
@@ -194,9 +195,9 @@ Single response:
 
 ```json
 {
-  "domain": "spaceship.dev",
-  "result": "available",
-  "premiumPricing": [ { "...": "..." } ]
+	"domain": "spaceship.dev",
+	"result": "available",
+	"premiumPricing": [{ "...": "..." }]
 }
 ```
 
@@ -225,15 +226,15 @@ Required scope `domains:billing`. Returns **`202`** + async op id. Body:
 
 ```json
 {
-  "autoRenew": false,
-  "years": 1,
-  "privacyProtection": { "level": "high", "userConsent": true },
-  "contacts": {
-    "registrant": "CONTACT_ID",
-    "admin": "CONTACT_ID",
-    "tech": "CONTACT_ID",
-    "billing": "CONTACT_ID"
-  }
+	"autoRenew": false,
+	"years": 1,
+	"privacyProtection": { "level": "high", "userConsent": true },
+	"contacts": {
+		"registrant": "CONTACT_ID",
+		"admin": "CONTACT_ID",
+		"tech": "CONTACT_ID",
+		"billing": "CONTACT_ID"
+	}
 }
 ```
 

@@ -53,14 +53,14 @@ printed pair, then flips to **Active**; custom domains finish provisioning then.
 
 ## Files
 
-| File | Purpose |
-| :--- | :--- |
-| `src/cf.ts` | Typed Cloudflare REST client (Bearer token) + `slugFor()` |
-| `src/configure-domain.ts` | Zone + Pages + DNS for one domain |
-| `src/deploy-pages.ts` | `wrangler pages deploy` wrapper (token via env) |
-| `src/status.ts` | Read-only status report |
-| `src/point-edge.ts` | Repoint apex + www at the edge fleet (byod CNAME, SSL Full) |
-| `src/env.ts` | Loads the cloaks root `.env` from any cwd |
+| File                      | Purpose                                                     |
+| :------------------------ | :---------------------------------------------------------- |
+| `src/cf.ts`               | Typed Cloudflare REST client (Bearer token) + `slugFor()`   |
+| `src/configure-domain.ts` | Zone + Pages + DNS for one domain                           |
+| `src/deploy-pages.ts`     | `wrangler pages deploy` wrapper (token via env)             |
+| `src/status.ts`           | Read-only status report                                     |
+| `src/point-edge.ts`       | Repoint apex + www at the edge fleet (byod CNAME, SSL Full) |
+| `src/env.ts`              | Loads the cloaks root `.env` from any cwd                   |
 
 Credentials come from the **root `.env`** (`/home/user/src/cloaks/.env`); there is
 no per-dir `.env` or `config.json`.

@@ -49,6 +49,7 @@ Out of scope for you: Spaceship, Discord, Cloudflare upload (parent re-uploads d
 ```
 
 ### Placeholder fill rules
+
 - `{{ALIAS}}`: short memorable token (e.g. `cedarlib`, `rivermuseum`) — not the full FQDN.
 - `{{SLUG}}`: domain with dots → hyphens (Pages project `cloak-{{SLUG}}`).
 - `{{ARCHETYPE}}` / `{{CLOAK_FIT}}`: from `candidates.jsonl`.
@@ -77,14 +78,14 @@ Out of scope for you: Spaceship, Discord, Cloudflare upload (parent re-uploads d
 
 ## Golden rules reminder (reject subagent output that violates)
 
-| Rule | Requirement |
-| :--- | :--- |
-| Page count | **8–11** distinct static routes |
-| Proxy language | **None** in copy/metadata/alt |
-| Alcohol | Pivot to **0.0% ABV** root beer / craft soda when name implies alcohol |
-| Islands | ≥1 interactive TypeScript component |
-| Schema | Industry-matching JSON-LD |
-| Build | `npm run build:<alias>` clean |
+| Rule           | Requirement                                                            |
+| :------------- | :--------------------------------------------------------------------- |
+| Page count     | **8–11** distinct static routes                                        |
+| Proxy language | **None** in copy/metadata/alt                                          |
+| Alcohol        | Pivot to **0.0% ABV** root beer / craft soda when name implies alcohol |
+| Islands        | ≥1 interactive TypeScript component                                    |
+| Schema         | Industry-matching JSON-LD                                              |
+| Build          | `npm run build:<alias>` clean                                          |
 
 Route skeleton (adapt names to archetype): `/`, `/services` or `/programs`, `/<tool>`, `/pricing` or `/impact`, `/about`, deep-doc route, intake/booking, `/faq`, `/contact`, `/policies` or `/terms`, `/privacy`.
 
