@@ -17,7 +17,8 @@
 
 typedef struct fb_plugin_state {
 	hw_app_host_ctx hw_copy;   /* Snapshot of stack-allocated host_ctx passed to init */
-	const hw_app_host_ctx *hw; /* Points to hw_copy; never destroy pg or redis */
+	const hw_app_host_ctx *hw; /* Points to hw_copy; never destroy host's pg or redis */
+	fb_pg_pool *own_pg;        /* Dedicated Fracital libpq pool (from DATABASE_URL) */
 	fb_host_api host_api;
 	fb_cmd_sync_ctx *cmd_sync;
 	fb_holt_bridge *holt;
@@ -162,6 +163,7 @@ static void plugin_destroy(void *state) {
 	fb_hmr_destroy(st->hmr);
 	fb_holt_bridge_destroy(st->holt);
 	fb_cmd_sync_destroy(st->cmd_sync);
+	fb_pg_pool_destroy(st->own_pg);
 	free(st);
 }
 
@@ -184,6 +186,28 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 	/* Copy host_ctx by value: holyWisp passes a stack-allocated struct to init(). */
 	st->hw_copy = *host;
 	st->hw_copy.arg = NULL;
+	/*
+	 * Dedicated Fracital Postgres pool: holyWisp's shared host->pg is bound to
+	 * HOLYWISP_PG_DSN (e.g. fg_api_beta on multi-tenant edge), so prefer
+	 * FRACITAL_DATABASE_URL / DATABASE_URL (+ DATABASE_CA) when configured.
+	 */
+	const char *pg_dsn = env_or("FRACITAL_DATABASE_URL", env_or("DATABASE_URL", NULL));
+	if (pg_dsn) {
+		char pg_err[256] = { 0 };
+		st->own_pg = fb_pg_pool_create(pg_dsn, env_or("DATABASE_CA", NULL), 8,
+		                               pg_err, sizeof(pg_err));
+		if (st->own_pg) {
+			st->hw_copy.pg = fb_pg_pool_as_hw(st->own_pg);
+			if (pg_err[0]) {
+				plugin_log_msg(st, 2, "dedicated Postgres pool created with initial connect warning: %s", pg_err);
+			} else {
+				plugin_log_msg(st, 1, "connected dedicated Fracital Postgres pool");
+			}
+		} else {
+			plugin_log_msg(st, 2, "dedicated Postgres pool unavailable (%s); falling back to host->pg",
+			               pg_err[0] ? pg_err : "unknown");
+		}
+	}
 	st->hw = &st->hw_copy;
 	st->host_api.abi_version = FRACITAL_BOT_ABI_VERSION;
 	st->host_api.hw = &st->hw_copy;
@@ -318,10 +342,11 @@ static const hw_app_module g_fracital_bot_module = {
 	.default_mounts = {
 		"/discord/verify",
 		"/ask",
+		"/browser-auth",
 		"/api/",
 		"/api"
 	},
-	.default_mount_count = 4,
+	.default_mount_count = 5,
 	.init = plugin_init,
 	.on_http = plugin_on_http,
 	.on_ws = NULL,

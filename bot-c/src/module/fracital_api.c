@@ -1908,13 +1908,6 @@ static int handle_billing_webhook(fb_mod_state *st, const hw_app_http_req *req, 
 
 /* ---- 11. GET /api/me/options ---- */
 
-static int env_nonempty(const char *name) {
-	const char *v = getenv(name);
-	if (!v) return 0;
-	while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n') v++;
-	return *v != '\0';
-}
-
 static void extract_url_host(const char *url, char *out, size_t out_sz) {
 	out[0] = '\0';
 	if (!url || !url[0]) return;
@@ -1943,66 +1936,21 @@ static void extract_url_origin(const char *url, char *out, size_t out_sz) {
 	out[len] = '\0';
 }
 
-static void strip_port_copy(const char *host, char *out, size_t out_sz) {
-	size_t n = 0;
-	while (host && host[n] && host[n] != ':' && n + 1 < out_sz) {
-		out[n] = host[n];
-		n++;
-	}
-	out[n] = '\0';
-}
-
-static int host_matches_rp(const char *hostname, const char *rp) {
-	if (!hostname || !hostname[0] || !rp || !rp[0]) return 0;
-	if (strcasecmp(hostname, rp) == 0) return 1;
-	size_t hlen = strlen(hostname);
-	size_t rlen = strlen(rp);
-	if (hlen > rlen + 1 && hostname[hlen - rlen - 1] == '.' &&
-	    strcasecmp(hostname + hlen - rlen, rp) == 0) {
-		return 1;
-	}
-	return 0;
-}
-
 static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *resp) {
-	static const struct {
-		const char *id;
-		const char *cid;
-		const char *csec;
-	} k_social[] = {
-		{ "google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET" },
-		{ "discord", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET" },
-		{ "github", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET" },
-		{ "microsoft", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET" },
-	};
-
 	const char *req_host = fb_http_get_header(req, "x-forwarded-host");
 	if (!req_host || !req_host[0]) req_host = fb_http_get_header(req, "host");
 	if (!req_host || !req_host[0]) req_host = req->host ? req->host : "";
-
-	char req_hostname[256];
-	strip_port_copy(req_host, req_hostname, sizeof(req_hostname));
 
 	const char *base = getenv("BETTER_AUTH_URL");
 	char base_host[256];
 	extract_url_host(base, base_host, sizeof(base_host));
 	int redirect_ok = (!base || !base[0] || strcasecmp(base_host, req_host) == 0);
 
-	char rp_id[256];
-	const char *explicit_rp = getenv("PASSKEY_RP_ID");
-	if (explicit_rp && explicit_rp[0]) {
-		snprintf(rp_id, sizeof(rp_id), "%s", explicit_rp);
-	} else if (base_host[0]) {
-		strip_port_copy(base_host, rp_id, sizeof(rp_id));
-	} else {
-		snprintf(rp_id, sizeof(rp_id), "localhost");
-	}
-	int passkeys = host_matches_rp(req_hostname, rp_id);
-
-	int lastfm = env_nonempty("LASTFM_API_KEY") && env_nonempty("LASTFM_API_SECRET");
-	int terbium = env_nonempty("TERBIUM_AUTH_URL");
-	int mail = env_nonempty("SMTP_HOST") && env_nonempty("MAIL_FROM");
-
+	/*
+	 * Only advertise auth methods currently handled by bot-c so the SPA does not
+	 * display dead buttons that 404 (social OAuth, passkeys, Last.fm, Terbium,
+	 * and SMTP password reset are not ported to bot-c yet).
+	 */
 	const char *sealed_hdr = fb_http_get_header(req, "x-fracital-seal");
 	int sealed = (sealed_hdr && sealed_hdr[0] != '\0');
 
@@ -2016,21 +1964,8 @@ static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *r
 
 	fb_strbuf sb;
 	sb_init(&sb, 512);
-	sb_append(&sb, "{\"social\":[");
-	int first = 1;
-	for (size_t i = 0; i < sizeof(k_social) / sizeof(k_social[0]); i++) {
-		if (env_nonempty(k_social[i].cid) && env_nonempty(k_social[i].csec)) {
-			if (!first) sb_append_n(&sb, ",", 1);
-			sb_append_json_str(&sb, k_social[i].id);
-			first = 0;
-		}
-	}
 	sb_appendf(&sb,
-	           "],\"lastfm\":%s,\"terbium\":%s,\"passkeys\":%s,\"mail\":%s,\"redirectOk\":%s,\"hub\":",
-	           lastfm ? "true" : "false",
-	           terbium ? "true" : "false",
-	           passkeys ? "true" : "false",
-	           mail ? "true" : "false",
+	           "{\"social\":[],\"lastfm\":false,\"terbium\":false,\"passkeys\":false,\"mail\":false,\"redirectOk\":%s,\"hub\":",
 	           redirect_ok ? "true" : "false");
 	if (sealed && hub_origin[0]) {
 		sb_append_json_str(&sb, hub_origin);

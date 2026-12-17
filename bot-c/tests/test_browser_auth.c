@@ -479,6 +479,14 @@ int main(void) {
 	assert(strstr((const char *)resp.body, "\"id\":\"user-cef-1\"") != NULL);
 	free_resp(&resp);
 
+	assert(do_http(mod, st, "GET", "/api/me", NULL, NULL, bearer_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"username\":\"snoot\"") != NULL);
+	free_resp(&resp);
+
+	/* Unauthenticated GET /api/me passes through to holt (rc == 0). */
+	assert(do_http(mod, st, "GET", "/api/me", NULL, NULL, NULL, 0, &resp) == 0);
+
 	assert(do_http(mod, st, "GET", "/api/me/profile", NULL, NULL, bearer_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "Browser dev") != NULL);

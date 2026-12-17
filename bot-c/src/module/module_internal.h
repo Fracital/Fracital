@@ -139,5 +139,6 @@ void fb_oauth_restore_json(fb_mod_state *st, const char *json, uint64_t now);
 int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u);
 int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
                                     fb_account_user *user_out, fb_account_session *sess_out);
+int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 
 #endif

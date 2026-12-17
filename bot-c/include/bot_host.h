@@ -14,6 +14,20 @@
 extern "C" {
 #endif
 
+/* ---- Dedicated libpq Postgres Pool -------------------------------------- */
+
+typedef struct fb_pg_pool fb_pg_pool;
+
+/*
+ * Opens a dedicated thread-safe libpq connection pool from `dsn` (appending
+ * sslmode=verify-full & sslrootcert=`ca_path` if `ca_path` is non-empty and
+ * `dsn` does not already specify sslmode). Never logs the DSN.
+ */
+fb_pg_pool *fb_pg_pool_create(const char *dsn, const char *ca_path, int max_conns,
+                              char *err, size_t err_cap);
+hw_app_pg_pool *fb_pg_pool_as_hw(fb_pg_pool *pool);
+void fb_pg_pool_destroy(fb_pg_pool *pool);
+
 /* ---- Zero-Spam SHA-256 Command Sync ------------------------------------- */
 
 #define FB_SHA256_HEX_LEN         64

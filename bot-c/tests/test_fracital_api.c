@@ -905,12 +905,29 @@ int main(void) {
 	const hw_app_header host_hdr[] = { { "Host", "fracit.al" } };
 	assert(do_http(mod, st, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
-	assert(strstr((const char *)resp.body, "\"social\":[") != NULL);
-	assert(strstr((const char *)resp.body, "\"discord\"") != NULL);
-	assert(strstr((const char *)resp.body, "\"passkeys\":true") != NULL);
+	assert(strstr((const char *)resp.body, "\"social\":[]") != NULL);
+	assert(strstr((const char *)resp.body, "\"passkeys\":false") != NULL);
 	assert(strstr((const char *)resp.body, "\"redirectOk\":true") != NULL);
 	assert(strstr((const char *)resp.body, "\"hub\":null") != NULL);
 	assert(strstr((const char *)resp.body, "\"authHost\":null") != NULL);
+	free_resp(&resp);
+
+	/* Authenticated GET /api/me with Fracital session cookie returns full SPA Me shape. */
+	assert(do_http(mod, st, "GET", "/api/me", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"username\":\"vida\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"hasPassword\":") != NULL);
+	free_resp(&resp);
+
+	/* GET /api/auth/get-session returns null signed out and user+session signed in. */
+	assert(do_http(mod, st, "GET", "/api/auth/get-session", NULL, NULL, host_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp((const char *)resp.body, "null") == 0);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/auth/get-session", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"session\":{") != NULL);
 	free_resp(&resp);
 
 	assert(do_http(mod, st, "GET", "/api/does-not-exist", NULL, NULL, host_hdr, 1, &resp) == 1);

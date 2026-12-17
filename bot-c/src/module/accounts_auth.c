@@ -1201,6 +1201,124 @@ static int handle_oauth_discord_unlink(fb_mod_state *st, const hw_app_http_req *
 	return 1;
 }
 
+int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!st || !req || !req->path || !resp) return 0;
+	if (strcmp(req->path, "/api/me") != 0) return 0;
+	const char *method = req->method ? req->method : "GET";
+	if (strcasecmp(method, "GET") != 0) return 0;
+
+	/*
+	 * Claim GET /api/me only when a Fracital session cookie or frb_ browser
+	 * Bearer token is present; otherwise pass through to holt untouched.
+	 */
+	char raw_cookie[512];
+	char btok[160];
+	int has_cookie = fb_cookie_extract(req, FB_COOKIE_SESSION_SEC, raw_cookie, sizeof(raw_cookie)) ||
+	                 fb_cookie_extract(req, FB_COOKIE_SESSION, raw_cookie, sizeof(raw_cookie));
+	int has_btok = fb_browser_parse_bearer(req, btok, sizeof(btok));
+	OPENSSL_cleanse(btok, sizeof(btok));
+	if (!has_cookie && !has_btok) {
+		return 0;
+	}
+
+	fb_account_user u;
+	int auth_rc = fb_accounts_authenticate_req(st->host, req, &u, NULL);
+	if (auth_rc == -1) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
+	if (auth_rc == -2) {
+		(void)fb_http_set_json(resp, 403, "{\"error\":\"This account has been banned\"}");
+		return 1;
+	}
+	if (auth_rc != 1) {
+		(void)fb_http_set_json(resp, 401, "{\"error\":\"Not signed in\"}");
+		return 1;
+	}
+
+	/* Collect linked providers + whether a credential password is set. */
+	int has_password = 0;
+	char providers_json[512] = "[";
+	size_t ppos = 1;
+	const char *ap[1] = { u.id };
+	hw_app_pg_result ares;
+	if (fb_pg_exec(st->host,
+	               "SELECT DISTINCT \"providerId\" FROM \"account\" WHERE \"userId\" = $1",
+	               1, ap, &ares) == 0) {
+		int first = 1;
+		for (size_t i = 0; i < ares.row_count; i++) {
+			const char *pid = (ares.rows[i].col_count > 0 && ares.rows[i].cols[0]) ? ares.rows[i].cols[0] : "";
+			if (!pid[0]) continue;
+			if (strcmp(pid, "credential") == 0) has_password = 1;
+			char epid[64];
+			fb_json_escape(pid, epid, sizeof(epid));
+			if (ppos + strlen(epid) + 4 < sizeof(providers_json)) {
+				ppos += (size_t)snprintf(providers_json + ppos, sizeof(providers_json) - ppos,
+				                         "%s\"%s\"", first ? "" : ",", epid);
+				first = 0;
+			}
+		}
+	}
+	fb_pg_result_free(&ares);
+	if (ppos + 2 < sizeof(providers_json)) {
+		providers_json[ppos++] = ']';
+		providers_json[ppos] = '\0';
+	}
+
+	char eid[128], ename[256], eemail[512], eimg[1024], euname[128];
+	fb_json_escape(u.id, eid, sizeof(eid));
+	fb_json_escape(u.name, ename, sizeof(ename));
+	fb_json_escape(u.email, eemail, sizeof(eemail));
+	fb_json_escape(u.image, eimg, sizeof(eimg));
+	fb_json_escape(u.username, euname, sizeof(euname));
+
+	const char *stripe_key = getenv("STRIPE_SECRET_KEY");
+	int billing_enabled = (stripe_key && stripe_key[0] != '\0');
+
+	char out[4096];
+	snprintf(out, sizeof(out),
+	         "{\"user\":{\"id\":\"%s\",\"name\":\"%s\",\"email\":%s%s%s,"
+	         "\"image\":%s%s%s,\"emailVerified\":%s},"
+	         "\"hasPassword\":%s,\"providers\":%s,\"passkeys\":0,"
+	         "\"lastfm\":null,\"lastfmAvailable\":false,\"listenbrainz\":null,"
+	         "\"discordPresence\":null,\"discordActivity\":false,"
+	         "\"isAdmin\":%s,\"username\":%s%s%s,\"premium\":%s,"
+	         "\"premiumUntil\":null,\"hadPremium\":%s,"
+	         "\"billing\":{\"enabled\":%s,\"subscription\":null}}",
+	         eid, ename,
+	         eemail[0] ? "\"" : "null", eemail[0] ? eemail : "", eemail[0] ? "\"" : "",
+	         eimg[0] ? "\"" : "null", eimg[0] ? eimg : "", eimg[0] ? "\"" : "",
+	         u.email_verified ? "true" : "false",
+	         has_password ? "true" : "false", providers_json,
+	         u.is_admin ? "true" : "false",
+	         euname[0] ? "\"" : "null", euname[0] ? euname : "", euname[0] ? "\"" : "",
+	         u.premium ? "true" : "false",
+	         u.had_premium ? "true" : "false",
+	         billing_enabled ? "true" : "false");
+
+	(void)fb_http_add_header(resp, "Cache-Control: private, no-store");
+	(void)fb_http_set_json(resp, 200, out);
+	return 1;
+}
+
+static int handle_get_session(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user u;
+	fb_account_session sess;
+	memset(&sess, 0, sizeof(sess));
+	int auth_rc = fb_accounts_authenticate_req(st->host, req, &u, &sess);
+	(void)fb_http_add_header(resp, "Cache-Control: private, no-store");
+	if (auth_rc != 1) {
+		(void)fb_http_set_json(resp, 200, "null");
+		return 1;
+	}
+	char ujson[2048], out[2560];
+	format_user_json(&u, ujson, sizeof(ujson));
+	snprintf(out, sizeof(out), "{\"user\":%s,\"session\":{\"id\":\"%s\",\"userId\":\"%s\",\"expiresAt\":%lld}}",
+	         ujson, sess.id, u.id, (long long)sess.expires_at);
+	(void)fb_http_set_json(resp, 200, out);
+	return 1;
+}
+
 int fb_accounts_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
 	if (!st || !req || !req->path || !resp) return 0;
 	if (strncmp(req->path, "/api/auth/", 10) != 0 && strcmp(req->path, "/api/auth") != 0) {
@@ -1224,6 +1342,9 @@ int fb_accounts_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_htt
 	}
 	if (strcasecmp(method, "GET") == 0 && strcmp(path, "/api/auth/me") == 0) {
 		return handle_me(st, req, resp);
+	}
+	if (strcasecmp(method, "GET") == 0 && strcmp(path, "/api/auth/get-session") == 0) {
+		return handle_get_session(st, req, resp);
 	}
 	if (strcasecmp(method, "GET") == 0 && strcmp(path, "/api/auth/oauth/discord/start") == 0) {
 		return handle_oauth_discord_start(st, req, resp);

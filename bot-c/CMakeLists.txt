@@ -10,6 +10,7 @@ enable_testing()
 find_package(Threads REQUIRED)
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
+find_package(PostgreSQL QUIET)
 
 set(HOLYWISP_INCLUDE_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/../../holyWisp/include"
@@ -27,6 +28,7 @@ add_library(hw_fracital_bot SHARED
     src/host/hmr_loader.c
     src/host/holt_bridge.c
     src/host/concord_gateway.c
+    src/host/pg_pool.c
     src/host/hw_plugin.c
 )
 
@@ -55,6 +57,11 @@ target_link_libraries(hw_fracital_bot
         Threads::Threads
         ${CMAKE_DL_LIBS}
 )
+if(PostgreSQL_FOUND)
+    target_compile_definitions(hw_fracital_bot PRIVATE FB_WITH_LIBPQ=1)
+    target_include_directories(hw_fracital_bot PRIVATE ${PostgreSQL_INCLUDE_DIRS})
+    target_link_libraries(hw_fracital_bot PRIVATE ${PostgreSQL_LIBRARIES})
+endif()
 
 # ---- Hot-Reloadable Feature Module (libfracital_bot_features.so) -----------
 
