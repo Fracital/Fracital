@@ -843,21 +843,36 @@ static int handle_me_profile_get(fb_mod_state *st, const hw_app_http_req *req, h
 	char bio[320] = { 0 };
 	char banner[256] = { 0 };
 	char banner_color[16] = { 0 };
+	char hidden_json[512] = "[]";
+	char interests_json[2048] = "[]";
+	char links_json[2048] = "[]";
+	char crop_json[256] = "null";
 	int is_private = 0;
 
 	if (fb_pg_exec(st->host,
 	               "SELECT COALESCE(bio, ''), COALESCE(banner, ''), COALESCE(banner_color, ''), "
-	               "COALESCE(private, false) FROM fracital_profiles WHERE user_id = $1 LIMIT 1",
+	               "COALESCE(private, false), COALESCE(to_json(hidden)::text, '[]'), "
+	               "COALESCE(interests::text, '[]'), COALESCE(to_json(links)::text, '[]'), "
+	               "COALESCE(banner_crop::text, 'null') "
+	               "FROM fracital_profiles WHERE user_id = $1 LIMIT 1",
 	               1, p, &res) == 0 && res.row_count > 0) {
 		snprintf(bio, sizeof(bio), "%s", pg_cell(&res, 0, 0));
 		snprintf(banner, sizeof(banner), "%s", pg_cell(&res, 0, 1));
 		snprintf(banner_color, sizeof(banner_color), "%s", pg_cell(&res, 0, 2));
 		is_private = parse_pg_bool(pg_cell(&res, 0, 3));
+		const char *hj = pg_cell(&res, 0, 4);
+		if (hj[0] == '[') snprintf(hidden_json, sizeof(hidden_json), "%s", hj);
+		const char *ij = pg_cell(&res, 0, 5);
+		if (ij[0] == '[') snprintf(interests_json, sizeof(interests_json), "%s", ij);
+		const char *lj = pg_cell(&res, 0, 6);
+		if (lj[0] == '[') snprintf(links_json, sizeof(links_json), "%s", lj);
+		const char *cj = pg_cell(&res, 0, 7);
+		if (cj[0] == '{') snprintf(crop_json, sizeof(crop_json), "%s", cj);
 	}
 	fb_pg_result_free(&res);
 
 	fb_strbuf sb;
-	sb_init(&sb, 512);
+	sb_init(&sb, 1024);
 	sb_append(&sb, "{\"userId\":");
 	sb_append_json_str(&sb, user.id);
 	sb_append(&sb, ",\"name\":");
@@ -870,7 +885,15 @@ static int handle_me_profile_get(fb_mod_state *st, const hw_app_http_req *req, h
 	sb_append_json_str_or_null(&sb, banner);
 	sb_append(&sb, ",\"bannerColor\":");
 	sb_append_json_str_or_null(&sb, banner_color);
-	sb_appendf(&sb, ",\"private\":%s}", is_private ? "true" : "false");
+	sb_append(&sb, ",\"bannerCrop\":");
+	sb_append(&sb, crop_json);
+	sb_appendf(&sb, ",\"private\":%s,\"hidden\":", is_private ? "true" : "false");
+	sb_append(&sb, hidden_json);
+	sb_append(&sb, ",\"interests\":");
+	sb_append(&sb, interests_json);
+	sb_append(&sb, ",\"links\":");
+	sb_append(&sb, links_json);
+	sb_append_n(&sb, "}", 1);
 
 	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
 	sb_free(&sb);
@@ -889,18 +912,35 @@ static int handle_me_profile_patch(fb_mod_state *st, const hw_app_http_req *req,
 
 	/* Load existing profile so PATCH preserves unspecified fields. */
 	char bio[512] = { 0 };
+	char banner[256] = { 0 };
 	char banner_color[32] = { 0 };
+	char hidden_json[512] = "[]";
+	char interests_json[2048] = "[]";
+	char links_json[2048] = "[]";
+	char crop_json[256] = "null";
 	int is_private = 0;
 
 	const char *gp[1] = { user.id };
 	hw_app_pg_result gres;
 	if (fb_pg_exec(st->host,
-	               "SELECT COALESCE(bio, ''), COALESCE(banner_color, ''), COALESCE(private, false) "
+	               "SELECT COALESCE(bio, ''), COALESCE(banner_color, ''), COALESCE(private, false), "
+	               "COALESCE(banner, ''), COALESCE(to_json(hidden)::text, '[]'), "
+	               "COALESCE(interests::text, '[]'), COALESCE(to_json(links)::text, '[]'), "
+	               "COALESCE(banner_crop::text, 'null') "
 	               "FROM fracital_profiles WHERE user_id = $1 LIMIT 1",
 	               1, gp, &gres) == 0 && gres.row_count > 0) {
 		snprintf(bio, sizeof(bio), "%s", pg_cell(&gres, 0, 0));
 		snprintf(banner_color, sizeof(banner_color), "%s", pg_cell(&gres, 0, 1));
 		is_private = parse_pg_bool(pg_cell(&gres, 0, 2));
+		snprintf(banner, sizeof(banner), "%s", pg_cell(&gres, 0, 3));
+		const char *hj = pg_cell(&gres, 0, 4);
+		if (hj[0] == '[') snprintf(hidden_json, sizeof(hidden_json), "%s", hj);
+		const char *ij = pg_cell(&gres, 0, 5);
+		if (ij[0] == '[') snprintf(interests_json, sizeof(interests_json), "%s", ij);
+		const char *lj = pg_cell(&gres, 0, 6);
+		if (lj[0] == '[') snprintf(links_json, sizeof(links_json), "%s", lj);
+		const char *cj = pg_cell(&gres, 0, 7);
+		if (cj[0] == '{') snprintf(crop_json, sizeof(crop_json), "%s", cj);
 	}
 	fb_pg_result_free(&gres);
 
@@ -944,12 +984,22 @@ static int handle_me_profile_patch(fb_mod_state *st, const hw_app_http_req *req,
 	fb_pg_result_free(&ures);
 
 	fb_strbuf sb;
-	sb_init(&sb, 512);
+	sb_init(&sb, 1024);
 	sb_append(&sb, "{\"ok\":true,\"bio\":");
 	sb_append_json_str(&sb, bio);
+	sb_append(&sb, ",\"banner\":");
+	sb_append_json_str_or_null(&sb, banner);
 	sb_append(&sb, ",\"bannerColor\":");
 	sb_append_json_str_or_null(&sb, banner_color);
-	sb_appendf(&sb, ",\"private\":%s}", is_private ? "true" : "false");
+	sb_append(&sb, ",\"bannerCrop\":");
+	sb_append(&sb, crop_json);
+	sb_appendf(&sb, ",\"private\":%s,\"hidden\":", is_private ? "true" : "false");
+	sb_append(&sb, hidden_json);
+	sb_append(&sb, ",\"interests\":");
+	sb_append(&sb, interests_json);
+	sb_append(&sb, ",\"links\":");
+	sb_append(&sb, links_json);
+	sb_append_n(&sb, "}", 1);
 
 	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
 	sb_free(&sb);

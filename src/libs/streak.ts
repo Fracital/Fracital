@@ -47,9 +47,9 @@ const visible = () => document.visibilityState === "visible";
 async function ping() {
 	if (!signedIn || !visible()) return;
 	lastPing = Date.now();
-	const res = await meFetch<StreakState & { wonPromo: boolean }>("/api/me/activity", { method: "POST", body: "{}" }).catch(() => null);
-	if (!res) return;
-	const { wonPromo, ...streak } = res;
+	const res = await meFetch<Partial<StreakState> & { wonPromo?: boolean }>("/api/me/activity", { method: "POST", body: "{}" }).catch(() => null);
+	if (!res || typeof res.current !== "number" || typeof res.goalMinutes !== "number") return;
+	const { wonPromo, ...streak } = res as StreakState & { wonPromo?: boolean };
 	useStreakStore.setState(wonPromo ? { streak, justWon: true } : { streak });
 	// Premium switches ads off once the account is re-read.
 	if (wonPromo) void refreshMe();

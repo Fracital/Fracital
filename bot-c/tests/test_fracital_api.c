@@ -728,6 +728,9 @@ int main(void) {
 	assert(do_http(mod, st, "GET", "/api/me/profile", NULL, NULL, auth_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "\"bio\":\"Proxy dev\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"hidden\":[]") != NULL);
+	assert(strstr((const char *)resp.body, "\"interests\":[]") != NULL);
+	assert(strstr((const char *)resp.body, "\"links\":[]") != NULL);
 	free_resp(&resp);
 
 	assert(do_http(mod, st, "PATCH", "/api/me/profile", NULL,

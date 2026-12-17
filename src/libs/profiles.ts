@@ -113,15 +113,29 @@ export interface ProfileSettings {
 
 const handle = (h: string) => encodeURIComponent(h);
 
+/** Normalizes any partial `/api/me/public-profile` response so missing arrays never crash ProfileSettings. */
+export function normalizeProfileSettings(raw: Partial<ProfileSettings> | null | undefined): ProfileSettings {
+	return {
+		bio: typeof raw?.bio === "string" ? raw.bio : "",
+		banner: typeof raw?.banner === "string" && raw.banner ? raw.banner : null,
+		bannerColor: typeof raw?.bannerColor === "string" && raw.bannerColor ? raw.bannerColor : null,
+		bannerCrop: raw?.bannerCrop && typeof raw.bannerCrop === "object" ? raw.bannerCrop : null,
+		private: Boolean(raw?.private),
+		hidden: Array.isArray(raw?.hidden) ? raw.hidden : [],
+		interests: Array.isArray(raw?.interests) ? raw.interests : [],
+		links: Array.isArray(raw?.links) ? raw.links : [],
+	};
+}
+
 export const profiles = {
 	get: (h: string) => meFetch<Profile>(`/api/profiles/${handle(h)}`),
 	comments: (h: string, offset = 0) => meFetch<{ comments: ProfileComment[]; more: boolean }>(`/api/profiles/${handle(h)}/comments${offset ? `?offset=${offset}` : ""}`),
 	playlist: (h: string, id: string) => meFetch<{ name: string; tracks: MusicTrack[] }>(`/api/profiles/${handle(h)}/playlists/${encodeURIComponent(id)}`),
-	settings: () => meFetch<ProfileSettings>("/api/me/public-profile"),
-	save: (changes: Partial<Omit<ProfileSettings, "banner" | "bannerCrop">>) => meFetch<ProfileSettings>("/api/me/public-profile", { method: "PUT", body: JSON.stringify(changes) }),
+	settings: () => meFetch<Partial<ProfileSettings>>("/api/me/public-profile").then(normalizeProfileSettings),
+	save: (changes: Partial<Omit<ProfileSettings, "banner" | "bannerCrop">>) => meFetch<Partial<ProfileSettings>>("/api/me/public-profile", { method: "PUT", body: JSON.stringify(changes) }).then(normalizeProfileSettings),
 	/** Prepared by the crop dialog: a still already rendered to the banner size, or a GIF as-is with its crop window. */
-	uploadBanner: (file: Blob, crop?: BannerCrop) => meFetch<ProfileSettings>("/api/me/public-profile/banner", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream", ...(crop ? { "X-Banner-Crop": JSON.stringify(crop) } : {}) } }),
-	removeBanner: () => meFetch<ProfileSettings>("/api/me/public-profile/banner", { method: "DELETE" }),
+	uploadBanner: (file: Blob, crop?: BannerCrop) => meFetch<Partial<ProfileSettings>>("/api/me/public-profile/banner", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream", ...(crop ? { "X-Banner-Crop": JSON.stringify(crop) } : {}) } }).then(normalizeProfileSettings),
+	removeBanner: () => meFetch<Partial<ProfileSettings>>("/api/me/public-profile/banner", { method: "DELETE" }).then(normalizeProfileSettings),
 };
 
 /** The URL of someone's profile page: by username when they have one (shareable), else by account id. */
