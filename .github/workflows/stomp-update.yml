@@ -36,7 +36,7 @@ name: STomp update
 
 on:
   repository_dispatch:
-    types: [stomp-nightly]
+    types: [stomp-nightly, stomp-updated, holywisp-client-updated, powermouse-updated]
   # The same signal without a token: powerMouse's nightly pushes a commit whose message is the
   # version to refs/heads/stomp-signal with a write deploy key (its secret FRACITAL_SIGNAL_KEY). A
   # deploy-key push starts workflows; GitHub's schedule has never fired in this repository.

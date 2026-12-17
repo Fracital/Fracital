@@ -57,7 +57,7 @@ export function shouldGateRequest(method: string, pathname: string): boolean {
 	if (pathname.startsWith("/api/")) return false;
 	if (pathname.startsWith("/pipe/") || pathname.startsWith("/wisp/")) return false;
 	if (pathname.startsWith("/assets/") || pathname.startsWith("/vendor/") || pathname.startsWith("/libs/")) return false;
-	if (pathname === "/sw.js" || pathname === "/ads.txt" || pathname === "/robots.txt" || pathname === "/favicon.ico") return false;
+	if (pathname === "/health" || pathname === "/sw.js" || pathname === "/ads.txt" || pathname === "/robots.txt" || pathname === "/favicon.ico") return false;
 	const chatBase = chatPath();
 	if (chatBase && pathname.startsWith(chatBase)) return false;
 	if (STATIC_EXT_RE.test(pathname)) return false;

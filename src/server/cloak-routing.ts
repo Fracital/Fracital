@@ -4,7 +4,7 @@ import { extname, resolve, sep } from "node:path";
 import type { MiddlewareHandler } from "hono";
 import type { Plugin, UserConfig, ViteDevServer } from "vite";
 import { parseRequestUrl } from "./request-url.ts";
-import { appPath, injectUncloakScript, uncloakScriptPath } from "./cloak-endpoints.ts";
+import { appPath, embedPath, injectUncloakScript, uncloakScriptPath } from "./cloak-endpoints.ts";
 import { injectClientConfig } from "./relay-gate.ts";
 import { injectAdTag } from "./ad-tag.ts";
 import { ensureSeedCookie } from "./api-crypto.ts";
@@ -346,6 +346,17 @@ export function cloakMiddleware(options: { distDir: string; cloaksDir?: string }
 				ensureSeedCookie(c);
 				c.header("Cache-Control", "no-store");
 				return c.html(injectAdTag(injectClientConfig(cachedDistIndex), hostname));
+			}
+			return next();
+		}
+
+		if (pathname === embedPath(hostname)) {
+			const decoyIndex = resolveFilePath(hostRoot, "/");
+			if (decoyIndex) {
+				const raw = readFileSync(decoyIndex, "utf8");
+				const withBase = /<base\b/i.test(raw) ? raw : raw.replace(/<head(\s[^>]*)?>/i, m => `${m}<base href="/">`);
+				c.header("Cache-Control", "no-cache");
+				return c.html(injectAdTag(injectUncloakScript(withBase, hostname), hostname));
 			}
 			return next();
 		}

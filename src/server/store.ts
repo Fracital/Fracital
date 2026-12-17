@@ -468,7 +468,7 @@ export function registerStoreRoutes(app: Hono<Env>, { init, down }: Deps) {
 		const slug = c.req.param("slug").trim().toLowerCase();
 		if (!SLUG_RE.test(slug)) return c.json({ error: "Not found" }, 404);
 		const viewer = await viewerOf(c, ctx.pool, ctx.auth);
-		const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+		const ip = c.req.header("x-real-ip")?.split(",")[0]?.trim() || c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
 		const shouldCount = bumpInstallCooldown(`${slug}|${viewer.id ?? ip}`);
 
 		const { rows } = await ctx.pool.query<{ id: string; installs_count: number; payload: Record<string, unknown>; name: string; description: string; version: string; brightness: string | null; author_name: string }>(

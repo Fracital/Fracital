@@ -28,6 +28,7 @@ import { artistStats, lastfmKey, trackPlays } from "./src/server/music-stats";
 import { accountsPool, getAccountsApp, initAccounts } from "./src/server/accounts";
 import { handleBrowserAuthPageRequest } from "./src/server/browser-auth";
 import { startDiscordBot } from "./src/server/discord-bot";
+import { startCommunityServices } from "./src/server/community/index";
 import { artistExtras } from "./src/server/artist-extras";
 import { albumInfo, songCredits, songInfo } from "./src/server/song-info";
 import { findArtistMusicVideos, findMusicVideo, isExplicitEdition, playbackHints } from "./src/server/youtube-match";
@@ -49,6 +50,25 @@ export function fsrv() {
 
 	const port = Number.parseInt(process.env.PORT || "8080", 10);
 
+	// Upstream health probe for holyWisp's active health checker (always 200, un-gated, no-store).
+	app.on(["GET", "HEAD"], "/health", c => {
+		c.header("Cache-Control", "no-store");
+		if (c.req.method === "HEAD") return c.body(null, 200);
+		return c.json({ ok: true }, 200);
+	});
+
+	// Lightweight CORS health probe for the SVG loader's mirror race.
+	// Mounted before the localhost-only cors() middleware so any origin (including
+	// file://, data:, and S3/EC2-hosted index.svg) can verify reachability.
+	app.on(["GET", "HEAD", "OPTIONS"], "/api/ping", c => {
+		c.header("Access-Control-Allow-Origin", "*");
+		c.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+		c.header("Cache-Control", "no-store");
+		if (c.req.method === "OPTIONS") return c.body(null, 204);
+		if (c.req.method === "HEAD") return c.body(null, 200);
+		return c.json({ ok: true }, 200);
+	});
+
 	app.use(
 		"*",
 		cors({
@@ -66,6 +86,7 @@ export function fsrv() {
 	app.use("/api/*", sealApiResponses());
 	void initAccounts();
 	startDiscordBot();
+	void startCommunityServices();
 	app.route("/", getAccountsApp());
 
 	// ============================================================
@@ -660,10 +681,15 @@ export function fsrv() {
 			root: path.join(__dirname, "dist"),
 		}),
 	);
-	// The relay runs as a child process (holyWisp). It does not outlive this
-	// one: the wrapper kills it on exit and on SIGINT/SIGTERM/SIGHUP, and if
-	// this process is SIGKILLed the server sees its stdin pipe close and stops.
-	const wisp = new holyWisp(RELAY_OPTIONS);
+	app.notFound(c => {
+		c.header("Cache-Control", "no-store");
+		return c.text("Not Found", 404);
+	});
+
+	// When HOLYWISP_EXTERNAL=1, holyWisp itself terminates /pipe/<key>/ at the edge
+	// and reverse-proxies HTTP + chat WS here, so no child holyWisp process is spawned.
+	const externalWisp = process.env.HOLYWISP_EXTERNAL === "1" || process.env.HOLYWISP_EXTERNAL === "true";
+	const wisp = externalWisp ? null : new holyWisp(RELAY_OPTIONS);
 	const server = createServer(
 		getRequestListener(app.fetch, {
 			errorHandler: err => {
@@ -672,11 +698,9 @@ export function fsrv() {
 			},
 		}),
 	);
-	// OpenResty keeps idle upstream connections to this port for 60 s. Node's
-	// default keep-alive (5 s) closed them first, and a request OpenResty sent
-	// on one just as Node closed it came back as a 502 ("upstream prematurely
-	// closed"). Keep idle connections longer than the proxy does, so the proxy
-	// always closes first; headersTimeout has to be above keepAliveTimeout.
+	// Keep idle upstream connections open longer than the reverse proxy's 60 s
+	// keepalive timeout (holyWisp or OpenResty) so the proxy always closes first
+	// and never sees a 502 from a raced close; headersTimeout stays above keepAliveTimeout.
 	server.keepAliveTimeout = 75_000;
 	server.headersTimeout = 76_000;
 
@@ -686,7 +710,8 @@ export function fsrv() {
 	const relay = acceptedRelayPath();
 	if (!relayPath()) console.warn("WISP_GATE_KEY is not set; relay is on the legacy path");
 	server.on("upgrade", (req: IncomingMessage, socket: any, head: Buffer) => {
-		if (req.url === relay) {
+		const isRelay = req.url === relay || Boolean(req.url?.startsWith(`${relay}?`));
+		if (isRelay && wisp) {
 			wisp.route(req, socket, head);
 		} else if (chatUpgrade(req, socket, head)) {
 			// The chat's realtime socket, passed through to holt.
@@ -695,18 +720,20 @@ export function fsrv() {
 		}
 	});
 
-	// Listen only once the relay answers. A relay that will not start fails the
-	// process, so a deploy's health check fails and rolls back.
-	wisp.start(1).then(
-		() =>
-			server.listen(port, () => {
-				console.log(`\x1b[38;2;251;116;254mFracital v${version} is running on port ${port}\x1b[0m`);
-			}),
-		err => {
+	const listen = () =>
+		server.listen(port, () => {
+			console.log(`\x1b[38;2;251;116;254mFracital v${version} is running on port ${port}${externalWisp ? " (external holyWisp)" : ""}\x1b[0m`);
+		});
+
+	// Listen only once the embedded relay answers (or immediately when holyWisp is external).
+	if (wisp) {
+		wisp.start(1).then(listen, err => {
 			console.error(err);
 			process.exit(1);
-		},
-	);
+		});
+	} else {
+		listen();
+	}
 
 	process.on("SIGINT", () => {
 		console.log("\x1b[0m");

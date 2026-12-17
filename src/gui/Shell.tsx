@@ -436,9 +436,13 @@ const Shell = () => {
 		};
 		window.addEventListener("fullscreenchange", handleFullscreenChange);
 		const checkFavorited = () => {
-			const currLinks = JSON.parse(window.localStorage.getItem("quicklinks") || "[]");
-			const hrefs = currLinks.map((link: linkProps) => link.href);
-			setIsFavorited(currentTab?.url ? hrefs.includes(currentTab.url) : false);
+			try {
+				const currLinks = JSON.parse(window.localStorage.getItem("quicklinks") || "[]");
+				const hrefs = currLinks.map((link: linkProps) => link.href);
+				setIsFavorited(currentTab?.url ? hrefs.includes(currentTab.url) : false);
+			} catch {
+				setIsFavorited(false);
+			}
 		};
 
 		checkFavorited();
@@ -485,11 +489,18 @@ const Shell = () => {
 	}, []);
 
 	const toggleFavorite = () => {
-		const currLinks = JSON.parse(window.localStorage.getItem("quicklinks") || "[]");
+		let currLinks: linkProps[] = [];
+		try {
+			currLinks = JSON.parse(window.localStorage.getItem("quicklinks") || "[]");
+		} catch {
+			currLinks = [];
+		}
 		if (isFavorited && currentTab?.url) {
 			const idx = currLinks.findIndex((l: linkProps) => l.href === currentTab?.url);
 			if (idx !== -1) currLinks.splice(idx, 1);
-			window.localStorage.setItem("quicklinks", JSON.stringify(currLinks));
+			try {
+				window.localStorage.setItem("quicklinks", JSON.stringify(currLinks));
+			} catch {}
 			window.dispatchEvent(new Event("links-upd"));
 			setIsFavorited(false);
 		} else {

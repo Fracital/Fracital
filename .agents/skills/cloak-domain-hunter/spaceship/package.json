@@ -1,0 +1,27 @@
+{
+	"name": "cloak-spaceship-tooling",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "TypeScript Spaceship API tooling for cloak domain purchase + nameserver configuration. Check availability/price, (guarded) register, and point a bought domain at Cloudflare nameservers.",
+	"bin": {
+		"ss-check": "./dist/check.js",
+		"ss-buy": "./dist/buy.js",
+		"ss-set-ns": "./dist/set-ns.js"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.json",
+		"check": "tsx src/check.ts",
+		"price": "tsx src/check.ts",
+		"buy": "tsx src/buy.ts",
+		"set-ns": "tsx src/set-ns.ts"
+	},
+	"dependencies": {
+		"dotenv": "^16.4.5"
+	},
+	"devDependencies": {
+		"tsx": "^4.19.2",
+		"typescript": "^5.6.0",
+		"@types/node": "^22.0.0"
+	}
+}

@@ -429,7 +429,7 @@ export function obfuscateJs(source, sourceType = "module", nameHint = "") {
 // ---------------------------------------------------------------------------
 // UV's names: its globals (Ultraviolet, UVServiceWorker, UVClient), the __uv
 // prefix of everything it hangs on a page, and its publisher's name.
-const PROXY_SRC = "scramjet|stomp|bare[-_]?mux|wispurr|epoxy|libcurl|ultraviolet|titaniumnetwork|uvserviceworker|uvclient|__uv";
+const PROXY_SRC = "scramjet|stomp|bare[-_]?mux|wispurr|holywisp|epoxy|libcurl|ultraviolet|titaniumnetwork|uvserviceworker|uvclient|__uv";
 const PROXY_RE = new RegExp(PROXY_SRC, "i");
 const PROXY_RE_G = new RegExp(PROXY_SRC, "gi");
 const PROXY_KEY = randomBytes(32);
@@ -548,9 +548,14 @@ function proxyReplacement(match) {
 // shared only by a transport wasm's exports and its JS glue) and, in mapWasmBytes,
 // a wasm's data and custom sections (its error texts and debug names).
 const RELAY_NAME_RE_G = /wisp/gi;
+const RELAY_UPPER_RE = /Wisp|WISP/;
+const RELAY_UPPER_RE_G = /Wisp|WISP/g;
 const BINDGEN_NAME_RE_G = /__wbg_[A-Za-z0-9_$]*/g;
 export function mapProxyText(s) {
-	return s.replace(PROXY_RE_G, proxyReplacement).replace(BINDGEN_NAME_RE_G, name => name.replace(RELAY_NAME_RE_G, proxyReplacement));
+	return s
+		.replace(PROXY_RE_G, proxyReplacement)
+		.replace(RELAY_UPPER_RE_G, proxyReplacement)
+		.replace(BINDGEN_NAME_RE_G, name => name.replace(RELAY_NAME_RE_G, proxyReplacement));
 }
 
 // The engines' persistent stores: the IndexedDB databases and caches in which
@@ -628,7 +633,7 @@ export function isProxyVendor(full) {
 	return /\/vendor\//.test(p) || basename(full) === "sw.js";
 }
 export function hasProxyName(s) {
-	return PROXY_RE.test(s);
+	return PROXY_RE.test(s) || RELAY_UPPER_RE.test(s);
 }
 
 // Wasm binaries (embedded base64 or a .wasm file) get the same-length mapping,

@@ -1,42 +1,53 @@
-# Build every push to main, then deploy it to terp (172.16.5.62, through divide).
+# Build every push to main, then deploy the protected static SPA bundle (dist/)
+# to edge (CT 201 on divide, 172.16.5.10) where holyWisp serves /var/www/fracital
+# (symlinked to /srv/edge-sites/fracital/current) alongside the C11 fracital_bot
+# and holt modules.
 #
-# TERP_DEPLOY_KEY is an SSH key for terp's unprivileged `deploy` user, pinned to
-# `/usr/local/sbin/fracital-deploy-gate app`
-# (source: deploy/terp-deploy-gate.sh, installed by hand, CI never updates it). The only command it
-# accepts is `deploy <sha>`: terp fetches that commit from GitHub, runs npm ci + build in
-# /opt/fracital/stage, swaps /opt/fracital/repo to it, restarts pm2 `fracital`, health-checks :8080 and
-# rolls back on failure. It refuses to deploy if the live checkout has commits or edits not on GitHub.
-# .env on terp is never touched by CI.
+# EDGE_DEPLOY_SSH_KEY is a scoped SSH key for deploy-fracital@172.16.5.10
+# pinned in authorized_keys to `/usr/local/sbin/edge-site-deploy-gate fracital`
+# with `restrict` (zero shell access, no PTY/forwarding). The deploy job runs on
+# the self-hosted runner divide-deploy (labels divide + deploy), streams the
+# gzipped tarball over stdin to the gate, which flock-serializes deploys,
+# unpacks into /srv/edge-sites/fracital/releases/<ts>-<pid>, verifies index.html,
+# sets group abulxt-wisp + a+rX,go-w, atomically swaps current via `mv -Tf`, and
+# retains the 3 most recent releases.
 
 name: Deploy
 
 on:
   push:
     branches: [main]
+  repository_dispatch:
+    types: [stomp-updated, holywisp-client-updated, powermouse-updated]
   workflow_dispatch: {}
-
-concurrency:
-  group: terp-deploy
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
-env:
-  # terp is VM 116 on divide (since 2026-11-16) with no public address: CI reaches it through divide,
-  # where the same key has a forwarding-only line (permitopen 172.16.5.62:22, no shell).
-  TERP_HOST: 172.16.5.62
-  TERP_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObUWrM7CxDC8VuXpP9FGykhelefOxfFj+cthroe5/c8
-  JUMP_HOST: 91.199.82.174
-  JUMP_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM71k9bEMvZK8FPmBiwlLvfoELeFOqeRUHvmYZnHns1M
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      superseded: ${{ steps.head.outputs.superseded }}
     steps:
+      - name: Still main's head?
+        id: head
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          head=$(gh api "repos/$REPO/commits/main" --jq .sha 2>/dev/null) || head=$GITHUB_SHA
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "::notice::superseded by $head, skipped"
+            echo superseded=true >>"$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v5
+        if: steps.head.outputs.superseded != 'true'
 
       - uses: actions/setup-node@v5
+        if: steps.head.outputs.superseded != 'true'
         with:
           node-version: 26
           cache: npm
@@ -44,57 +55,121 @@ jobs:
       # The build check doesn't need the yt-dlp binary, and its download hits
       # GitHub's unauthenticated API rate limit on shared runners.
       - run: npm ci
+        if: steps.head.outputs.superseded != 'true'
         env:
           YOUTUBE_DL_SKIP_DOWNLOAD: "1"
 
       - run: npm run build
+        if: steps.head.outputs.superseded != 'true'
 
       - run: test -f dist/index.html
+        if: steps.head.outputs.superseded != 'true'
+
+      - name: Pack edge bundle
+        if: steps.head.outputs.superseded != 'true'
+        run: tar -C dist -czf "$RUNNER_TEMP/fracital-edge.tar.gz" .
+
+      - name: Upload edge bundle artifact
+        if: steps.head.outputs.superseded != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fracital-edge
+          path: ${{ runner.temp }}/fracital-edge.tar.gz
+          retention-days: 1
+          if-no-files-found: error
 
   deploy:
     needs: build
+    if: needs.build.outputs.superseded != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      superseded: ${{ steps.head.outputs.superseded }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      JUMP_HOST: 91.199.82.174
+      JUMP_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM71k9bEMvZK8FPmBiwlLvfoELeFOqeRUHvmYZnHns1M
+    steps:
+      - name: Still main's head?
+        id: head
+        if: github.event_name == 'push'
+        run: |
+          head=$(curl -fsS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/commits/main" | jq -er .sha) || head=$GITHUB_SHA
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "::notice::superseded by $head, skipped"
+            echo superseded=true >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Download edge bundle artifact
+        if: steps.head.outputs.superseded != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: fracital-edge
+          path: ${{ runner.temp }}/edge-artifact
+
+      - name: Configure SSH
+        if: steps.head.outputs.superseded != 'true'
+        env:
+          EDGE_HOST: ${{ secrets.EDGE_HOST }}
+          EDGE_HOST_KEY: ${{ secrets.EDGE_HOST_KEY }}
+          EDGE_DEPLOY_SSH_KEY: ${{ secrets.EDGE_DEPLOY_SSH_KEY }}
+        run: |
+          if [[ -z "$EDGE_DEPLOY_SSH_KEY" ]]; then
+            echo "::error::EDGE_DEPLOY_SSH_KEY secret is not set"
+            exit 1
+          fi
+          host="${EDGE_HOST:-172.16.5.10}"
+          host_key="${EDGE_HOST_KEY:-172.16.5.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF1ZwEkS/GtCytgBFNLTaUBSsZHjFaRFFCtiUaBXZ1Od}"
+          dir="$RUNNER_TEMP/edge-ssh"
+          install -d -m 700 "$dir"
+          (umask 077 && printf '%s\n' "$EDGE_DEPLOY_SSH_KEY" >"$dir/key")
+          {
+            printf '%s\n' "$host_key"
+            printf '%s %s\n' "$JUMP_HOST" "$JUMP_HOST_KEY"
+          } >"$dir/known_hosts"
+          cat >"$dir/config" <<EOF
+          Host edge
+            HostName $host
+            User deploy-fracital
+            ProxyJump root@$JUMP_HOST
+          Host *
+            IdentityFile $dir/key
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            StrictHostKeyChecking yes
+            UserKnownHostsFile $dir/known_hosts
+          EOF
+
+      - name: Deploy ${{ github.sha }} to edge
+        if: steps.head.outputs.superseded != 'true'
+        run: |
+          dir="$RUNNER_TEMP/edge-ssh"
+          bundle="$RUNNER_TEMP/edge-artifact/fracital-edge.tar.gz"
+          test -s "$bundle"
+          ssh -F "$dir/config" edge <"$bundle"
+
+      - name: Clean up deploy key and bundle
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/edge-ssh" "$RUNNER_TEMP/edge-artifact"
+
+  verify:
+    needs: deploy
+    if: needs.deploy.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure SSH
-        env:
-          TERP_DEPLOY_KEY: ${{ secrets.TERP_DEPLOY_KEY }}
-        run: |
-          if [[ -z "$TERP_DEPLOY_KEY" ]]; then
-            echo "::error::TERP_DEPLOY_KEY secret is not set"
-            exit 1
-          fi
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$TERP_DEPLOY_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          {
-            echo "$TERP_HOST $TERP_HOST_KEY"
-            echo "$JUMP_HOST $JUMP_HOST_KEY"
-          } > ~/.ssh/known_hosts
-          cat > ~/.ssh/config <<EOF
-          Host terp
-            HostName $TERP_HOST
-            User deploy
-            ProxyJump root@$JUMP_HOST
-          Host *
-            IdentityFile ~/.ssh/id_ed25519
-            IdentitiesOnly yes
-            BatchMode yes
-            StrictHostKeyChecking yes
-          EOF
-
-      - name: Deploy ${{ github.sha }} to terp
-        run: ssh terp deploy "$GITHUB_SHA"
-
-      # terp's :80 is not reachable by IP from outside; the gate already health-checks :8080 locally.
-      # Accept 200 or 403 (human-verification firewall interstitial) on /, and verify /api/v/cfg returns 200.
       - name: Verify site responds
         run: |
-          code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://fracital.xyz/)
+          code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://fracit.al/)
           echo "site $code"
           test "$code" = "200" -o "$code" = "403"
-          curl -fsS -m 20 -o /dev/null -w 'api %{http_code}\n' https://fracital.xyz/api/v/cfg
+          curl -fsS -m 20 -o /dev/null -w 'health %{http_code}\n' https://fracit.al/health
+          curl -fsS -m 20 -o /dev/null -w 'api %{http_code}\n' https://fracit.al/api/v/cfg
 
       # Deploys change fixed-name assets (/vendor/*.js, sw.js); purge the edge
       # cache so no client gets a stale vendor file against the new app.

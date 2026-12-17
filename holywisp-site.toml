@@ -1,0 +1,134 @@
+# holyWisp native site & prebake specification for Fracital.
+# Replaces OpenResty/Nginx with holyWisp as the edge reverse proxy, static/SPA
+# host, and Wisp gateway on the same origin.
+#
+# All route regexes use standard POSIX ERE (no PCRE non-capturing `(?:...)` groups)
+# so both holyWisp's site.c and nginx_conf.c parse every route identically.
+
+[site]
+name = "fracital"
+framework = "vite-spa"
+root = "dist"
+index = "index.html"
+spa_fallback = "index.html"
+# Dynamic 404s (e.g. /blog/:slug) are rendered by backend.ts; static misses return 404 no-store.
+not_found = "404.html"
+# Never expose sourcemaps, TypeScript declarations, or env files even if present on disk.
+deny_globs = ["**/*.map", "**/*.d.ts", "**/.env*"]
+
+[prebake]
+# Full build runs Vite + prune-dist + obfuscate-build + estrogen + canary/ref/vm/asset-name checks.
+build_command = "npm run build"
+out_dir = "dist"
+manifest_version = 1
+lightningcss = true
+browsers_ios_saf = "15.4"
+compression = ["zstd", "br", "gz"]
+atomic_releases = true
+estrogen = true
+estrogen_config = "estrogen.toml"
+estrogen_vm = false
+canary_list = "scripts/canary-list.json"
+# Asset and vendor filenames carry an 8-hex build stamp; do not re-hash or rename stamped outputs.
+preserve_stamped_names = true
+
+[upstream]
+# Local Fracital Node/Hono server (tsx backend.ts, default PORT=6969 on terp).
+address = "http://127.0.0.1:6969"
+health_path = "/health"
+preserve_host = true
+websocket = true
+# Strip client-supplied IP headers and stamp the verified end-client address into X-Real-IP.
+strip_client_ip_headers = true
+stamp_x_real_ip = true
+forward_proto = "https"
+keepalive_timeout_secs = 60
+connect_timeout_secs = 10
+read_timeout_secs = 1800
+send_timeout_secs = 1800
+# Largest upload (themes, avatars, audio/media proxying).
+max_body_size = "64m"
+
+[wisp]
+# Env-expanded keyed relay path; never hardcode the gate key in git.
+path = "/pipe/${WISP_GATE_KEY}/"
+fallback_prefix = "/pipe/"
+reject_wrong_key_status = 403
+# Enable WebSocket (/pipe/${WISP_GATE_KEY}/), WebTransport (UDP 443), and 0xE5 transparent HTTP/S.
+websocket = true
+webtransport = true
+transparent_http = true
+strip_client_ip_headers = true
+stamp_x_real_ip = true
+stats_tag = "fracital"
+
+# Static immutable hashed Vite bundles (POSIX ERE).
+# Serve directly from dist/ on 200 with 1-year immutable caching; 404s must be no-store.
+[[routes]]
+match = "^/assets/(lib/)?[A-Za-z0-9_-]{6,12}\\.[a-z0-9]+$"
+mode = "static"
+cache_control = "public, max-age=31536000, immutable"
+not_found_cache_control = "no-store"
+
+# Per-domain cloak app/embed entry paths (/assets/a<8hex>.html, /assets/e<8hex>.html) are dynamic.
+[[routes]]
+match = "^/assets/[ae][0-9a-f]{8}\\.html$"
+mode = "proxy"
+cache_control = "no-store"
+
+# Build-stamped vendored proxy engine files (STomp, Scramjet, UV, Epoxy WASM).
+[[routes]]
+match = "^/vendor/((rt|s3|pv)/)?[^/]+\\.[0-9a-f]{8}\\.[a-z0-9]+$"
+mode = "static"
+cache_control = "public, max-age=31536000, immutable"
+not_found_cache_control = "no-store"
+
+# STomp runtime files require Origin-Agent-Cluster so sitePool ad frames get their own OS process.
+[[routes]]
+match = "^/vendor/rt/"
+mode = "static"
+headers = { "Origin-Agent-Cluster" = "?1" }
+
+# Fixed-name static files that change across deploys (service workers, decoy loader, icons).
+[[routes]]
+match = "^(/sw\\.js|/vendor/ctl\\.sw\\.js|/libs/|/icon\\.svg|/favicon\\.svg|/favicon\\.ico)$"
+mode = "static"
+cache_control = "public, max-age=300, must-revalidate"
+
+# Audio streaming: unbuffered proxy preserving Range / If-Range for Safari 206 Partial Content seeking.
+[[routes]]
+match = "^/api/music/"
+mode = "proxy"
+proxy_buffering = false
+pass_range_headers = true
+cache_control = "no-store"
+
+# Upstream health & CORS ping probes.
+[[routes]]
+match = "^(/health|/api/ping)$"
+mode = "proxy"
+cache_control = "no-store"
+
+# Dynamic application routes: must reach backend.ts for Estrogen firewall, cloak routing,
+# per-host ad tag injection, sealed /api/* responses, /_/v ad frames, and keyed chat WS/HTTP.
+[[routes]]
+match = "^(/$|/index\\.html$|/api/|/_/v(/|$)|/__estrogen_fw/|/tos$|/privacy$|/terms$|/blog(/|$)|/(analytics|insights|metrics)/t[0-9a-f]{8}\\.js$)"
+mode = "proxy"
+websocket = true
+cache_control = "no-store"
+
+# Catch-all: proxy to backend.ts so decoy hosts serve CLOAKS_DIR pages, keyed chat paths
+# (/<12hex>/) proxy HTTP + WebSocket to holt, and direct hosts receive the SSR app shell.
+[[routes]]
+match = "^/"
+mode = "proxy"
+websocket = true
+
+[headers]
+# COOP/COEP are intentionally omitted on the main app shell: COEP require-corp breaks
+# RevIQ/GPT ad creatives, third-party embeds, and cross-site OAuth popups.
+# Per-route Origin-Agent-Cluster: ?1 is applied on /vendor/rt/ above.
+x_content_type_options = "nosniff"
+referrer_policy = "strict-origin-when-cross-origin"
+hide_server_header = true
+hide_powered_by = true

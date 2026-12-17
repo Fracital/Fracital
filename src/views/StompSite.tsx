@@ -16,6 +16,8 @@ interface StompSiteProps {
 	url: string | undefined;
 	// Bumped by the store for every navigation the user asks for, so the same url again still runs a go().
 	navNonce?: number;
+	/** Opened from an ad click: uses a ShadowRoot viewport with sticky 0xE5 transparent HTTP/S until user navigates away. */
+	fromAd?: boolean;
 	className?: string;
 	current?: boolean;
 	id: string;
@@ -111,8 +113,8 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	// for the url the tab was last sent to, or the page's own URL, still goes.
 	useEffect(() => {
 		if (url === undefined) return;
-		const frame = getFrame();
 		const request = `${navNonce ?? 0} ${url}`;
+		const frame = getFrame();
 		// StrictMode re-runs effects; skip the duplicate go() so the first load isn't aborted.
 		if (!frame || navigatedRef.current === request) return;
 		navigatedRef.current = request;
@@ -176,7 +178,9 @@ const StompSite = ({ url, navNonce, className, current, id }: StompSiteProps) =>
 	}, [updateTab, id, getFrame, applyExtensionsToFrame]);
 
 	// The sandbox attribute is stomp's to set (createFrame applies its default).
-	return <>{url !== undefined ? <iframe ref={frameRef} data-active={current ? "1" : "0"} className={`size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible")} /> : null}</>;
+	const tabClass = `size-[calc(100%-4px)] left-0.5 top-0.5 rounded-2xl duration-150 ${className ?? ""}` + " " + (current ? "" : "opacity-0 translate-y-3 pointer-events-none invisible");
+	if (url === undefined) return null;
+	return <iframe ref={frameRef} data-active={current ? "1" : "0"} className={tabClass} />;
 };
 
 // Memoized: its props are plain values, and App renders again on every change to any tab.

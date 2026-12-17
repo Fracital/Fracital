@@ -1,0 +1,17 @@
+{
+	"name": "notebook-grid-svg",
+	"version": "1.0.0",
+	"description": "Lightweight notebook grid SVG background asset for web typography and study templates.",
+	"license": "MIT",
+	"files": [
+		"grid.svg",
+		"README.md"
+	],
+	"keywords": [
+		"svg",
+		"grid",
+		"notebook",
+		"pattern",
+		"background"
+	]
+}

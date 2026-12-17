@@ -1,10 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getMe } from "../libs/auth";
-import { IS_FIREFOX, IS_LOW_SPEC } from "../libs/device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "../libs/fallbackCards";
 import { useAdFreeNow } from "../libs/rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
-import type { StompFrame } from "../libs/stompEngine";
+import { AD_FRAME_PATH, buildAdFrameUrl, type DirectAdMount, mountDirectAdShadow, scheduleAdTransportProbe, switchAdsToStomp, useAdStompStore } from "../libs/stompAds";
 import { HolyText } from "./common/HolyText";
 
 /**
@@ -57,13 +55,6 @@ const slotDimensions = (name: string, maxWidth?: number, height?: number) => {
 	return { width: maxWidth ? Math.min(maxWidth, 300) : 300, height: height ?? 250 };
 };
 
-// Stagger STomp ad iframe navigations so multiple RevSlot instances never boot
-// df.js + js.rev.iq + Prebid + GPT + obfuscateCSS() on the main thread at once
-// (prevents multi-second UI freezes on Firefox's single content process).
-let stompSlotQueueIndex = 0;
-const STOMP_SLOT_FIRST_DELAY_MS = IS_FIREFOX || IS_LOW_SPEC ? 1200 : 500;
-const STOMP_SLOT_STEP_MS = IS_FIREFOX || IS_LOW_SPEC ? 2000 : 1100;
-
 /**
  * Zero-RAM, 100% first-party fallback card rendered inside SideAd when an external adblocker
  * (uBlock, Brave, Betterfox, school DNS) blocks RevIQ and heavy STomp deep-proxying is off.
@@ -106,13 +97,13 @@ const FallbackSidebarCard = ({ maxWidth = 300, className = "" }: { maxWidth?: nu
 export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, canShrink, showFallback, onFilled, onEmpty }: { name: string; fallbackSlot?: string; className?: string; maxWidth?: number; height?: number; canShrink?: boolean; showFallback?: boolean; onFilled?: () => void; onEmpty?: () => void }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
-	const controller = useAdStompStore(state => state.controller);
+	const directLoader = useAdStompStore(state => state.directLoader);
 	const frameId = useAdStompStore(state => state.frameId);
 	const frameOrigin = useAdStompStore(state => state.frameOrigin);
 	const frameOriginState = useAdStompStore(state => state.frameOriginState);
 	const directRef = useRef<HTMLDivElement>(null);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const stFrameRef = useRef<StompFrame | null>(null);
+	const shadowHostRef = useRef<HTMLDivElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 	const [activeName, setActiveName] = useState(name);
 	const [stompFilled, setStompFilled] = useState(false);
 	const [stompDead, setStompDead] = useState(false);
@@ -180,7 +171,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 				onEmpty?.();
 			}
 		};
-		if (mode === "stomp" && !stompFilled && !stompDead && controller) {
+		if (mode === "stomp" && !stompFilled && !stompDead && directLoader) {
 			const t = window.setTimeout(() => onTimeout("stomp"), 26000);
 			return () => window.clearTimeout(t);
 		}
@@ -188,7 +179,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 			const t = window.setTimeout(() => onTimeout("oopif"), 24000);
 			return () => window.clearTimeout(t);
 		}
-	}, [show, showFallback, mode, controller, stompFilled, stompDead, useOopif, oopifFilled, oopifDead, fallbackSlot, activeName, onEmpty]);
+	}, [show, showFallback, mode, directLoader, stompFilled, stompDead, useOopif, oopifFilled, oopifDead, fallbackSlot, activeName, onEmpty]);
 
 	// Direct same-origin fallback (only when no cross-origin OOPIF host is configured/reachable):
 	// let the single top-level RevIQ instance fill the div directly, never booting a duplicate same-origin iframe.
@@ -245,41 +236,32 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		};
 	}, [show, mode, frameOriginState, dropped, maxWidth, onFilled]);
 
-	// STomp fallback mode: keep the iframe at full slot size (never 0x0) so RevIQ/GPT
-	// IntersectionObserver triggers bids, while keeping opacity-0 until a creative renders
-	// so Chromium never flashes a white box during iframe navigation. Stagger each slot
-	// so multiple STomp ad frames never freeze the main thread on initial open.
-	const staggerIndexRef = useRef<number | null>(null);
+	// STomp fallback mode: mount into a worker-backed closed ShadowRoot (`mountDirectAdShadow`)
+	// at full slot size so RevIQ/GPT runs off the main thread with zero white flash.
 	useEffect(() => {
-		if (!show || mode !== "stomp" || !controller || stompDead) return;
-		const iframe = iframeRef.current;
-		if (!iframe) return;
-		if (stFrameRef.current?.element !== iframe) {
-			stFrameRef.current = controller.createFrame(iframe);
-		}
-		if (staggerIndexRef.current === null) {
-			staggerIndexRef.current = stompSlotQueueIndex++;
-		}
+		if (!show || mode !== "stomp" || !directLoader || stompDead) return;
+		const host = shadowHostRef.current;
+		if (!host) return;
 		setStompFilled(false);
 		const target = buildAdFrameUrl({ slot: activeName, maxWidth, tag });
-		const delay = STOMP_SLOT_FIRST_DELAY_MS + Math.min(staggerIndexRef.current, 4) * STOMP_SLOT_STEP_MS;
-		let idleId = 0;
-		const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-		const timer = window.setTimeout(() => {
-			const go = () => {
-				void stFrameRef.current?.go(target).catch(() => setStompDead(true));
-			};
-			if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
-				idleId = win.requestIdleCallback(go, { timeout: 1200 });
-			} else {
-				go();
-			}
-		}, delay);
+		let cancelled = false;
+		void mountDirectAdShadow(directLoader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], target)
+			.then(frame => {
+				if (cancelled) {
+					frame.destroy();
+					return;
+				}
+				directFrameRef.current = frame;
+			})
+			.catch(() => {
+				if (!cancelled) setStompDead(true);
+			});
 		return () => {
-			window.clearTimeout(timer);
-			if (idleId) win.cancelIdleCallback?.(idleId);
+			cancelled = true;
+			directFrameRef.current?.destroy();
+			directFrameRef.current = null;
 		};
-	}, [show, mode, controller, activeName, maxWidth, tag, stompDead]);
+	}, [show, mode, directLoader, activeName, maxWidth, tag, stompDead]);
 
 	useEffect(() => {
 		if (!frameId || mode !== "stomp") return;
@@ -312,7 +294,7 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 		const dims = slotDimensions(activeName, maxWidth, height);
 		return (
 			<div key="stomp" className={`relative flex justify-center overflow-hidden ${className}`} style={{ inlineSize: dims.width, maxInlineSize: "100%", blockSize: dims.height }}>
-				<iframe ref={iframeRef} className="border-0 block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
+				<div ref={shadowHostRef} className="block bg-transparent overflow-hidden" style={{ inlineSize: dims.width, blockSize: dims.height, colorScheme: "dark", background: "transparent" }} />
 			</div>
 		);
 	}
@@ -340,10 +322,10 @@ export const RevSlot = ({ name, fallbackSlot, className = "", maxWidth, height, 
 export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots: readonly string[]; maxWidth?: number; className?: string }) => {
 	const show = useShowAds();
 	const mode = useAdStompStore(state => state.mode);
-	const controller = useAdStompStore(state => state.controller);
+	const directLoader = useAdStompStore(state => state.directLoader);
 	const frameId = useAdStompStore(state => state.frameId);
-	const iframeRef = useRef<HTMLIFrameElement>(null);
-	const stFrameRef = useRef<StompFrame | null>(null);
+	const shadowHostRef = useRef<HTMLDivElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 	const [filled, setFilled] = useState(false);
 	const [dead, setDead] = useState(false);
 	const rawId = useId();
@@ -355,16 +337,29 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	}, [show]);
 
 	useEffect(() => {
-		if (!show || mode !== "stomp" || !controller || dead || !slotKey) return;
-		const iframe = iframeRef.current;
-		if (!iframe) return;
-		if (stFrameRef.current?.element !== iframe) {
-			stFrameRef.current = controller.createFrame(iframe);
-		}
+		if (!show || mode !== "stomp" || !directLoader || dead || !slotKey) return;
+		const host = shadowHostRef.current;
+		if (!host) return;
 		setFilled(false);
 		const target = buildAdFrameUrl({ slots: slotKey.split(","), maxWidth, tag });
-		void stFrameRef.current.go(target).catch(() => setDead(true));
-	}, [show, mode, controller, slotKey, maxWidth, tag, dead]);
+		let cancelled = false;
+		void mountDirectAdShadow(directLoader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], target)
+			.then(frame => {
+				if (cancelled) {
+					frame.destroy();
+					return;
+				}
+				directFrameRef.current = frame;
+			})
+			.catch(() => {
+				if (!cancelled) setDead(true);
+			});
+		return () => {
+			cancelled = true;
+			directFrameRef.current?.destroy();
+			directFrameRef.current = null;
+		};
+	}, [show, mode, directLoader, slotKey, maxWidth, tag, dead]);
 
 	useEffect(() => {
 		if (!frameId || mode !== "stomp") return;
@@ -384,7 +379,7 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 	if (!show || mode !== "stomp" || dead) return null;
 	return (
 		<div className={`relative flex-1 w-full min-h-[600px] overflow-hidden ${className}`} style={{ width: maxWidth }}>
-			<iframe ref={iframeRef} className={`w-full h-full border-0 block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
+			<div ref={shadowHostRef} className={`w-full h-full block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
 		</div>
 	);
 };

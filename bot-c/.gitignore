@@ -1,0 +1,5 @@
+build/
+third_party/concord/
+*.o
+*.a
+*.so

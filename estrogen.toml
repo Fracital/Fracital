@@ -1,0 +1,18 @@
+# Root estrogen config for holyWisp prebake auto-discovery and `npm run protect`.
+# Kept in parity with scripts/estrogen.toml.
+#
+# Proxy engine renaming (vendor/, sw.js, wasm, persistent store names) runs
+# once in scripts/obfuscate-build.mjs --leave-app-chunks ahead of estrogen.
+# [proxy] stays disabled here so a second pass never mints mismatched names.
+
+[proxy]
+names = ["__no_second_proxy_rename_in_this_pass__"]
+vendor = []
+
+[options]
+# Vite emits app chunks as ES modules; all other served scripts are classic scripts.
+module_globs = ["assets/*.js", "assets/lib/*.js"]
+# Literal-pool + identifier mangling only (no bytecode VM) for native V8 JIT speed.
+vm = false
+# Omit the generator watermark from all served files.
+header = false

@@ -15,6 +15,13 @@ export const AD_TRANSPARENT_DOMAINS: string[] = [
 	"gvl.inth.app",
 	"user.consent.rocks",
 	"*.escalated.io",
+	// Google Analytics 4 (gtag.js + /g/collect proxy fallback with X-Real-IP)
+	"googletagmanager.com",
+	"*.googletagmanager.com",
+	"google-analytics.com",
+	"*.google-analytics.com",
+	"analytics.google.com",
+	"*.analytics.google.com",
 	// Google Ad Manager, GPT, IMA video, SafeFrame, SODAR active view
 	"*.doubleclick.net",
 	"googlesyndication.com",

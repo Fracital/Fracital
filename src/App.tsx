@@ -1250,6 +1250,7 @@ const App = () => {
 																current={!hidden(item.id)}
 																url={item.url}
 																navNonce={item.navNonce}
+																fromAd={item.fromAd}
 																className={
 																	"absolute inset-0" +
 																	" " +

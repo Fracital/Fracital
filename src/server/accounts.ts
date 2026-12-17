@@ -315,7 +315,8 @@ const authOptions = (pool: Pool, opts: { readOnly?: boolean; secondaryStorage?: 
 				"/passkey/*": { window: 15 * MINUTE, max: 60 },
 			},
 		},
-		advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"], trustedProxies: CLOUDFLARE_PROXIES } },
+		// Prefer holyWisp's verified X-Real-IP header first, falling back to X-Forwarded-For behind Cloudflare.
+		advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip", "x-forwarded-for"], trustedProxies: CLOUDFLARE_PROXIES } },
 		session: { expiresIn: 60 * 60 * 24 * 30, ...(readOnly ? { storeSessionInDatabase: false } : {}) },
 		plugins: [lastfmPlugin(), passkeyPlugin(), terbiumPlugin(userId => invalidateUser(userId)), handoffPlugin(), ...(!readOnly && process.env.BETTER_AUTH_API_KEY?.trim() ? [dash()] : [])],
 		hooks: {

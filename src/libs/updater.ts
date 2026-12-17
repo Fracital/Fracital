@@ -34,7 +34,7 @@ const STATE_PATH = "/.updater.json";
 export const PROMPT_UPDATER_VERSION = 2;
 
 export const DEFAULT_QUICK_LINKS = [
-	{ title: "Github", icon: "https://github.githubassets.com/favicons/favicon.svg", color: "#fff", href: "https://github.com/Fracital/Fracital" },
+	{ title: "Github", icon: "/github.svg", color: "#fff", href: "https://github.com/Fracital/Fracital" },
 	{ title: "YouTube", icon: "/youtube.svg", color: "#ff4242", href: "https://www.youtube.com" },
 	{ title: "Google", icon: "/google.svg", color: "#ffffff", href: "https://google.com" },
 	{ title: "Krunker", icon: "/krunker.png", color: "#ffd95c", href: "https://krunk.io" },

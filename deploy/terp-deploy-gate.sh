@@ -67,7 +67,8 @@ build_and_sync() {
 	git -C "$stage" fetch -q "$UPSTREAM" "$sha" || git -C "$stage" fetch -q "$repo" "$sha"
 	git -C "$stage" checkout -q --force --detach "$sha"
 	git -C "$stage" clean -qfdx -e node_modules
-	(cd "$stage" && npm ci --no-audit --no-fund --loglevel=error && npm run build) >&2
+	# Skip youtube-dl-exec's unauthenticated GitHub API download (terp already has /usr/local/bin/yt-dlp).
+	(cd "$stage" && YOUTUBE_DL_SKIP_DOWNLOAD=1 npm ci --no-audit --no-fund --loglevel=error && npm run build) >&2
 	git -C "$repo" fetch -q "$stage" "$sha"
 	git -C "$repo" reset -q --keep "$sha"
 	rsync -a --delete "$stage/node_modules/" "$repo/node_modules/"

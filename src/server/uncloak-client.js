@@ -264,6 +264,95 @@
 		return host;
 	};
 
+	// Outer light-DOM ad suppression: when the overlay opens, hide every outer
+	// ad container, pause outer media, and destroy light-DOM GPT slots so
+	// ads stop refreshing behind the overlay and never bleed through.
+	const DECOY_AD_SELECTOR = '[data-ad], [data-ad-region], [id^="div-gpt-ad"], [id^="google_ads_iframe_"], ins.adsbygoogle';
+	const hiddenDecoyAds = new Map();
+	let decoyAdObserver = null;
+
+	const hideDecoyAdNode = el => {
+		if (!el || el.nodeType !== 1) return;
+		if (currentHost && (el === currentHost || currentHost.contains(el))) return;
+		if (!hiddenDecoyAds.has(el)) {
+			hiddenDecoyAds.set(el, {
+				display: el.style.getPropertyValue("display"),
+				displayPrio: el.style.getPropertyPriority("display"),
+				visibility: el.style.getPropertyValue("visibility"),
+				visibilityPrio: el.style.getPropertyPriority("visibility"),
+				pointerEvents: el.style.getPropertyValue("pointer-events"),
+				pointerEventsPrio: el.style.getPropertyPriority("pointer-events"),
+			});
+		}
+		el.style.setProperty("display", "none", "important");
+		el.style.setProperty("visibility", "hidden", "important");
+		el.style.setProperty("pointer-events", "none", "important");
+	};
+
+	const suppressDecoyAds = () => {
+		try {
+			document.querySelectorAll(DECOY_AD_SELECTOR).forEach(hideDecoyAdNode);
+			document.querySelectorAll("video, audio").forEach(m => {
+				if (currentHost && currentHost.contains(m)) return;
+				try {
+					m.pause();
+					m.muted = true;
+				} catch (_) {}
+			});
+			const gt = window.googletag;
+			if (gt && gt.cmd && typeof gt.cmd.push === "function") {
+				gt.cmd.push(() => {
+					try {
+						const pubads = gt.pubads && gt.pubads();
+						if (!pubads || typeof pubads.getSlots !== "function") return;
+						const decoySlots = pubads.getSlots().filter(slot => {
+							const id = typeof slot.getSlotElementId === "function" ? slot.getSlotElementId() : "";
+							const el = id ? document.getElementById(id) : null;
+							return !el || !(currentHost && currentHost.contains(el));
+						});
+						if (decoySlots.length && typeof gt.destroySlots === "function") {
+							gt.destroySlots(decoySlots);
+						}
+					} catch (_) {}
+				});
+			}
+			if (!decoyAdObserver && document.body) {
+				decoyAdObserver = new MutationObserver(records => {
+					if (!isOpen && !opening) return;
+					for (const rec of records) {
+						rec.addedNodes.forEach(node => {
+							if (!node || node.nodeType !== 1) return;
+							if (currentHost && (node === currentHost || currentHost.contains(node))) return;
+							if (node.matches && node.matches(DECOY_AD_SELECTOR)) hideDecoyAdNode(node);
+							if (node.querySelectorAll) node.querySelectorAll(DECOY_AD_SELECTOR).forEach(hideDecoyAdNode);
+						});
+					}
+				});
+				decoyAdObserver.observe(document.body, { childList: true, subtree: true });
+			}
+		} catch (_) {}
+	};
+
+	const restoreDecoyAds = () => {
+		try {
+			if (decoyAdObserver) {
+				decoyAdObserver.disconnect();
+				decoyAdObserver = null;
+			}
+			hiddenDecoyAds.forEach((saved, el) => {
+				try {
+					if (saved.display) el.style.setProperty("display", saved.display, saved.displayPrio);
+					else el.style.removeProperty("display");
+					if (saved.visibility) el.style.setProperty("visibility", saved.visibility, saved.visibilityPrio);
+					else el.style.removeProperty("visibility");
+					if (saved.pointerEvents) el.style.setProperty("pointer-events", saved.pointerEvents, saved.pointerEventsPrio);
+					else el.style.removeProperty("pointer-events");
+				} catch (_) {}
+			});
+			hiddenDecoyAds.clear();
+		} catch (_) {}
+	};
+
 	const pauseMedia = () => {
 		if (!currentShadow) return;
 		try {
@@ -298,6 +387,7 @@
 
 		pauseMedia();
 		unlockOuterScroll();
+		restoreDecoyAds();
 		restoreChrome();
 		if (currentHost) {
 			currentHost.style.display = "none";
@@ -368,6 +458,7 @@
 
 		setAppOpen(true);
 		ensureHost();
+		suppressDecoyAds();
 
 		if (isLoaded && currentHost) {
 			lockOuterScroll();
@@ -584,6 +675,7 @@
 			// Keep a retry path instead of a permanent blank: restore outer scroll,
 			// hide the (unloaded) overlay and clear transient flags so Ctrl+E works again.
 			unlockOuterScroll();
+			restoreDecoyAds();
 			opening = false;
 			isOpen = false;
 			if (currentHost && !isLoaded) {
