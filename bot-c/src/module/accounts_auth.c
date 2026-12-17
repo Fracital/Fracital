@@ -574,14 +574,12 @@ static int pg_create_session(const fb_host_api *host, const char *user_id,
 	return rc;
 }
 
-int fb_accounts_authenticate_req(const fb_host_api *host, const hw_app_http_req *req,
-                                 fb_account_user *user_out, fb_account_session *sess_out) {
-	if (!host || !req) return -1;
-	char token[FB_SESSION_TOKEN_MAX];
-	if (!fb_session_token_from_req(req, auth_secret_env(), token, sizeof(token))) {
-		return 0;
-	}
+int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u) {
+	return pg_load_user_meta(host, u);
+}
 
+static int authenticate_session_token(const fb_host_api *host, const char *token,
+                                      fb_account_user *user_out, fb_account_session *sess_out) {
 	const char *p[1] = { token };
 	hw_app_pg_result res;
 	int rc = fb_pg_exec(
@@ -630,6 +628,45 @@ int fb_accounts_authenticate_req(const fb_host_api *host, const hw_app_http_req 
 	if (u.banned) return -2;
 	if (user_out) *user_out = u;
 	return 1;
+}
+
+int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
+                                    fb_account_user *user_out, fb_account_session *sess_out) {
+	if (!host || !req) return -1;
+	char raw[512];
+	char token[FB_SESSION_TOKEN_MAX];
+	if (!fb_cookie_extract(req, FB_COOKIE_SESSION_SEC, raw, sizeof(raw)) &&
+	    !fb_cookie_extract(req, FB_COOKIE_SESSION, raw, sizeof(raw))) {
+		return 0;
+	}
+	if (fb_cookie_verify(raw, auth_secret_env(), token, sizeof(token)) != 1) {
+		return 0;
+	}
+	return authenticate_session_token(host, token, user_out, sess_out);
+}
+
+int fb_accounts_authenticate_req(const fb_host_api *host, const hw_app_http_req *req,
+                                 fb_account_user *user_out, fb_account_session *sess_out) {
+	if (!host || !req) return -1;
+
+	/* 1. Web session cookie takes precedence. */
+	int cookie_rc = fb_accounts_authenticate_cookie(host, req, user_out, sess_out);
+	if (cookie_rc != 0) return cookie_rc;
+
+	/* 2. Native/custom browser PKCE Bearer token (frb_...). */
+	char btok[160];
+	if (fb_browser_parse_bearer(req, btok, sizeof(btok))) {
+		OPENSSL_cleanse(btok, sizeof(btok));
+		if (sess_out) memset(sess_out, 0, sizeof(*sess_out));
+		return fb_browser_authenticate_token(host, req, user_out);
+	}
+
+	/* 3. Legacy raw session token via Authorization: Bearer. */
+	char token[FB_SESSION_TOKEN_MAX];
+	if (!fb_session_token_from_req(req, auth_secret_env(), token, sizeof(token))) {
+		return 0;
+	}
+	return authenticate_session_token(host, token, user_out, sess_out);
 }
 
 static void format_user_json(const fb_account_user *u, char *buf, size_t cap) {

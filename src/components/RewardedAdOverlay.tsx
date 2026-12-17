@@ -65,8 +65,8 @@ export const RewardedAdOverlay = memo(function RewardedAdOverlay() {
 	if (!showAds || mode !== "stomp") return null;
 
 	return createPortal(
-		<div aria-hidden={!showingFrame} className={`fixed inset-0 w-screen h-screen transition-opacity duration-200 ${showingFrame ? "z-[100] opacity-100 pointer-events-auto bg-black/75" : "z-0 opacity-0 pointer-events-none"}`}>
-			<div ref={shadowHostRef} tabIndex={showingFrame ? 0 : -1} className="w-full h-full block bg-transparent" style={{ colorScheme: "dark", background: "transparent" }} />
+		<div aria-hidden={!showingFrame} inert={!showingFrame} className={`fixed inset-0 w-screen h-screen transition-opacity duration-200 ${showingFrame ? "z-[100] opacity-100 pointer-events-auto bg-black/75" : "-z-10 opacity-0 pointer-events-none"}`}>
+			<div ref={shadowHostRef} tabIndex={showingFrame ? 0 : -1} className={`w-full h-full block bg-transparent ${showingFrame ? "pointer-events-auto" : "pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent", pointerEvents: showingFrame ? "auto" : "none" }} />
 		</div>,
 		portalTarget(),
 	);

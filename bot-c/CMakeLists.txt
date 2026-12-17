@@ -64,6 +64,7 @@ add_library(fracital_bot_features SHARED
     src/module/links_cmd.c
     src/module/verify_mod.c
     src/module/accounts_auth.c
+    src/module/browser_auth.c
     src/module/discord_sync.c
     src/module/fracital_api.c
     src/module/feature_entry.c
@@ -193,3 +194,19 @@ target_link_libraries(test_fracital_api PRIVATE
     Threads::Threads
 )
 add_test(NAME test_fracital_api COMMAND test_fracital_api)
+
+add_executable(test_browser_auth
+    tests/test_browser_auth.c
+)
+target_compile_options(test_browser_auth PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_browser_auth PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_browser_auth PRIVATE
+    fracital_bot_features
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_browser_auth COMMAND test_browser_auth)

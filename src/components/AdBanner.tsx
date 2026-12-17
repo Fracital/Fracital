@@ -378,8 +378,8 @@ export const RevSlotStack = ({ slots, maxWidth = 300, className = "" }: { slots:
 
 	if (!show || mode !== "stomp" || dead) return null;
 	return (
-		<div className={`relative flex-1 w-full min-h-[600px] overflow-hidden ${className}`} style={{ width: maxWidth }}>
-			<div ref={shadowHostRef} className={`w-full h-full block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent" }} />
+		<div aria-hidden={!filled} inert={!filled} className={`relative flex-1 w-full min-h-[600px] overflow-hidden ${className}`} style={{ width: maxWidth }}>
+			<div ref={shadowHostRef} className={`w-full h-full block bg-transparent transition-opacity duration-200 ${filled ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} style={{ colorScheme: "dark", background: "transparent", pointerEvents: filled ? "auto" : "none" }} />
 		</div>
 	);
 };

@@ -783,7 +783,9 @@ static int is_holt_owned_api_path(const hw_app_http_req *req) {
 static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp *resp) {
 	fb_mod_state *st = state;
 	if (!st || !req || !resp) return -1;
-	int rc = fb_accounts_on_http(st, req, resp);
+	int rc = fb_browser_auth_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	rc = fb_accounts_on_http(st, req, resp);
 	if (rc != 0) return rc;
 	rc = fb_discord_on_http(st, req, resp);
 	if (rc != 0) return rc;

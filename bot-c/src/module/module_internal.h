@@ -13,6 +13,7 @@
 #include "fracital_accounts.h"
 #include "fracital_api.h"
 #include "fracital_bot_abi.h"
+#include "fracital_browser_auth.h"
 
 #define FB_MAX_CONFIRM_TOKENS  256
 #define FB_MAX_RATE_LIMITS     512
@@ -67,6 +68,7 @@ typedef struct fb_mod_state {
 	fb_verify_slot verifies[FB_MAX_VERIFY_STATES];
 	fb_allow_cache_slot allow_cache[FB_ALLOW_CACHE_SLOTS];
 	fb_oauth_state_slot oauth_states[FB_MAX_OAUTH_STATES];
+	int browser_auth_tables_ready;
 	uint64_t rng_state;
 } fb_mod_state;
 
@@ -131,8 +133,11 @@ int fb_query_param(const char *qs, const char *key, char *out, size_t out_cap);
 int fb_json_get_string(const char *json, const char *key, char *out, size_t out_cap);
 int fb_json_get_bool(const char *json, const char *key, int fallback);
 
-/* HMR OAuth state helpers (implemented in accounts_auth.c). */
+/* HMR OAuth state & internal account auth helpers (implemented in accounts_auth.c). */
 size_t fb_oauth_export_json(fb_mod_state *st, char *buf, size_t cap, uint64_t now);
 void fb_oauth_restore_json(fb_mod_state *st, const char *json, uint64_t now);
+int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u);
+int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
+                                    fb_account_user *user_out, fb_account_session *sess_out);
 
 #endif
