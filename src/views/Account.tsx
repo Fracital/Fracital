@@ -13,6 +13,7 @@ import { StreakCard } from "../components/StreakBadge";
 import { pageShown } from "../libs/pageShown";
 import {
 	type AuthOptions,
+	type BrowserTokenInfo,
 	addPasskey,
 	changeAccountPassword,
 	confirmAccountDeletion,
@@ -30,6 +31,7 @@ import {
 	getMe,
 	importLastfmLoved,
 	importListenbrainzLoved,
+	listBrowserTokens,
 	listPasskeys,
 	type Me,
 	oauthUsable,
@@ -40,6 +42,7 @@ import {
 	requestAccountDeletion,
 	requestPasswordReset,
 	resetPassword,
+	revokeBrowserToken,
 	type SocialProvider,
 	sendVerificationEmail,
 	setAccountPassword,
@@ -458,6 +461,8 @@ const Manage = ({ me, notice, onChange, onDeleted }: { me: Me; notice?: string; 
 
 				<ConnectedServices me={me} options={options} busy={busy} run={run} canDisconnect={signInMethods > 1 || !providers.has("lastfm") || emailRecovery} />
 
+				<ConnectedBrowsersCard busy={busy} run={run} />
+
 				<SignInMethods me={me} options={options} busy={busy} run={run} signInMethods={signInMethods} />
 
 				<button
@@ -603,6 +608,65 @@ const DeleteAccount = ({ onDeleted }: { onDeleted: (res: { download?: string; ex
 };
 
 type Run = (key: string, fn: () => Promise<unknown>, done?: string) => Promise<void>;
+
+const ConnectedBrowsersCard = ({ busy, run }: { busy: string | null; run: Run }) => {
+	const [tokens, setTokens] = useState<BrowserTokenInfo[]>([]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void listBrowserTokens()
+			.then(list => {
+				if (!cancelled) setTokens(list);
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	if (tokens.length === 0) return null;
+
+	return (
+		<section className="flex flex-col gap-3 p-4 rounded-2xl bg-(--tertiary)">
+			<div className="flex flex-col gap-0.5">
+				<HolyText as="h2" className="text-base font-bold" text="Connected browsers" />
+				<HolyText as="p" className="text-xs text-(--text-secondary)" text="Custom desktop browsers signed in to your Fracital account. Revoking cuts off access immediately." />
+			</div>
+			<div className="flex flex-col gap-2">
+				{tokens.map(t => (
+					<div key={t.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-(--secondary)">
+						<div className="flex items-center gap-3 min-w-0">
+							<ComputerDesktopIcon className="size-5 shrink-0 text-(--accent)" />
+							<div className="flex flex-col min-w-0">
+								<span className="text-sm font-semibold truncate">{t.deviceName ? `${t.clientName} · ${t.deviceName}` : t.clientName}</span>
+								<HolyRich className="text-xs text-(--text-tertiary) truncate">
+									Last active <HolyDynamic>{new Date(t.lastUsedAt).toLocaleDateString()}</HolyDynamic> · Expires <HolyDynamic>{new Date(t.expiresAt).toLocaleDateString()}</HolyDynamic>
+								</HolyRich>
+							</div>
+						</div>
+						<button
+							type="button"
+							disabled={!!busy}
+							onClick={() =>
+								void run(
+									`browser:${t.id}`,
+									async () => {
+										await revokeBrowserToken(t.id);
+										setTokens(prev => prev.filter(item => item.id !== t.id));
+									},
+									`Disconnected ${t.clientName}.`,
+								)
+							}
+							className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer duration-150 shrink-0 disabled:opacity-50"
+						>
+							<HolyText text={busy === `browser:${t.id}` ? "Revoking…" : "Revoke"} />
+						</button>
+					</div>
+				))}
+			</div>
+		</section>
+	);
+};
 
 const ConnectedServices = ({ me, options, busy, run, canDisconnect }: { me: Me; options: AuthOptions | null; busy: string | null; run: Run; canDisconnect: boolean }) => {
 	const newTab = useTabsStore(state => state.newTab);

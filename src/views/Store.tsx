@@ -35,7 +35,7 @@ import { deleteUserExtension, initUserExtensions, installStoreExtension, useUser
 import { getMe, type Me } from "../libs/auth";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
-import { deleteStoreItem, listStoreItems, publishStoreTheme, recordStoreInstall, reportStoreItem, toggleStoreLike, type StoreItem, type StoreKind, type StoreSort } from "../libs/storeApi";
+import { deleteStoreItem, findOwnedStoreTheme, listStoreItems, nextPatchVersion, publishStoreTheme, recordStoreInstall, reportStoreItem, toggleStoreLike, updateStoreTheme, type StoreItem, type StoreKind, type StoreSort } from "../libs/storeApi";
 import { buildThemeCss, DEFAULT_DARK_PALETTE, installStoreTheme, listThemes, loadTheme, previewThemeCss, saveCustomTheme, type ThemePalette, type ThemeRecord } from "../libs/theme";
 import { useSettingsStore, useTabsStore } from "../store";
 
@@ -289,22 +289,74 @@ const StoreThemeCard = memo(({ item, appDark, installedTheme, isActive, isPrevie
 
 StoreThemeCard.displayName = "StoreThemeCard";
 
-/** Modal to publish one of the user's local custom themes to the Web Store. */
-const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenCreator }: { localThemes: ThemeRecord[]; appDark: boolean; onClose: () => void; onPublished: (item: StoreItem) => void; onOpenCreator: () => void }) => {
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+/** Modal to publish a local custom theme to the Web Store, or push updates to an existing published listing. */
+const PublishThemeModal = ({
+	localThemes,
+	appDark,
+	onClose,
+	onPublished,
+	onUpdated,
+	onOpenCreator,
+}: {
+	localThemes: ThemeRecord[];
+	appDark: boolean;
+	onClose: () => void;
+	onPublished: (item: StoreItem) => void;
+	onUpdated: (item: StoreItem) => void;
+	onOpenCreator: () => void;
+}) => {
 	const customThemes = useMemo(() => localThemes.filter(t => !t.bundled), [localThemes]);
-	const [selectedId, setSelectedId] = useState<string>(() => customThemes.find(t => !t.storeId)?.id ?? customThemes[0]?.id ?? "");
+	const [myThemes, setMyThemes] = useState<StoreItem[]>([]);
+	const [selectedId, setSelectedId] = useState<string>(() => customThemes[0]?.id ?? "");
 	const selected = useMemo(() => customThemes.find(t => t.id === selectedId) ?? customThemes[0] ?? null, [customThemes, selectedId]);
+	const [publishMode, setPublishMode] = useState<"new" | "update">("new");
+	const [targetStoreId, setTargetStoreId] = useState<string>("");
 	const [name, setName] = useState(selected?.name ?? "");
 	const [description, setDescription] = useState(selected?.description ?? "");
+	const [version, setVersion] = useState(selected?.version || "1.0.0");
 	const [tagsInput, setTagsInput] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
+		let cancelled = false;
+		void listStoreItems({ kind: "theme", mine: true, limit: 48 })
+			.then(res => {
+				if (cancelled || !res.available) return;
+				setMyThemes(res.items.filter(i => i.mine));
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	const matchedStore = useMemo(() => (selected ? findOwnedStoreTheme(selected, myThemes) : undefined), [selected, myThemes]);
+	const targetStore = useMemo(() => myThemes.find(t => t.id === targetStoreId) ?? matchedStore ?? myThemes[0] ?? null, [myThemes, targetStoreId, matchedStore]);
+
+	useEffect(() => {
 		if (!selected) return;
 		setName(selected.name);
 		setDescription(selected.description);
-	}, [selected]);
+		if (matchedStore) {
+			setPublishMode("update");
+			setTargetStoreId(matchedStore.id);
+			setVersion(nextPatchVersion(matchedStore.version));
+			setTagsInput(matchedStore.tags.join(", "));
+		} else {
+			setPublishMode("new");
+			setVersion(selected.version || "1.0.0");
+			setTagsInput("");
+		}
+	}, [selected, matchedStore]);
+
+	useEffect(() => {
+		if (publishMode !== "update" || !targetStore) return;
+		setVersion(nextPatchVersion(targetStore.version));
+		setTagsInput(targetStore.tags.join(", "));
+	}, [publishMode, targetStore]);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -317,20 +369,60 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close", "aria-label": "Close publish dialog" });
 	const fieldCls = `w-full min-w-0 px-3 py-2 rounded-lg text-sm font-semibold text-(--text-primary) outline-none placeholder:text-(--text-tertiary) focus:ring-2 focus:ring-(--accent) duration-150 ${appDark ? "bg-[#ffffff10]" : "bg-[#00000010]"}`;
 
+	const isUpdating = publishMode === "update" && Boolean(targetStore);
+
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!selected || !name.trim() || busy) return;
+		const trimmedName = name.trim();
+		const trimmedVersion = version.trim() || (isUpdating ? nextPatchVersion(targetStore?.version) : "1.0.0");
+		if (trimmedName.length < 2) {
+			setError("Theme name must be at least 2 characters.");
+			return;
+		}
+		if (!VERSION_RE.test(trimmedVersion)) {
+			setError("Version must look like 1.0.1");
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
 			const tags = tagsInput
 				.split(/[,\s]+/)
 				.map(s => s.replace(/^#/, "").trim())
-				.filter(Boolean);
+				.filter(Boolean)
+				.slice(0, 4);
+
+			if (isUpdating && targetStore) {
+				const updated = await updateStoreTheme(targetStore.id, {
+					name: trimmedName,
+					description: description.trim(),
+					version: trimmedVersion,
+					tags,
+					palette: selected.palette,
+					extraCss: selected.extraCss ?? "",
+				});
+				await saveCustomTheme({
+					id: selected.id,
+					name: trimmedName,
+					description: description.trim(),
+					author: selected.author,
+					version: trimmedVersion,
+					palette: selected.palette,
+					extraCss: selected.extraCss,
+					storeId: targetStore.id,
+					storeSlug: updated?.slug ?? targetStore.slug,
+				}).catch(() => undefined);
+				window.dispatchEvent(new CustomEvent("themes-upd"));
+				if (updated) onUpdated(updated);
+				onClose();
+				return;
+			}
+
 			const created = await publishStoreTheme({
-				name: name.trim(),
+				name: trimmedName,
 				description: description.trim(),
-				version: selected.version || "1.0.0",
+				version: trimmedVersion,
 				tags,
 				palette: selected.palette,
 				extraCss: selected.extraCss,
@@ -338,19 +430,20 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 			// Link the local custom theme to its published store record.
 			await saveCustomTheme({
 				id: selected.id,
-				name: name.trim(),
+				name: trimmedName,
 				description: description.trim(),
 				author: selected.author,
-				version: selected.version || "1.0.0",
+				version: trimmedVersion,
 				palette: selected.palette,
 				extraCss: selected.extraCss,
 				storeId: created.id,
 				storeSlug: created.slug,
 			}).catch(() => undefined);
+			window.dispatchEvent(new CustomEvent("themes-upd"));
 			onPublished(created);
 			onClose();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Could not publish theme.");
+			setError(err instanceof Error ? err.message : isUpdating ? "Could not update theme." : "Could not publish theme.");
 			setBusy(false);
 		}
 	};
@@ -368,7 +461,7 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 				<div className="flex items-center justify-between px-5 py-4 border-b border-(--text-quaternary)/25">
 					<div className="flex items-center gap-2.5">
 						<CloudArrowUpIcon className="size-6 text-(--accent)" />
-						<HolyText as="h2" text="Publish Theme to Store" className="text-lg font-bold" />
+						<HolyText as="h2" text={isUpdating ? "Update Published Theme" : "Publish Theme to Store"} className="text-lg font-bold" />
 					</div>
 					<button ref={closeRef} {...closeAttrs} type="button" onClick={onClose} className="flex items-center justify-center size-8 rounded-lg text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer">
 						<XMarkIcon className="size-5" />
@@ -399,6 +492,7 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 								<div className="flex flex-wrap gap-1.5">
 									{customThemes.map(t => {
 										const picked = t.id === selected?.id;
+										const owned = Boolean(findOwnedStoreTheme(t, myThemes));
 										return (
 											<button
 												key={t.id}
@@ -408,18 +502,73 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 											>
 												<span className="size-3 rounded-full ring-1 ring-black/25" style={{ background: `linear-gradient(135deg, ${t.palette.primary} 50%, ${t.palette.accent} 50%)` }} />
 												<span>{t.name}</span>
+												{owned && (
+													<span className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase ${picked ? "bg-white/20 text-white" : "bg-(--accent)/20 text-(--accent)"}`}>
+														<HolyText text="Published" />
+													</span>
+												)}
 											</button>
 										);
 									})}
 								</div>
 							</div>
 
+							{myThemes.length > 0 && (
+								<div className="flex flex-col gap-2">
+									<SlidingPillGroup value={publishMode} className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${appDark ? "bg-[#ffffff0e]" : "bg-[#0000000e]"}`} thumbClassName="rounded-lg bg-(--accent)">
+										<button
+											type="button"
+											data-pill-value="update"
+											onClick={() => {
+												setPublishMode("update");
+												if (!targetStoreId && (matchedStore?.id || myThemes[0]?.id)) {
+													setTargetStoreId(matchedStore?.id ?? myThemes[0].id);
+												}
+											}}
+											className={`relative z-10 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${publishMode === "update" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+										>
+											<HolyText text="Update Existing Listing" />
+										</button>
+										<button
+											type="button"
+											data-pill-value="new"
+											onClick={() => {
+												setPublishMode("new");
+												setVersion(selected?.version || "1.0.0");
+											}}
+											className={`relative z-10 py-1.5 rounded-lg text-xs font-bold cursor-pointer duration-150 ${publishMode === "new" ? "text-white" : "text-(--text-secondary) hover:text-(--text-primary)"}`}
+										>
+											<HolyText text="Publish as New" />
+										</button>
+									</SlidingPillGroup>
+
+									{isUpdating && targetStore && (
+										<label className="flex flex-col gap-1.5">
+											<HolyText as="span" text="Store Listing to Update" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+											<select value={targetStore.id} onChange={e => setTargetStoreId(e.target.value)} className={fieldCls}>
+												{myThemes.map(item => (
+													<option key={item.id} value={item.id}>
+														{item.name} (v{item.version})
+													</option>
+												))}
+											</select>
+										</label>
+									)}
+								</div>
+							)}
+
 							{selected && <MiniThemePreview palette={selected.palette} tall />}
 
-							<label className="flex flex-col gap-1.5">
-								<HolyText as="span" text="Store Title" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
-								<HolyInput placeholder="Theme name" aria-label="Store title" value={name} maxLength={40} required onChange={e => setName(e.target.value)} className={fieldCls} />
-							</label>
+							<div className="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-3">
+								<label className="flex flex-col gap-1.5">
+									<HolyText as="span" text="Store Title" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+									<HolyInput placeholder="Theme name" aria-label="Store title" value={name} maxLength={40} required onChange={e => setName(e.target.value)} className={fieldCls} />
+								</label>
+								<label className="flex flex-col gap-1.5">
+									<HolyText as="span" text="Version" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
+									<HolyInput placeholder="1.0.1" aria-label="Theme version" value={version} maxLength={16} required onChange={e => setVersion(e.target.value)} className={`${fieldCls} font-mono`} />
+								</label>
+							</div>
 
 							<label className="flex flex-col gap-1.5">
 								<HolyText as="span" text="Description" className="text-xs font-bold uppercase tracking-wider text-(--text-tertiary)" />
@@ -438,13 +587,13 @@ const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onOpenC
 
 				{customThemes.length > 0 && (
 					<div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-(--text-quaternary)/25">
-						<HolyText as="span" text="Themes publish live immediately." className="text-xs text-(--text-tertiary)" />
+						<HolyText as="span" text={isUpdating ? "Updates your live listing and bumps its version." : "Themes publish live immediately."} className="text-xs text-(--text-tertiary)" />
 						<div className="flex items-center gap-2">
 							<button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-semibold text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--text-primary)/10 cursor-pointer">
 								<HolyText text="Cancel" />
 							</button>
 							<button type="submit" disabled={!selected || !name.trim() || busy} className="px-4 py-2 rounded-lg text-sm font-bold bg-(--accent) text-white hover:brightness-110 disabled:opacity-40 cursor-pointer">
-								<HolyText text={busy ? "Publishing…" : "Publish Live"} />
+								<HolyText text={busy ? (isUpdating ? "Updating…" : "Publishing…") : isUpdating ? "Update Live" : "Publish Live"} />
 							</button>
 						</div>
 					</div>
@@ -813,6 +962,22 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 
 	useEffect(() => {
 		void fetchItems();
+	}, [fetchItems]);
+
+	useEffect(() => {
+		const onAccountUpd = () => {
+			void getMe()
+				.then(setMe)
+				.catch(() => setMe(null));
+			void fetchItems();
+		};
+		const onStoreThemesUpd = () => void fetchItems();
+		window.addEventListener("account-upd", onAccountUpd);
+		window.addEventListener("store-themes-upd", onStoreThemesUpd);
+		return () => {
+			window.removeEventListener("account-upd", onAccountUpd);
+			window.removeEventListener("store-themes-upd", onStoreThemesUpd);
+		};
 	}, [fetchItems]);
 
 	// Restore saved theme if user leaves about:store while previewing.
@@ -1326,6 +1491,12 @@ const Store = ({ className = "", query: pageQuery }: { className?: string; query
 						setTotal(prev => prev + 1);
 						void refreshLocalThemes();
 						showNotice(`Published "${created.name}" to the store!`);
+					}}
+					onUpdated={updated => {
+						setItems(prev => prev.map(x => (x.id === updated.id ? updated : x)));
+						setDetailItem(prev => (prev?.id === updated.id ? updated : prev));
+						void refreshLocalThemes();
+						showNotice(`Updated "${updated.name}" (v${updated.version}) on the store!`);
 					}}
 					onOpenCreator={() =>
 						setCreatorDraft({

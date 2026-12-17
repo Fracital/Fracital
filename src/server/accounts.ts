@@ -50,6 +50,7 @@ import { discordPresenceEnabled, hasPresenceScope, migratePresence, readPresence
 import { discordBotStatus, discordBotToken, discordPresenceFor } from "./discord-bot.ts";
 import { migratePlaylists, registerPlaylistRoutes } from "./playlists.ts";
 import { buildExport, migrateExports, purgeExpiredExports, registerExportRoutes, saveExport } from "./data-export.ts";
+import { isBlockedForBrowserToken, migrateBrowserAuth, parseBearerBrowserToken, registerBrowserAuthMeRoutes, registerBrowserAuthPublicRoutes, resolveBrowserTokenUser } from "./browser-auth.ts";
 
 /** An account with a real email can always get back in: a password-reset link sets a password. */
 const canRecoverByEmail = (email: string | null | undefined) => !!email && !email.endsWith("@lastfm.invalid") && mailEnabled();
@@ -460,6 +461,7 @@ async function connectAccounts(url: string): Promise<AccountsContext> {
 			await migrateFeedback(pool);
 			await migrateAnnouncements(pool);
 			await migrateExports(pool);
+			await migrateBrowserAuth(pool);
 		}
 		// What the log's "ready" line reports: whether this connection is encrypted (it is always verified when it is).
 		const { rows } = await pool.query<{ ssl: boolean; version: string | null }>("select ssl, version from pg_stat_ssl where pid = pg_backend_pid()");
@@ -651,7 +653,7 @@ const PERIODS = new Set(["7day", "1month", "3month", "6month", "12month", "overa
 // HTTP routes
 // ============================================================
 
-export type Env = { Variables: { user: { id: string; name: string; email: string; image?: string | null }; auth: Auth; pool: Pool } };
+export type Env = { Variables: { user: { id: string; name: string; email: string; image?: string | null }; auth: Auth; pool: Pool; authMethod?: "session" | "browser-token" } };
 
 const escapeForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
@@ -758,28 +760,50 @@ else setTimeout(() => location.replace("/"), 1500);
 		return c.json({ promo: promos[0] ?? null, promos });
 	});
 
+	// Native/custom browser PKCE sign-in endpoints (/api/auth/browser/*), ahead of better-auth's wildcard.
+	registerBrowserAuthPublicRoutes(app, { init, down: accountsDown });
+
 	app.on(["GET", "POST"], "/api/auth/*", async c => {
 		const ctx = await init();
 		if (!ctx) return accountsDown(c);
 		return ctx.auth.handler(c.req.raw);
 	});
 
-	// Everything below requires a signed-in user.
+	// Everything below requires a signed-in user (web session cookie or revocable browser Bearer token).
 	const requireUser: MiddlewareHandler<Env> = async (c, next) => {
 		const ctx = await init();
 		if (!ctx) return accountsDown(c);
+		let user: Env["Variables"]["user"] | null = null;
+		let authMethod: "session" | "browser-token" = "session";
 		const session = await ctx.auth.api.getSession({ headers: c.req.raw.headers });
-		if (!session) {
+		if (session) {
+			user = session.user;
+		} else {
+			const bearer = parseBearerBrowserToken(c.req.header("authorization"));
+			if (bearer) {
+				const tokenUser = await resolveBrowserTokenUser(ctx.pool, bearer);
+				if (tokenUser) {
+					user = tokenUser;
+					authMethod = "browser-token";
+				}
+			}
+		}
+		if (!user) {
 			if (c.req.path === "/api/me" && c.req.method === "GET") return c.json({ user: null });
 			return c.json({ error: "Not signed in" }, 401);
 		}
-		if (await isBanned(ctx.pool, session.user.id)) return c.json({ error: "This account has been banned" }, 403);
-		c.set("user", session.user);
+		if (await isBanned(ctx.pool, user.id)) return c.json({ error: "This account has been banned" }, 403);
+		if (authMethod === "browser-token" && isBlockedForBrowserToken(c.req.method, c.req.path)) {
+			return c.json({ error: "This action requires signing in on the web." }, 403);
+		}
+		c.set("user", user);
 		c.set("auth", ctx.auth);
 		c.set("pool", ctx.pool);
+		c.set("authMethod", authMethod);
 		await next();
 	};
 	app.use("/api/me/*", requireUser);
+	registerBrowserAuthMeRoutes(app);
 	registerArtistRoutes(app, { init, requireUser });
 	registerPlaylistRoutes(app);
 	registerSocialRoutes(app);

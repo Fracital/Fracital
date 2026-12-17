@@ -439,6 +439,28 @@ export async function updateProfile(change: { name?: string; username?: string |
 }
 
 /** Uploads a new profile picture and makes it the account's avatar. */
+export interface BrowserTokenInfo {
+	id: string;
+	clientId: string;
+	clientName: string;
+	deviceName: string;
+	scope: string;
+	createdAt: string;
+	lastUsedAt: string;
+	expiresAt: string;
+}
+
+/** Lists active native/custom browser sessions linked via PKCE sign-in. */
+export async function listBrowserTokens(): Promise<BrowserTokenInfo[]> {
+	const res = await meFetch<{ tokens?: BrowserTokenInfo[] }>("/api/me/browser-tokens");
+	return Array.isArray(res?.tokens) ? res.tokens : [];
+}
+
+/** Revokes a connected browser token immediately. */
+export async function revokeBrowserToken(id: string): Promise<void> {
+	await meFetch<{ ok: true }>(`/api/me/browser-tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 /** Uploads a new profile picture (compressed in the browser first, so any size works). */
 export async function uploadAvatar(input: File): Promise<Me | null> {
 	const file = await compressImage(input, IMAGE_PRESETS.avatar);

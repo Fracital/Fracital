@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CheckIcon, ChevronDownIcon, ClipboardDocumentIcon, CloudArrowUpIcon, CodeBracketIcon, EyeIcon, MoonIcon, SparklesIcon, SunIcon, SwatchIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
-import { updateStoreTheme, type StoreItem } from "../libs/storeApi";
+import { nextPatchVersion, updateStoreTheme, type StoreItem } from "../libs/storeApi";
 import { buildThemeCss, contrastRatio, DEFAULT_DARK_PALETTE, deriveSurfacesFromPrimary, generateRandomPalette, listThemes, loadTheme, normalizeHex, previewThemeCss, saveCustomTheme, type ThemeBrightness, type ThemePalette, type ThemeRecord } from "../libs/theme";
 import { useSettingsStore } from "../store";
 import { HolyInput } from "./common/HolyAttr";
@@ -12,13 +12,6 @@ import { HolyText } from "./common/HolyText";
 import { SlidingPillGroup } from "./common/SlidingPillGroup";
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
-
-function nextPatchVersion(current?: string): string {
-	const trimmed = (current ?? "").trim();
-	const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(trimmed);
-	if (!m) return "1.0.1";
-	return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
-}
 
 export interface ThemeCreatorDraft {
 	/** Present only when editing an existing local custom theme in place. */
@@ -245,7 +238,8 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved, onStoreUpd
 				const tags = tagsInput
 					.split(/[,\s]+/)
 					.map(s => s.replace(/^#/, "").trim())
-					.filter(Boolean);
+					.filter(Boolean)
+					.slice(0, 4);
 				const updatedItem = await updateStoreTheme(storeEdit.id, {
 					name: trimmedName,
 					description: description.trim(),
@@ -264,7 +258,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved, onStoreUpd
 						palette: cleanPalette,
 						extraCss,
 						storeId: storeEdit.id,
-						storeSlug: storeEdit.slug ?? initial.storeSlug,
+						storeSlug: updatedItem?.slug ?? storeEdit.slug ?? initial.storeSlug,
 					});
 					const shouldApply = !isStoreOnly || activeThemeId === saved.id.toLowerCase();
 					if (shouldApply) {
@@ -278,6 +272,7 @@ export const ThemeCreator = ({ initial, baseThemes, onClose, onSaved, onStoreUpd
 				} else {
 					previewThemeCss(null);
 				}
+				window.dispatchEvent(new CustomEvent("store-themes-upd"));
 				if (updatedItem) onStoreUpdated?.(updatedItem);
 				onClose();
 				return;

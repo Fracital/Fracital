@@ -26,6 +26,7 @@ import { rankAlbums, rankArtists, rankTracks } from "./src/server/music-rank";
 import { artistBanner, artistBio, artistTopTracks, buildRadio, findDeezerArtist, relatedArtists, searchDeezerTracks } from "./src/server/music-radio";
 import { artistStats, lastfmKey, trackPlays } from "./src/server/music-stats";
 import { accountsPool, getAccountsApp, initAccounts } from "./src/server/accounts";
+import { handleBrowserAuthPageRequest } from "./src/server/browser-auth";
 import { startDiscordBot } from "./src/server/discord-bot";
 import { artistExtras } from "./src/server/artist-extras";
 import { albumInfo, songCredits, songInfo } from "./src/server/song-info";
@@ -557,6 +558,8 @@ export function fsrv() {
 	app.get("/tos", legal("tos"));
 	app.get("/privacy", legal("privacy"));
 	app.get("/terms", (c, next) => (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "") ? next() : c.redirect("/tos", 301)));
+	// Native/custom browser PKCE sign-in & consent page (src/server/browser-auth.ts). Never on a decoy host.
+	app.get("/browser-auth", (c, next) => (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "") ? next() : handleBrowserAuthPageRequest(c)));
 	// The blog (src/server/blog.ts): files in content/blog plus posts published from the admin dashboard. Never on a decoy host.
 	app.get("/blog", async (c, next) => {
 		if (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "")) return next();

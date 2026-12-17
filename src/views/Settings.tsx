@@ -9,7 +9,7 @@ import { ThemeCreator, type ThemeCreatorDraft } from "../components/ThemeCreator
 import { getMe } from "../libs/auth";
 import { isPhoneScreen } from "../libs/bootCache";
 import { quickLinks } from "../libs/init";
-import { getStoreItem, listStoreItems, publishStoreTheme, type StoreItem } from "../libs/storeApi";
+import { findOwnedStoreTheme, getStoreItem, listStoreItems, nextPatchVersion, publishStoreTheme, updateStoreTheme, type StoreItem } from "../libs/storeApi";
 import { BIG_PLAYER_DEFAULT_SETTING, flushPersistedTabs, useSettingsStore, useTabsStore } from "../store";
 import { DEFAULT_DARK_PALETTE, deleteTheme, listThemes, loadTheme, parseImportedTheme, saveCustomTheme, type ThemeRecord } from "../libs/theme";
 import { patchSettingsFile, readSettingsFile } from "../libs/settingsFile";
@@ -699,24 +699,54 @@ const Settings = ({ className }: SettingsProps) => {
 		return () => window.removeEventListener("themes-upd", onThemesUpd);
 	}, [refreshThemes]);
 
-	const hasLinkedStoreTheme = themes.some(t => !t.bundled && Boolean(t.storeId));
+	const hasCustomTheme = themes.some(t => !t.bundled);
+	const refreshMyStoreThemes = useCallback(async () => {
+		const res = await listStoreItems({ kind: "theme", mine: true, limit: 48 }).catch(() => null);
+		if (!res || !res.available) return null;
+		const map = new Map<string, StoreItem>();
+		for (const item of res.items) {
+			if (item.mine) map.set(item.id, item);
+		}
+		setMyStoreThemes(map);
+		return map;
+	}, []);
+
 	useEffect(() => {
-		if (!hasLinkedStoreTheme) return;
-		let cancelled = false;
-		void listStoreItems({ kind: "theme", mine: true, limit: 48 })
-			.then(res => {
-				if (cancelled || !res.available) return;
-				const map = new Map<string, StoreItem>();
-				for (const item of res.items) {
-					if (item.mine) map.set(item.id, item);
-				}
-				setMyStoreThemes(map);
-			})
-			.catch(() => undefined);
+		if (!hasCustomTheme) return;
+		void refreshMyStoreThemes();
+		const onSync = () => void refreshMyStoreThemes();
+		window.addEventListener("account-upd", onSync);
+		window.addEventListener("themes-upd", onSync);
+		window.addEventListener("store-themes-upd", onSync);
 		return () => {
-			cancelled = true;
+			window.removeEventListener("account-upd", onSync);
+			window.removeEventListener("themes-upd", onSync);
+			window.removeEventListener("store-themes-upd", onSync);
 		};
-	}, [hasLinkedStoreTheme]);
+	}, [hasCustomTheme, refreshMyStoreThemes]);
+
+	const resolveOwnedStoreTheme = useCallback(
+		async (theme: ThemeRecord): Promise<StoreItem | undefined> => {
+			let ownedStore = findOwnedStoreTheme(theme, myStoreThemes.values());
+			if (!ownedStore && theme.storeId && theme.storeSlug) {
+				const fetched = await getStoreItem(theme.storeSlug).catch(() => null);
+				if (fetched?.mine && fetched.id === theme.storeId) {
+					ownedStore = fetched;
+					setMyStoreThemes(prev => {
+						const next = new Map(prev);
+						next.set(fetched.id, fetched);
+						return next;
+					});
+				}
+			}
+			if (!ownedStore && myStoreThemes.size === 0) {
+				const fresh = await refreshMyStoreThemes();
+				if (fresh) ownedStore = findOwnedStoreTheme(theme, fresh.values());
+			}
+			return ownedStore;
+		},
+		[myStoreThemes, refreshMyStoreThemes],
+	);
 
 	const activeThemeId = typeof settings.theme === "string" ? settings.theme.toLowerCase() : "default";
 	const openNewThemeCreator = useCallback(() => {
@@ -737,22 +767,11 @@ const Settings = ({ className }: SettingsProps) => {
 	const handleEditTheme = useCallback(
 		async (theme: ThemeRecord) => {
 			setThemeImportError(null);
-			let ownedStore = theme.storeId ? myStoreThemes.get(theme.storeId) : undefined;
-			if (!ownedStore && theme.storeId && theme.storeSlug) {
-				const fetched = await getStoreItem(theme.storeSlug).catch(() => null);
-				if (fetched?.mine && fetched.id === theme.storeId) {
-					ownedStore = fetched;
-					setMyStoreThemes(prev => {
-						const next = new Map(prev);
-						next.set(fetched.id, fetched);
-						return next;
-					});
-				}
-			}
+			const ownedStore = await resolveOwnedStoreTheme(theme);
 			setCreatorDraft({
 				editId: theme.id,
-				storeId: theme.storeId,
-				storeSlug: theme.storeSlug,
+				storeId: ownedStore?.id ?? theme.storeId,
+				storeSlug: ownedStore?.slug ?? theme.storeSlug,
 				version: ownedStore?.version ?? theme.version,
 				...(ownedStore
 					? {
@@ -771,7 +790,7 @@ const Settings = ({ className }: SettingsProps) => {
 				extraCss: theme.extraCss,
 			});
 		},
-		[myStoreThemes],
+		[resolveOwnedStoreTheme],
 	);
 
 	const handleRemixTheme = useCallback((theme: ThemeRecord) => {
@@ -810,6 +829,42 @@ const Settings = ({ className }: SettingsProps) => {
 			}
 			setSharingThemeId(theme.id);
 			try {
+				const ownedStore = await resolveOwnedStoreTheme(theme);
+				if (ownedStore) {
+					const nextVersion = nextPatchVersion(ownedStore.version);
+					const updated = await updateStoreTheme(ownedStore.id, {
+						name: theme.name,
+						description: theme.description,
+						version: nextVersion,
+						tags: ownedStore.tags,
+						palette: theme.palette,
+						extraCss: theme.extraCss ?? "",
+					});
+					await saveCustomTheme({
+						id: theme.id,
+						name: theme.name,
+						description: theme.description,
+						author: theme.author,
+						version: nextVersion,
+						palette: theme.palette,
+						extraCss: theme.extraCss,
+						storeId: ownedStore.id,
+						storeSlug: updated?.slug ?? ownedStore.slug,
+					}).catch(() => undefined);
+					if (updated) {
+						setMyStoreThemes(prev => {
+							const next = new Map(prev);
+							next.set(updated.id, updated);
+							return next;
+						});
+					}
+					window.dispatchEvent(new CustomEvent("themes-upd"));
+					window.dispatchEvent(new CustomEvent("store-themes-upd"));
+					await refreshThemes();
+					setThemeNotice(`Updated "${theme.name}" (v${nextVersion}) on the Web Store!`);
+					window.setTimeout(() => setThemeNotice(null), 4000);
+					return;
+				}
 				const published = await publishStoreTheme({
 					name: theme.name,
 					description: theme.description,
@@ -833,6 +888,8 @@ const Settings = ({ className }: SettingsProps) => {
 					next.set(published.id, published);
 					return next;
 				});
+				window.dispatchEvent(new CustomEvent("themes-upd"));
+				window.dispatchEvent(new CustomEvent("store-themes-upd"));
 				await refreshThemes();
 				setThemeNotice(`Published "${theme.name}" to the Web Store!`);
 				window.setTimeout(() => setThemeNotice(null), 4000);
@@ -842,7 +899,7 @@ const Settings = ({ className }: SettingsProps) => {
 				setSharingThemeId(null);
 			}
 		},
-		[refreshThemes],
+		[refreshThemes, resolveOwnedStoreTheme],
 	);
 
 	const handleImportThemeFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1351,6 +1408,7 @@ const Settings = ({ className }: SettingsProps) => {
 									appDark={dark}
 									canDelete={themes.length > 1}
 									sharing={sharingThemeId === theme.id}
+									publishedStore={Boolean(!theme.bundled && findOwnedStoreTheme(theme, myStoreThemes.values()))}
 									onSelect={handleSelectTheme}
 									onEdit={handleEditTheme}
 									onRemix={handleRemixTheme}

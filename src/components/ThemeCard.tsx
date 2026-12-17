@@ -12,6 +12,7 @@ interface ThemeCardProps {
 	appDark: boolean;
 	canDelete?: boolean;
 	sharing?: boolean;
+	publishedStore?: boolean;
 	onSelect: (theme: ThemeRecord) => void;
 	onEdit: (theme: ThemeRecord) => void;
 	onRemix: (theme: ThemeRecord) => void;
@@ -39,7 +40,7 @@ const ActionIconButton = ({ label, onClick, appDark, danger = false, muted = fal
 	);
 };
 
-export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, sharing = false, onSelect, onEdit, onRemix, onShare, onDelete }: ThemeCardProps) => {
+export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, sharing = false, publishedStore = false, onSelect, onEdit, onRemix, onShare, onDelete }: ThemeCardProps) => {
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const [showLicense, setShowLicense] = useState(false);
 
@@ -199,9 +200,13 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 							</button>
 						) : (
 							<>
-								{!theme.bundled && onShare && !theme.storeId && (
-									<ActionIconButton appDark={appDark} label={sharing ? "Sharing…" : "Share to Web Store"} onClick={() => !sharing && onShare(theme)}>
-										<CloudArrowUpIcon className={`size-4 ${sharing ? "animate-pulse text-(--accent)" : ""}`} />
+								{!theme.bundled && onShare && (!theme.storeId || publishedStore) && (
+									<ActionIconButton
+										appDark={appDark}
+										label={sharing ? (publishedStore ? "Updating…" : "Sharing…") : publishedStore ? "Push update to Web Store" : "Share to Web Store"}
+										onClick={() => !sharing && onShare(theme)}
+									>
+										<CloudArrowUpIcon className={`size-4 ${sharing ? "animate-pulse text-(--accent)" : publishedStore ? "text-(--accent)" : ""}`} />
 									</ActionIconButton>
 								)}
 								{!theme.bundled && (

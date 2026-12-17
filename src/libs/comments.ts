@@ -1,63 +1,14 @@
 import { meFetch } from "./auth";
+import { type CommentListOptions, type CommentPage, type CommentTarget, type MusicComment, normalizeCommentPage, type ReportedComment } from "./comments-shared";
 
-/** What a comment is on: a song (its title) or an album (its name), by the main artist. */
-export interface CommentTarget {
-	kind: "song" | "album";
-	name: string;
-	artist: string;
-}
-
-export interface MusicComment {
-	id: number;
-	body: string;
-	at: string;
-	editedAt: string | null;
-	user: { id: string; name: string; image: string | null; username: string | null };
-	/** The viewer wrote it (so they can edit it). */
-	mine: boolean;
-	/** The viewer can delete it (theirs, or they're an admin). */
-	canDelete: boolean;
-	likes: number;
-	/** The viewer liked it. */
-	liked: boolean;
-	/** Written by a member of the song's (or album's) verified artist page. */
-	byArtist: boolean;
-	/** The viewer follows its author. */
-	followed: boolean;
-}
-
-export type CommentSort = "newest" | "oldest" | "top" | "relevant" | "friends";
-export type CommentFilter = "mine" | "artist" | "timestamps";
-
-/** How to list comments: the order, an optional filter, and optionally only one person's. */
-export interface CommentListOptions {
-	sort: CommentSort;
-	filter?: CommentFilter;
-	/** A user id: only their comments. */
-	by?: string;
-}
-
-export interface CommentPage {
-	comments: MusicComment[];
-	more: boolean;
-	total: number;
-	viewer: { signedIn: boolean; isAdmin: boolean };
-}
-
-export interface ReportedComment extends MusicComment {
-	kind: "song" | "album";
-	target: string;
-	reports: number;
-	reasons: string[];
-	lastReport: string;
-}
+export * from "./comments-shared";
 
 const query = (target: CommentTarget, options: CommentListOptions, offset: number) =>
 	new URLSearchParams({ kind: target.kind, name: target.name, artist: target.artist, sort: options.sort, ...(options.filter ? { filter: options.filter } : {}), ...(options.by ? { by: options.by } : {}), ...(offset ? { offset: String(offset) } : {}) });
 
 /** Song and album comments: anyone reads them; posting, editing, deleting and reporting need an account. */
 export const comments = {
-	list: (target: CommentTarget, options: CommentListOptions, offset = 0) => meFetch<CommentPage>(`/api/comments?${query(target, options, offset)}`),
+	list: (target: CommentTarget, options: CommentListOptions, offset = 0) => meFetch<Partial<CommentPage>>(`/api/comments?${query(target, options, offset)}`).then(normalizeCommentPage),
 	like: (id: number, liked: boolean) => meFetch<{ ok: true }>(`/api/me/comments/${id}/like`, { method: liked ? "POST" : "DELETE" }),
 	follow: (userId: string, following: boolean) => meFetch<{ ok: true }>(`/api/me/follows/${encodeURIComponent(userId)}`, { method: following ? "POST" : "DELETE" }),
 	post: (target: CommentTarget, body: string) => meFetch<{ comment: MusicComment }>("/api/me/comments", { method: "POST", body: JSON.stringify({ ...target, body }) }),

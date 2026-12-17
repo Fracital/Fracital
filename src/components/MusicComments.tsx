@@ -174,7 +174,7 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 	}, [load]);
 
 	// Signed out: "mine" and "friends first" mean nothing, so they go back to the defaults.
-	const signedIn = page?.viewer.signedIn;
+	const signedIn = page?.viewer?.signedIn;
 	useEffect(() => {
 		if (signedIn !== false) return;
 		setFilter(f => (f === "mine" ? undefined : f));
@@ -227,7 +227,7 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 					<ChatBubbleOvalLeftIcon className="size-5 text-(--text-secondary)" />
 					<HolyText as="h3" className="font-bold" text="Comments" />
 					{/* The count: a data value. */}
-					{page && page.total > 0 && <span className="text-sm font-semibold text-(--text-tertiary)">{page.total.toLocaleString()}</span>}
+					{page && (page.total ?? 0) > 0 && <span className="text-sm font-semibold text-(--text-tertiary)">{page.total.toLocaleString()}</span>}
 				</div>
 			</div>
 
@@ -247,7 +247,7 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 					<HolyText text={SORTS.find(o => o.id === sort)?.label ?? "Newest"} />
 					<ChevronDownIcon className="size-3" />
 				</button>
-				{page?.viewer.signedIn && (
+				{page?.viewer?.signedIn && (
 					<button type="button" aria-pressed={activeFilter === "mine"} className={chip(activeFilter === "mine")} onClick={() => setFilter(f => (f === "mine" ? undefined : "mine"))}>
 						<HolyText text="Mine" />
 					</button>
@@ -271,7 +271,7 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 			</div>
 			{sortMenu && (
 				<ContextMenu
-					items={SORTS.filter(o => !o.signedIn || page?.viewer.signedIn).map(o => ({
+					items={SORTS.filter(o => !o.signedIn || page?.viewer?.signedIn).map(o => ({
 						title: <HolyText text={o.label} />,
 						icon: o.id === sort ? <CheckIcon className="size-4.5" /> : <span className="size-4.5" />,
 						onClick: () => setSort(o.id),
@@ -281,7 +281,7 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 				/>
 			)}
 
-			{page?.viewer.signedIn ? (
+			{page?.viewer?.signedIn ? (
 				<form
 					className="flex flex-col gap-1.5"
 					onSubmit={e => {
@@ -343,12 +343,12 @@ export const MusicComments = ({ track, album, dark }: CommentsOn & { dark: boole
 				</div>
 			)}
 
-			{page && page.comments.length === 0 && <HolyText as="p" className="py-2 text-center text-sm text-(--text-tertiary)" text={activeFilter || by ? "No comments match." : kind === "song" ? "No comments on this song yet." : "No comments on this album yet."} />}
+			{page && (page.comments?.length ?? 0) === 0 && <HolyText as="p" className="py-2 text-center text-sm text-(--text-tertiary)" text={activeFilter || by ? "No comments match." : kind === "song" ? "No comments on this song yet." : "No comments on this album yet."} />}
 
-			{page && page.comments.length > 0 && (
+			{page && (page.comments?.length ?? 0) > 0 && (
 				<ul className={`flex flex-col gap-3 duration-150 ${loading ? "opacity-50" : ""}`}>
 					{page.comments.map(comment => (
-						<CommentItem key={comment.id} comment={comment} seekable={kind === "song"} signedIn={page.viewer.signedIn} dark={dark} onEdited={replace} onDeleted={drop} onAuthor={setBy} onFollowed={followed} onSignIn={signIn} />
+						<CommentItem key={comment.id} comment={comment} seekable={kind === "song"} signedIn={Boolean(page.viewer?.signedIn)} dark={dark} onEdited={replace} onDeleted={drop} onAuthor={setBy} onFollowed={followed} onSignIn={signIn} />
 					))}
 				</ul>
 			)}

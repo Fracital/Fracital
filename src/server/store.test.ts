@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Hono } from "hono";
 import type { Pool } from "pg";
+import { findOwnedStoreTheme, nextPatchVersion, type StoreItem } from "../libs/storeApi.ts";
 import type { Env } from "./accounts.ts";
 import { normalizeExtensionPatterns, normalizeStoreTags, publishExtensionSchema, publishThemeSchema, registerStoreRoutes, slugifyStoreName, validateExtensionCss, validateExtensionJs, validateThemeExtraCss } from "./store.ts";
 
@@ -284,4 +285,46 @@ test("PATCH /api/me/store/:id updates a theme owned by the user and returns the 
 		body: JSON.stringify({ extraCss: "@import url('https://evil.example/x.css');" }),
 	});
 	assert.equal(badCss.status, 400);
+});
+
+test("nextPatchVersion increments semver patches and normalizes invalid versions", () => {
+	assert.equal(nextPatchVersion("1.0.0"), "1.0.1");
+	assert.equal(nextPatchVersion("2.4.9"), "2.4.10");
+	assert.equal(nextPatchVersion("1.0"), "1.0.1");
+	assert.equal(nextPatchVersion(undefined), "1.0.1");
+});
+
+test("findOwnedStoreTheme matches by storeId, storeSlug, or unlinked name without claiming foreign storeIds", () => {
+	const makeItem = (overrides: Partial<StoreItem>): StoreItem => ({
+		id: "st-1",
+		slug: "ocean-mist",
+		kind: "theme",
+		status: "published",
+		name: "Ocean Mist",
+		description: "",
+		version: "1.0.0",
+		brightness: "dark",
+		tags: [],
+		payload: {},
+		featured: false,
+		installs: 0,
+		likes: 0,
+		liked: false,
+		mine: true,
+		canManage: true,
+		author: { id: "u1", name: "Me", username: "me", image: null },
+		createdAt: new Date(0).toISOString(),
+		updatedAt: new Date(0).toISOString(),
+		...overrides,
+	});
+	const owned = [makeItem({ id: "st-1", slug: "ocean-mist", name: "Ocean Mist" }), makeItem({ id: "st-2", slug: "neon-night", name: "Neon Night", mine: false })];
+
+	assert.equal(findOwnedStoreTheme({ name: "Renamed", storeId: "st-1" }, owned)?.id, "st-1");
+	// A local theme installed from someone else's store listing must never match our own listing by name.
+	assert.equal(findOwnedStoreTheme({ name: "Ocean Mist", storeId: "foreign-99" }, owned), undefined);
+	// An unlinked local custom theme published earlier matches by slug or case-insensitive name.
+	assert.equal(findOwnedStoreTheme({ name: "Different", storeSlug: "ocean-mist" }, owned)?.id, "st-1");
+	assert.equal(findOwnedStoreTheme({ name: "  ocean mist  " }, owned)?.id, "st-1");
+	// Items not owned by the user are ignored.
+	assert.equal(findOwnedStoreTheme({ name: "Neon Night" }, owned), undefined);
 });
