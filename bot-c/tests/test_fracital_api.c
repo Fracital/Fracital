@@ -356,6 +356,31 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		return 0;
 	}
 
+	if (strstr(sql, "FROM artist_media WHERE id = $1") != NULL) {
+		if (strcmp(params[0], "av1") == 0) {
+			const char *v[2] = { "image/png", "89504e47" };
+			pg_fill(out, 1, 2, v);
+		}
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_profile_media WHERE id = $1") != NULL) {
+		if (strcmp(params[0], "bn1") == 0) {
+			const char *v[2] = { "image/webp", "52494646" };
+			pg_fill(out, 1, 2, v);
+		}
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_settings WHERE user_id = $1") != NULL) {
+		const char *v[2] = { "{\"theme\":\"dark\"}", "2026-12-16T00:00:00Z" };
+		pg_fill(out, 1, 2, v);
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_history_backup WHERE user_id = $1") != NULL) {
+		const char *v[5] = { "t", "12", "2026-12-16T00:00:00Z", "[]", "{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}" };
+		pg_fill(out, 1, 5, v);
+		return 0;
+	}
+
 	/* Comments. */
 	if (strstr(sql, "INSERT INTO fracital_comments") != NULL) {
 		for (size_t i = 0; i < 16; i++) {
@@ -941,6 +966,55 @@ int main(void) {
 	/* Holt-owned /api routes pass through unhandled (rc == 0). */
 	assert(do_http(mod, st, "GET", "/api/session", NULL, NULL, host_hdr, 1, &resp) == 0);
 	assert(do_http(mod, st, "GET", "/api/me", NULL, NULL, host_hdr, 1, &resp) == 0);
+
+	/* 15. Binary media (/api/artist-media, /api/profile-media) and account data endpoints. */
+	assert(do_http(mod, st, "GET", "/api/artist-media/av1", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "image/png") == 0);
+	assert(resp.body_len == 4 && resp.body[0] == 0x89 && resp.body[1] == 0x50);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/profile-media/bn1", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "image/webp") == 0);
+	assert(resp.body_len == 4 && resp.body[0] == 0x52 && resp.body[1] == 0x49);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/artist-media/missing", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 404);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/streak", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"goalMinutes\":10") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/settings", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"value\":\"{\\\"theme\\\":\\\"dark\\\"}\"") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/history-backup", "meta=1", NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"enabled\":true") != NULL);
+	assert(strstr((const char *)resp.body, "\"count\":12") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/saved", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/artists", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/game-saves", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/promos", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
 
 	mod->destroy(st);
 	printf("test_fracital_api: ALL PASSED\n");

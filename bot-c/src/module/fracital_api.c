@@ -1205,10 +1205,16 @@ static int handle_me_streaks_get(fb_mod_state *st, const hw_app_http_req *req, h
 	}
 	fb_pg_result_free(&res);
 
+	int today_min = today_sec / 60;
+	int goal_min = 10;
+	int active_today = (today_sec >= 600);
+
 	fb_strbuf sb;
-	sb_init(&sb, 256);
-	sb_appendf(&sb, "{\"current\":%d,\"best\":%d,\"todaySeconds\":%d,\"targetSeconds\":600,\"lastDay\":",
-	           current, best, today_sec);
+	sb_init(&sb, 320);
+	sb_appendf(&sb,
+	           "{\"current\":%d,\"best\":%d,\"activeToday\":%s,\"todayMinutes\":%d,\"goalMinutes\":%d,"
+	           "\"promo\":null,\"todaySeconds\":%d,\"targetSeconds\":600,\"lastDay\":",
+	           current, best, active_today ? "true" : "false", today_min, goal_min, today_sec);
 	sb_append_json_str_or_null(&sb, last_day);
 	sb_append_n(&sb, "}", 1);
 
@@ -2036,6 +2042,319 @@ static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *r
 	return 1;
 }
 
+/* ---- 12. Binary media (/api/artist-media/<id>, /api/profile-media/<id>) & account data ---- */
+
+static int media_hex_nibble(char c) {
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+	if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+	return -1;
+}
+
+static int handle_media_get(fb_mod_state *st, const char *table_sql,
+                            const char *id, hw_app_http_resp *resp) {
+	if (!is_valid_id_token(id, 64)) {
+		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
+		return 1;
+	}
+	const char *p[1] = { id };
+	hw_app_pg_result res;
+	if (fb_pg_exec(st->host, table_sql, 1, p, &res) != 0 || res.row_count == 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
+		return 1;
+	}
+	const char *mime = pg_cell(&res, 0, 0);
+	const char *hex = pg_cell(&res, 0, 1);
+	size_t hex_len = strlen(hex);
+	if (!mime[0] || hex_len == 0 || (hex_len & 1U) != 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
+		return 1;
+	}
+	size_t bin_len = hex_len / 2;
+	uint8_t *bin = malloc(bin_len);
+	if (!bin) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
+		return 1;
+	}
+	for (size_t i = 0; i < bin_len; i++) {
+		int hi = media_hex_nibble(hex[i * 2]);
+		int lo = media_hex_nibble(hex[i * 2 + 1]);
+		if (hi < 0 || lo < 0) {
+			free(bin);
+			fb_pg_result_free(&res);
+			fb_http_set_json(resp, 500, "{\"error\":\"Corrupt media\"}");
+			return 1;
+		}
+		bin[i] = (uint8_t)((hi << 4) | lo);
+	}
+	resp->status = 200;
+	snprintf(resp->content_type, sizeof(resp->content_type), "%s", mime);
+	fb_pg_result_free(&res);
+
+	fb_http_add_header(resp, "Cache-Control: public, max-age=31536000, immutable");
+	fb_http_add_header(resp, "X-Content-Type-Options: nosniff");
+	fb_http_add_header(resp, "Content-Security-Policy: default-src 'none'; sandbox");
+	fb_http_add_header(resp, "Access-Control-Allow-Origin: *");
+	int rc = fb_http_set_body(resp, bin, bin_len);
+	free(bin);
+	if (rc != 0) fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
+	return 1;
+}
+
+static int handle_me_settings_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+
+	const char *p[1] = { user.id };
+	hw_app_pg_result res;
+	if (fb_pg_exec(st->host,
+	               "SELECT value, updated_at::text FROM fracital_settings WHERE user_id = $1 LIMIT 1",
+	               1, p, &res) != 0 || res.row_count == 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 200, "{\"value\":null}");
+		return 1;
+	}
+	fb_strbuf sb;
+	sb_init(&sb, 1024);
+	sb_append(&sb, "{\"value\":");
+	sb_append_json_str(&sb, pg_cell(&res, 0, 0));
+	sb_append(&sb, ",\"updatedAt\":");
+	sb_append_json_str(&sb, pg_cell(&res, 0, 1));
+	sb_append_n(&sb, "}", 1);
+	fb_pg_result_free(&res);
+
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
+static int handle_me_settings_put(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+	if (!req->body || req->body_len == 0 || req->body_len > 600000) {
+		fb_http_set_json(resp, 400, "{\"error\":\"value must be a string under 500KB\"}");
+		return 1;
+	}
+	char *raw = malloc(req->body_len + 1);
+	char *val = malloc(req->body_len + 1);
+	if (!raw || !val) {
+		free(raw);
+		free(val);
+		fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
+		return 1;
+	}
+	memcpy(raw, req->body, req->body_len);
+	raw[req->body_len] = '\0';
+	int ok = fb_json_get_string(raw, "value", val, req->body_len + 1);
+	free(raw);
+	if (!ok || strlen(val) > 512000) {
+		free(val);
+		fb_http_set_json(resp, 400, "{\"error\":\"value must be a string under 500KB\"}");
+		return 1;
+	}
+	const char *p[2] = { user.id, val };
+	hw_app_pg_result res;
+	int rc = fb_pg_exec(st->host,
+	                    "INSERT INTO fracital_settings (user_id, value, updated_at) "
+	                    "VALUES ($1, $2, NOW()) "
+	                    "ON CONFLICT (user_id) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()",
+	                    2, p, &res);
+	fb_pg_result_free(&res);
+	free(val);
+	fb_http_set_json(resp, rc == 0 ? 200 : 500, rc == 0 ? "{\"ok\":true}" : "{\"error\":\"Failed to save settings\"}");
+	return 1;
+}
+
+static int handle_me_saved_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+
+	const char *p[1] = { user.id };
+	hw_app_pg_result res;
+	if (fb_pg_exec(st->host,
+	               "SELECT kind, data::text FROM fracital_saved_items "
+	               "WHERE user_id = $1 ORDER BY created_at DESC LIMIT 2000",
+	               1, p, &res) != 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 200, "{\"tracks\":[],\"albums\":[]}");
+		return 1;
+	}
+	fb_strbuf tracks, albums;
+	sb_init(&tracks, 512);
+	sb_init(&albums, 512);
+	int ft = 1, fa = 1;
+	for (size_t i = 0; i < res.row_count; i++) {
+		const char *kind = pg_cell(&res, i, 0);
+		const char *data = pg_cell(&res, i, 1);
+		if (data[0] != '{') continue;
+		if (strcmp(kind, "track") == 0) {
+			if (!ft) sb_append_n(&tracks, ",", 1);
+			sb_append(&tracks, data);
+			ft = 0;
+		} else if (strcmp(kind, "album") == 0) {
+			if (!fa) sb_append_n(&albums, ",", 1);
+			sb_append(&albums, data);
+			fa = 0;
+		}
+	}
+	fb_pg_result_free(&res);
+
+	fb_strbuf sb;
+	sb_init(&sb, tracks.len + albums.len + 64);
+	sb_append(&sb, "{\"tracks\":[");
+	sb_append(&sb, tracks.data ? tracks.data : "");
+	sb_append(&sb, "],\"albums\":[");
+	sb_append(&sb, albums.data ? albums.data : "");
+	sb_append(&sb, "]}");
+	sb_free(&tracks);
+	sb_free(&albums);
+
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
+static int handle_me_artists_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+
+	const char *p[1] = { user.id };
+	hw_app_pg_result res;
+	if (fb_pg_exec(st->host,
+	               "SELECT artist_id, name, COALESCE(picture, '') FROM fracital_saved_artists "
+	               "WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500",
+	               1, p, &res) != 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 200, "{\"artists\":[]}");
+		return 1;
+	}
+	fb_strbuf sb;
+	sb_init(&sb, 512);
+	sb_append(&sb, "{\"artists\":[");
+	for (size_t i = 0; i < res.row_count; i++) {
+		if (i > 0) sb_append_n(&sb, ",", 1);
+		sb_append(&sb, "{\"id\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 0));
+		sb_append(&sb, ",\"name\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 1));
+		sb_append(&sb, ",\"picture\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 2));
+		sb_append_n(&sb, "}", 1);
+	}
+	sb_append(&sb, "]}");
+	fb_pg_result_free(&res);
+
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
+static int handle_me_game_saves_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+
+	long long quota = user.premium ? 200000000LL : 75000000LL;
+	const char *p[1] = { user.id };
+	hw_app_pg_result res;
+	if (fb_pg_exec(st->host,
+	               "SELECT game_key, title, hash, size, updated_at::text FROM fracital_game_saves "
+	               "WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 500",
+	               1, p, &res) != 0) {
+		fb_pg_result_free(&res);
+		char empty[160];
+		snprintf(empty, sizeof(empty), "{\"saves\":[],\"used\":0,\"quota\":%lld,\"premiumQuota\":200000000}", quota);
+		fb_http_set_json(resp, 200, empty);
+		return 1;
+	}
+	long long used = 0;
+	fb_strbuf sb;
+	sb_init(&sb, 512);
+	sb_append(&sb, "{\"saves\":[");
+	for (size_t i = 0; i < res.row_count; i++) {
+		long long sz = strtoll(pg_cell(&res, i, 3), NULL, 10);
+		if (sz > 0) used += sz;
+		if (i > 0) sb_append_n(&sb, ",", 1);
+		sb_append(&sb, "{\"key\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 0));
+		sb_append(&sb, ",\"title\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 1));
+		sb_append(&sb, ",\"hash\":");
+		sb_append_json_str(&sb, pg_cell(&res, i, 2));
+		sb_appendf(&sb, ",\"size\":%lld,\"updatedAt\":", sz);
+		sb_append_json_str(&sb, pg_cell(&res, i, 4));
+		sb_append_n(&sb, "}", 1);
+	}
+	sb_appendf(&sb, "],\"used\":%lld,\"quota\":%lld,\"premiumQuota\":200000000}", used, quota);
+	fb_pg_result_free(&res);
+
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
+static int handle_me_history_backup_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+
+	int cap = user.premium ? 20000 : 5000;
+	char meta_q[16] = { 0 };
+	int meta_only = (req->query && fb_query_param(req->query, "meta", meta_q, sizeof(meta_q)) && meta_q[0]);
+
+	const char *p[1] = { user.id };
+	hw_app_pg_result res;
+	int enabled = 0;
+	int count = 0;
+	char updated_at[64] = { 0 };
+	const char *visits = "[]";
+	const char *tombstones = "{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}";
+
+	int qrc = fb_pg_exec(st->host,
+	                     "SELECT enabled, COALESCE(jsonb_array_length(visits), 0), "
+	                     "COALESCE(updated_at::text, ''), "
+	                     "CASE WHEN $2 = '1' THEN '[]' ELSE COALESCE(visits::text, '[]') END, "
+	                     "CASE WHEN $2 = '1' THEN '{}' ELSE COALESCE(tombstones::text, '{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}') END "
+	                     "FROM fracital_history_backup WHERE user_id = $1 LIMIT 1",
+	                     2, (const char *const[]){ user.id, meta_only ? "1" : "0" }, &res);
+	(void)p;
+	if (qrc == 0 && res.row_count > 0) {
+		enabled = parse_pg_bool(pg_cell(&res, 0, 0));
+		count = atoi(pg_cell(&res, 0, 1));
+		snprintf(updated_at, sizeof(updated_at), "%s", pg_cell(&res, 0, 2));
+		const char *v = pg_cell(&res, 0, 3);
+		const char *t = pg_cell(&res, 0, 4);
+		if (v[0] == '[') visits = v;
+		if (t[0] == '{') tombstones = t;
+	}
+
+	fb_strbuf sb;
+	sb_init(&sb, meta_only ? 256 : strlen(visits) + strlen(tombstones) + 256);
+	sb_appendf(&sb, "{\"enabled\":%s,\"cap\":%d,\"premiumCap\":20000,\"count\":%d,\"updatedAt\":",
+	           enabled ? "true" : "false", cap, count);
+	sb_append_json_str_or_null(&sb, updated_at);
+	if (!meta_only) {
+		sb_append(&sb, ",\"visits\":");
+		sb_append(&sb, visits);
+		sb_append(&sb, ",\"tombstones\":");
+		sb_append(&sb, tombstones);
+	}
+	sb_append_n(&sb, "}", 1);
+	fb_pg_result_free(&res);
+
+	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+	sb_free(&sb);
+	return 1;
+}
+
+static int handle_me_promos_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user user;
+	if (!require_auth(st->host, req, resp, &user)) return 1;
+	fb_http_set_json(resp, 200, "{\"promos\":[]}");
+	return 1;
+}
+
 /* ---- Top-level HTTP router ---- */
 
 int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
@@ -2075,6 +2394,26 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 		return 1;
 	}
 
+	/* /api/artist-media/<id> & /api/profile-media/<id> (avatars, banners, artist images) */
+	if (strncmp(path, "/api/artist-media/", 18) == 0 && path[18] != '\0' && strchr(path + 18, '/') == NULL) {
+		if (strcasecmp(method, "GET") == 0) {
+			return handle_media_get(st,
+			                        "SELECT mime, encode(bytes, 'hex') FROM artist_media WHERE id = $1 LIMIT 1",
+			                        path + 18, resp);
+		}
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+	if (strncmp(path, "/api/profile-media/", 19) == 0 && path[19] != '\0' && strchr(path + 19, '/') == NULL) {
+		if (strcasecmp(method, "GET") == 0) {
+			return handle_media_get(st,
+			                        "SELECT mime, encode(bytes, 'hex') FROM fracital_profile_media WHERE id = $1 LIMIT 1",
+			                        path + 19, resp);
+		}
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+
 	/* /api/profiles/<handle> */
 	if (strncmp(path, "/api/profiles/", 14) == 0 && path[14] != '\0' && strchr(path + 14, '/') == NULL) {
 		if (strcasecmp(method, "GET") == 0) return handle_profile_public_get(st, req, path + 14, resp);
@@ -2110,10 +2449,45 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 		return handle_me_playlist_one(st, req, path + 18, resp);
 	}
 
-	/* /api/me/streaks */
-	if (strcmp(path, "/api/me/streaks") == 0) {
+	/* /api/me/streak & /api/me/streaks */
+	if (strcmp(path, "/api/me/streak") == 0 || strcmp(path, "/api/me/streaks") == 0) {
 		if (strcasecmp(method, "GET") == 0) return handle_me_streaks_get(st, req, resp);
 		if (strcasecmp(method, "POST") == 0) return handle_me_streaks_post(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+
+	/* /api/me/settings */
+	if (strcmp(path, "/api/me/settings") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_settings_get(st, req, resp);
+		if (strcasecmp(method, "PUT") == 0) return handle_me_settings_put(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+
+	/* /api/me/saved, /api/me/artists, /api/me/game-saves, /api/me/history-backup, /api/me/promos */
+	if (strcmp(path, "/api/me/saved") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_saved_get(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+	if (strcmp(path, "/api/me/artists") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_artists_get(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+	if (strcmp(path, "/api/me/game-saves") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_game_saves_get(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+	if (strcmp(path, "/api/me/history-backup") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_history_backup_get(st, req, resp);
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+	if (strcmp(path, "/api/me/promos") == 0) {
+		if (strcasecmp(method, "GET") == 0) return handle_me_promos_get(st, req, resp);
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;
 	}
