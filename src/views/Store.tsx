@@ -292,21 +292,7 @@ StoreThemeCard.displayName = "StoreThemeCard";
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 /** Modal to publish a local custom theme to the Web Store, or push updates to an existing published listing. */
-const PublishThemeModal = ({
-	localThemes,
-	appDark,
-	onClose,
-	onPublished,
-	onUpdated,
-	onOpenCreator,
-}: {
-	localThemes: ThemeRecord[];
-	appDark: boolean;
-	onClose: () => void;
-	onPublished: (item: StoreItem) => void;
-	onUpdated: (item: StoreItem) => void;
-	onOpenCreator: () => void;
-}) => {
+const PublishThemeModal = ({ localThemes, appDark, onClose, onPublished, onUpdated, onOpenCreator }: { localThemes: ThemeRecord[]; appDark: boolean; onClose: () => void; onPublished: (item: StoreItem) => void; onUpdated: (item: StoreItem) => void; onOpenCreator: () => void }) => {
 	const customThemes = useMemo(() => localThemes.filter(t => !t.bundled), [localThemes]);
 	const [myThemes, setMyThemes] = useState<StoreItem[]>([]);
 	const [selectedId, setSelectedId] = useState<string>(() => customThemes[0]?.id ?? "");

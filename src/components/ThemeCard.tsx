@@ -201,11 +201,7 @@ export const ThemeCard = memo(({ theme, active, appDark, canDelete = true, shari
 						) : (
 							<>
 								{!theme.bundled && onShare && (!theme.storeId || publishedStore) && (
-									<ActionIconButton
-										appDark={appDark}
-										label={sharing ? (publishedStore ? "Updating…" : "Sharing…") : publishedStore ? "Push update to Web Store" : "Share to Web Store"}
-										onClick={() => !sharing && onShare(theme)}
-									>
+									<ActionIconButton appDark={appDark} label={sharing ? (publishedStore ? "Updating…" : "Sharing…") : publishedStore ? "Push update to Web Store" : "Share to Web Store"} onClick={() => !sharing && onShare(theme)}>
 										<CloudArrowUpIcon className={`size-4 ${sharing ? "animate-pulse text-(--accent)" : publishedStore ? "text-(--accent)" : ""}`} />
 									</ActionIconButton>
 								)}

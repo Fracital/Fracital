@@ -57,7 +57,12 @@ const DEFAULT_CLIENTS: readonly BrowserAuthClient[] = [
 ];
 
 const envClientSchema = z.object({
-	id: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9._-]+$/),
+	id: z
+		.string()
+		.trim()
+		.min(2)
+		.max(64)
+		.regex(/^[a-zA-Z0-9._-]+$/),
 	name: z.string().trim().min(1).max(80),
 	schemes: z.array(z.string().trim().toLowerCase().regex(SCHEME_RE)).max(8).default([]),
 	allowLoopback: z.boolean().default(true),
@@ -663,10 +668,7 @@ export function registerBrowserAuthPublicRoutes(app: Hono<Env>, { init, down }: 
 			return c.json({ error: "This account has been banned" }, 403);
 		}
 
-		const { rows: userRows } = await ctx.pool.query<{ id: string; name: string; email: string; image: string | null }>(
-			'select id, name, email, image from "user" where id = $1',
-			[rec.user_id],
-		);
+		const { rows: userRows } = await ctx.pool.query<{ id: string; name: string; email: string; image: string | null }>('select id, name, email, image from "user" where id = $1', [rec.user_id]);
 		const user = userRows[0];
 		if (!user) return c.json({ error: "Account not found" }, 404);
 		const meta = await userMeta(ctx.pool, user);
