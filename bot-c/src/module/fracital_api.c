@@ -1303,26 +1303,41 @@ static int handle_comments_get(fb_mod_state *st, const hw_app_http_req *req, hw_
 	char offset_str[16];
 	snprintf(offset_str, sizeof(offset_str), "%d", offset);
 
+	fb_account_user viewer;
+	memset(&viewer, 0, sizeof(viewer));
+	int signed_in = (fb_accounts_authenticate_req(st->host, req, &viewer, NULL) == 1);
+	int is_admin = signed_in && viewer.is_admin;
+
 	const char *p[3] = { kind, target, offset_str };
 	hw_app_pg_result res;
 	if (fb_pg_exec(st->host,
 	               "SELECT c.id, c.body, c.created_at::text, COALESCE(c.edited_at::text, ''), "
-	               "c.user_id, u.name, COALESCE(um.username, '') "
+	               "c.user_id, u.name, COALESCE(um.username, ''), COALESCE(u.image, '') "
 	               "FROM fracital_comments c "
 	               "JOIN \"user\" u ON u.id = c.user_id "
 	               "LEFT JOIN fracital_user_meta um ON um.user_id = c.user_id "
 	               "WHERE c.kind = $1 AND c.target = $2 "
-	               "ORDER BY c.id DESC LIMIT 30 OFFSET $3::int",
+	               "ORDER BY c.id DESC LIMIT 31 OFFSET $3::int",
 	               3, p, &res) != 0) {
 		fb_pg_result_free(&res);
-		fb_http_set_json(resp, 200, "{\"comments\":[],\"total\":0}");
+		char empty_json[160];
+		snprintf(empty_json, sizeof(empty_json),
+		         "{\"comments\":[],\"more\":false,\"total\":0,\"viewer\":{\"signedIn\":%s,\"isAdmin\":%s}}",
+		         signed_in ? "true" : "false", is_admin ? "true" : "false");
+		fb_http_set_json(resp, 200, empty_json);
 		return 1;
 	}
+
+	int has_more = (res.row_count > 30);
+	size_t emit_count = has_more ? 30 : res.row_count;
 
 	fb_strbuf sb;
 	sb_init(&sb, 1024);
 	sb_append(&sb, "{\"comments\":[");
-	for (size_t i = 0; i < res.row_count; i++) {
+	for (size_t i = 0; i < emit_count; i++) {
+		const char *uid = pg_cell(&res, i, 4);
+		int mine = (signed_in && strcmp(viewer.id, uid) == 0);
+		int can_delete = (mine || is_admin);
 		if (i > 0) sb_append_n(&sb, ",", 1);
 		sb_appendf(&sb, "{\"id\":%lld,\"body\":", strtoll(pg_cell(&res, i, 0), NULL, 10));
 		sb_append_json_str(&sb, pg_cell(&res, i, 1));
@@ -1331,16 +1346,22 @@ static int handle_comments_get(fb_mod_state *st, const hw_app_http_req *req, hw_
 		sb_append(&sb, ",\"editedAt\":");
 		sb_append_json_str_or_null(&sb, pg_cell(&res, i, 3));
 		sb_append(&sb, ",\"user\":{\"id\":");
-		sb_append_json_str(&sb, pg_cell(&res, i, 4));
+		sb_append_json_str(&sb, uid);
 		sb_append(&sb, ",\"name\":");
 		sb_append_json_str(&sb, pg_cell(&res, i, 5));
+		sb_append(&sb, ",\"image\":");
+		sb_append_json_str_or_null(&sb, pg_cell(&res, i, 7));
 		sb_append(&sb, ",\"username\":");
 		sb_append_json_str_or_null(&sb, pg_cell(&res, i, 6));
-		sb_append(&sb, "}}");
+		sb_appendf(&sb,
+		           "},\"mine\":%s,\"canDelete\":%s,\"likes\":0,\"liked\":false,\"byArtist\":false,\"followed\":false}",
+		           mine ? "true" : "false", can_delete ? "true" : "false");
 	}
-	sb_appendf(&sb, "],\"total\":%zu,\"target\":", res.row_count);
+	sb_appendf(&sb, "],\"more\":%s,\"total\":%zu,\"target\":",
+	           has_more ? "true" : "false", emit_count);
 	sb_append_json_str(&sb, target);
-	sb_append_n(&sb, "}", 1);
+	sb_appendf(&sb, ",\"viewer\":{\"signedIn\":%s,\"isAdmin\":%s}}",
+	           signed_in ? "true" : "false", is_admin ? "true" : "false");
 	fb_pg_result_free(&res);
 
 	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
@@ -1412,6 +1433,9 @@ static int handle_comments_post(fb_mod_state *st, const hw_app_http_req *req, hw
 	long long cid = (res.row_count > 0) ? strtoll(pg_cell(&res, 0, 0), NULL, 10) : 0;
 	fb_pg_result_free(&res);
 
+	char created_at[32];
+	format_iso8601(fb_wall_sec(st->host), created_at, sizeof(created_at));
+
 	fb_strbuf sb;
 	sb_init(&sb, 512);
 	sb_appendf(&sb, "{\"comment\":{\"id\":%lld,\"kind\":", cid);
@@ -1420,13 +1444,17 @@ static int handle_comments_post(fb_mod_state *st, const hw_app_http_req *req, hw
 	sb_append_json_str(&sb, target);
 	sb_append(&sb, ",\"body\":");
 	sb_append_json_str(&sb, safe_text);
-	sb_append(&sb, ",\"user\":{\"id\":");
+	sb_append(&sb, ",\"at\":");
+	sb_append_json_str(&sb, created_at);
+	sb_append(&sb, ",\"editedAt\":null,\"user\":{\"id\":");
 	sb_append_json_str(&sb, user.id);
 	sb_append(&sb, ",\"name\":");
 	sb_append_json_str(&sb, user.name);
+	sb_append(&sb, ",\"image\":");
+	sb_append_json_str_or_null(&sb, user.image);
 	sb_append(&sb, ",\"username\":");
 	sb_append_json_str_or_null(&sb, user.username);
-	sb_append(&sb, "}}}");
+	sb_append(&sb, "},\"mine\":true,\"canDelete\":true,\"likes\":0,\"liked\":false,\"byArtist\":false,\"followed\":false}}");
 
 	fb_http_set_json(resp, sb.oom ? 500 : 201, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
 	sb_free(&sb);
@@ -1435,7 +1463,12 @@ static int handle_comments_post(fb_mod_state *st, const hw_app_http_req *req, hw
 
 /* ---- 8. GET/POST /api/feedback ---- */
 
-static int handle_feedback_get(fb_mod_state *st, hw_app_http_resp *resp) {
+static int handle_feedback_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user viewer;
+	memset(&viewer, 0, sizeof(viewer));
+	int signed_in = (fb_accounts_authenticate_req(st->host, req, &viewer, NULL) == 1);
+	int is_admin = signed_in && viewer.is_admin;
+
 	hw_app_pg_result res;
 	if (fb_pg_exec(st->host,
 	               "SELECT r.id, r.req_type, r.category, r.title, r.body, r.status, r.created_at::text "
@@ -1443,7 +1476,11 @@ static int handle_feedback_get(fb_mod_state *st, hw_app_http_resp *resp) {
 	               "WHERE r.is_public = true ORDER BY r.created_at DESC LIMIT 100",
 	               0, NULL, &res) != 0) {
 		fb_pg_result_free(&res);
-		fb_http_set_json(resp, 200, "{\"requests\":[]}");
+		char empty_json[128];
+		snprintf(empty_json, sizeof(empty_json),
+		         "{\"requests\":[],\"viewer\":{\"signedIn\":%s,\"isAdmin\":%s}}",
+		         signed_in ? "true" : "false", is_admin ? "true" : "false");
+		fb_http_set_json(resp, 200, empty_json);
 		return 1;
 	}
 
@@ -1466,7 +1503,8 @@ static int handle_feedback_get(fb_mod_state *st, hw_app_http_resp *resp) {
 		sb_append_json_str(&sb, pg_cell(&res, i, 6));
 		sb_append_n(&sb, "}", 1);
 	}
-	sb_append(&sb, "]}");
+	sb_appendf(&sb, "],\"viewer\":{\"signedIn\":%s,\"isAdmin\":%s}}",
+	           signed_in ? "true" : "false", is_admin ? "true" : "false");
 	fb_pg_result_free(&res);
 
 	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
@@ -2119,7 +2157,7 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 
 	/* /api/feedback & /api/me/feedback */
 	if (strcmp(path, "/api/feedback") == 0) {
-		if (strcasecmp(method, "GET") == 0) return handle_feedback_get(st, resp);
+		if (strcasecmp(method, "GET") == 0) return handle_feedback_get(st, req, resp);
 		if (strcasecmp(method, "POST") == 0) return handle_feedback_post(st, req, resp);
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;

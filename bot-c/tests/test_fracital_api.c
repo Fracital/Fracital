@@ -376,24 +376,25 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		return -1;
 	}
 	if (strstr(sql, "FROM fracital_comments c") != NULL) {
-		const char *vals[7 * 16];
+		const char *vals[8 * 16];
 		char id_strs[16][32];
 		size_t n = 0;
 		for (size_t i = 0; i < 16; i++) {
 			if (e->comments[i].active && strcmp(e->comments[i].kind, params[0]) == 0 &&
 			    strcmp(e->comments[i].target, params[1]) == 0) {
 				snprintf(id_strs[n], sizeof(id_strs[n]), "%lld", e->comments[i].id);
-				vals[n * 7 + 0] = id_strs[n];
-				vals[n * 7 + 1] = e->comments[i].body;
-				vals[n * 7 + 2] = "2026-12-16T06:00:00Z";
-				vals[n * 7 + 3] = "";
-				vals[n * 7 + 4] = e->user_id;
-				vals[n * 7 + 5] = e->user_name;
-				vals[n * 7 + 6] = e->user_username;
+				vals[n * 8 + 0] = id_strs[n];
+				vals[n * 8 + 1] = e->comments[i].body;
+				vals[n * 8 + 2] = "2026-12-16T06:00:00Z";
+				vals[n * 8 + 3] = "";
+				vals[n * 8 + 4] = e->user_id;
+				vals[n * 8 + 5] = e->user_name;
+				vals[n * 8 + 6] = e->user_username;
+				vals[n * 8 + 7] = "";
 				n++;
 			}
 		}
-		if (n > 0) pg_fill(out, n, 7, vals);
+		if (n > 0) pg_fill(out, n, 8, vals);
 		return 0;
 	}
 	if (strstr(sql, "FROM fracital_comments WHERE user_id = $1") != NULL) {
@@ -798,6 +799,25 @@ int main(void) {
 	assert(do_http(mod, st, "GET", "/api/comments", "kind=song&name=Track&artist=Artist+A", NULL, NULL, 0, &resp) == 1);
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "&lt;b&gt;Fire!&lt;/b&gt;") != NULL);
+	assert(strstr((const char *)resp.body, "\"more\":false") != NULL);
+	assert(strstr((const char *)resp.body, "\"viewer\":{\"signedIn\":false,\"isAdmin\":false}") != NULL);
+	assert(strstr((const char *)resp.body, "\"mine\":false") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/comments", "kind=song&name=Track&artist=Artist+A", NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"viewer\":{\"signedIn\":true,\"isAdmin\":false}") != NULL);
+	assert(strstr((const char *)resp.body, "\"mine\":true") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/feedback", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"viewer\":{\"signedIn\":false,\"isAdmin\":false}") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/feedback", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"viewer\":{\"signedIn\":true,\"isAdmin\":false}") != NULL);
 	free_resp(&resp);
 
 	/* 10. Feedback POST + rate limiting (4 per min allowed, 5th returns 429). */

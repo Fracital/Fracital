@@ -169,7 +169,7 @@ jobs:
           echo "site $code"
           test "$code" = "200" -o "$code" = "403"
           curl -fsS -m 20 -o /dev/null -w 'health %{http_code}\n' https://fracit.al/health
-          curl -fsS -m 20 -o /dev/null -w 'api %{http_code}\n' https://fracit.al/api/v/cfg
+          curl -fsS -m 20 -o /dev/null -w 'api %{http_code}\n' https://fracit.al/api/me/options
 
       # Deploys change fixed-name assets (/vendor/*.js, sw.js); purge the edge
       # cache so no client gets a stale vendor file against the new app.

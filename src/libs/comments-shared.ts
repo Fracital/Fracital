@@ -52,9 +52,33 @@ export interface ReportedComment extends MusicComment {
 	lastReport: string;
 }
 
+/** Normalizes a partial comment item (e.g. from the edge C API) so all expected fields exist. */
+export function normalizeComment(raw: Partial<MusicComment> | null | undefined): MusicComment {
+	const user = raw?.user;
+	const likes = Number(raw?.likes);
+	return {
+		id: Number(raw?.id) || 0,
+		body: typeof raw?.body === "string" ? raw.body : "",
+		at: typeof raw?.at === "string" && raw.at ? raw.at : new Date().toISOString(),
+		editedAt: typeof raw?.editedAt === "string" && raw.editedAt ? raw.editedAt : null,
+		user: {
+			id: typeof user?.id === "string" ? user.id : "",
+			name: typeof user?.name === "string" && user.name ? user.name : "Unknown",
+			image: typeof user?.image === "string" && user.image ? user.image : null,
+			username: typeof user?.username === "string" && user.username ? user.username : null,
+		},
+		mine: Boolean(raw?.mine),
+		canDelete: Boolean(raw?.canDelete),
+		likes: Number.isFinite(likes) ? likes : 0,
+		liked: Boolean(raw?.liked),
+		byArtist: Boolean(raw?.byArtist),
+		followed: Boolean(raw?.followed),
+	};
+}
+
 /** Normalizes any partial/stubbed `/api/comments` response so missing `viewer` or `comments` never crashes the UI. */
 export function normalizeCommentPage(raw: Partial<CommentPage> | null | undefined): CommentPage {
-	const list = Array.isArray(raw?.comments) ? raw.comments : [];
+	const list = Array.isArray(raw?.comments) ? raw.comments.map(c => normalizeComment(c)) : [];
 	const total = Number(raw?.total);
 	return {
 		comments: list,
