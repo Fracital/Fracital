@@ -242,7 +242,7 @@ typedef struct publish_entry {
 } publish_entry;
 
 typedef struct install_entry {
-	char key[160];
+	char key[180];
 	uint64_t at;
 } install_entry;
 
@@ -492,7 +492,7 @@ static size_t normalize_tags(char raw[][STORE_MAX_PATTERN_LEN + 4], size_t raw_n
 			}
 		}
 		if (!dup) {
-			snprintf(out[n], 24, "%s", clean);
+			snprintf(out[n], 24, "%.23s", clean);
 			n++;
 		}
 	}

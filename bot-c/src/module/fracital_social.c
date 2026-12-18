@@ -833,7 +833,7 @@ static int handle_dms_retention_put(fb_mod_state *st, const hw_app_http_req *req
 		return 1;
 	}
 
-	char dstr[16];
+	char dstr[24];
 	snprintf(dstr, sizeof(dstr), "%lld", (long long)days);
 	const char *p[2] = { user.id, dstr };
 	hw_app_pg_result res;

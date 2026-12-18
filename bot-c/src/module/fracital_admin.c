@@ -2425,7 +2425,7 @@ static int handle_admin_legacy_promo(fb_mod_state *st, const hw_app_http_req *re
 	free(body);
 
 	if (strcmp(action, "start") == 0) {
-		char s1[16], s2[16], s3[16];
+		char s1[24], s2[24], s3[24];
 		snprintf(s1, sizeof(s1), "%lld", (long long)(slots > 0 ? slots : 10));
 		snprintf(s2, sizeof(s2), "%lld", (long long)(days > 0 ? days : 7));
 		snprintf(s3, sizeof(s3), "%lld", (long long)(rdays > 0 ? rdays : 7));
