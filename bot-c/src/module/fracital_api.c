@@ -438,7 +438,9 @@ static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 	               "SELECT id, title, message, kind, tone, COALESCE(accent, ''), "
 	               "COALESCE(action_label, ''), COALESCE(action_url, ''), dismissible, "
 	               "auto_hide_seconds, audience, COALESCE(placement, 'bottom_right'), "
-	               "COALESCE(published_at::text, updated_at::text), COALESCE(expires_at::text, '') "
+	               "COALESCE(published_at::text, updated_at::text), COALESCE(expires_at::text, ''), "
+	               "COALESCE(array_to_json(target_views)::text, '[]'), "
+	               "COALESCE(floor(extract(epoch from COALESCE(published_at, updated_at)) * 1000)::bigint::text, '') "
 	               "FROM fracital_announcements "
 	               "WHERE status = 'live' AND (expires_at IS NULL OR expires_at > NOW()) "
 	               "ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 20",
@@ -453,8 +455,17 @@ static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 	sb_append(&sb, "{\"version\":1,\"announcements\":[");
 	for (size_t i = 0; i < res.row_count; i++) {
 		if (i > 0) sb_append_n(&sb, ",", 1);
+		const char *aid = pg_cell(&res, i, 0);
+		const char *pub = pg_cell(&res, i, 12);
+		const char *tv = (res.rows[i].col_count > 14 && pg_cell(&res, i, 14)[0] == '[') ? pg_cell(&res, i, 14) : "[]";
+		const char *ms = (res.rows[i].col_count > 15) ? pg_cell(&res, i, 15) : "";
+		char push_key[256];
+		snprintf(push_key, sizeof(push_key), "%s:%s", aid, ms[0] ? ms : pub);
+
 		sb_append(&sb, "{\"id\":");
-		sb_append_json_str(&sb, pg_cell(&res, i, 0));
+		sb_append_json_str(&sb, aid);
+		sb_append(&sb, ",\"pushKey\":");
+		sb_append_json_str(&sb, push_key);
 		sb_append(&sb, ",\"title\":");
 		sb_append_json_str(&sb, pg_cell(&res, i, 1));
 		sb_append(&sb, ",\"message\":");
@@ -476,8 +487,10 @@ static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 		sb_append_json_str(&sb, pg_cell(&res, i, 10));
 		sb_append(&sb, ",\"placement\":");
 		sb_append_json_str(&sb, pg_cell(&res, i, 11));
+		sb_append(&sb, ",\"targetViews\":");
+		sb_append(&sb, tv);
 		sb_append(&sb, ",\"publishedAt\":");
-		sb_append_json_str(&sb, pg_cell(&res, i, 12));
+		sb_append_json_str(&sb, pub);
 		sb_append(&sb, ",\"expiresAt\":");
 		sb_append_json_str_or_null(&sb, pg_cell(&res, i, 13));
 		sb_append_n(&sb, "}", 1);
@@ -612,140 +625,7 @@ static int handle_blog_get(fb_mod_state *st, const char *slug, hw_app_http_resp 
 	return 1;
 }
 
-/* ---- 3. GET /api/store & /api/store/<id> ---- */
-
-static void append_store_item_json(fb_strbuf *sb, const hw_app_pg_result *res, size_t i) {
-	sb_append(sb, "{\"id\":");
-	sb_append_json_str(sb, pg_cell(res, i, 0));
-	sb_append(sb, ",\"slug\":");
-	sb_append_json_str(sb, pg_cell(res, i, 1));
-	sb_append(sb, ",\"kind\":");
-	sb_append_json_str(sb, pg_cell(res, i, 2));
-	sb_append(sb, ",\"status\":");
-	sb_append_json_str(sb, pg_cell(res, i, 3));
-	sb_append(sb, ",\"name\":");
-	sb_append_json_str(sb, pg_cell(res, i, 4));
-	sb_append(sb, ",\"description\":");
-	sb_append_json_str(sb, pg_cell(res, i, 5));
-	sb_append(sb, ",\"version\":");
-	sb_append_json_str(sb, pg_cell(res, i, 6));
-	sb_append(sb, ",\"brightness\":");
-	sb_append_json_str_or_null(sb, pg_cell(res, i, 7));
-	sb_appendf(sb, ",\"featured\":%s,\"installs\":%d,\"likes\":%d",
-	           parse_pg_bool(pg_cell(res, i, 8)) ? "true" : "false",
-	           atoi(pg_cell(res, i, 9)),
-	           atoi(pg_cell(res, i, 10)));
-	sb_append(sb, ",\"author\":{\"id\":");
-	sb_append_json_str(sb, pg_cell(res, i, 11));
-	sb_append(sb, ",\"name\":");
-	sb_append_json_str(sb, pg_cell(res, i, 12));
-	sb_append(sb, ",\"username\":");
-	sb_append_json_str_or_null(sb, pg_cell(res, i, 13));
-	sb_append(sb, "},\"createdAt\":");
-	sb_append_json_str(sb, pg_cell(res, i, 14));
-	sb_append_n(sb, "}", 1);
-}
-
-static int handle_store_list(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
-	char kind[32] = "theme";
-	char limit_q[16] = { 0 };
-	char offset_q[16] = { 0 };
-	char sort_q[32] = { 0 };
-
-	if (fb_query_param(req->query, "kind", kind, sizeof(kind))) {
-		if (strcmp(kind, "theme") != 0 && strcmp(kind, "extension") != 0) {
-			fb_http_set_json(resp, 400, "{\"error\":\"Invalid store kind\"}");
-			return 1;
-		}
-	}
-	int limit = 24;
-	if (fb_query_param(req->query, "limit", limit_q, sizeof(limit_q))) {
-		int v = atoi(limit_q);
-		if (v >= 1 && v <= 48) limit = v;
-	}
-	int offset = 0;
-	if (fb_query_param(req->query, "offset", offset_q, sizeof(offset_q))) {
-		int v = atoi(offset_q);
-		if (v >= 0 && v <= 5000) offset = v;
-	}
-
-	const char *order_sql = "i.featured DESC, i.installs_count DESC, i.likes_count DESC, i.created_at DESC";
-	if (fb_query_param(req->query, "sort", sort_q, sizeof(sort_q))) {
-		if (strcmp(sort_q, "newest") == 0) order_sql = "i.created_at DESC";
-		else if (strcmp(sort_q, "liked") == 0) order_sql = "i.likes_count DESC, i.installs_count DESC, i.created_at DESC";
-	}
-
-	char limit_str[16], offset_str[16];
-	snprintf(limit_str, sizeof(limit_str), "%d", limit);
-	snprintf(offset_str, sizeof(offset_str), "%d", offset);
-
-	char sql[512];
-	snprintf(sql, sizeof(sql),
-	         "SELECT i.id, i.slug, i.kind, i.status, i.name, i.description, i.version, "
-	         "COALESCE(i.brightness, ''), i.featured, i.installs_count, i.likes_count, "
-	         "i.user_id, u.name, COALESCE(um.username, ''), i.created_at::text "
-	         "FROM fracital_store_items i "
-	         "JOIN \"user\" u ON u.id = i.user_id "
-	         "LEFT JOIN fracital_user_meta um ON um.user_id = i.user_id "
-	         "WHERE i.kind = $1 AND i.status = 'published' "
-	         "ORDER BY %s LIMIT $2::int OFFSET $3::int",
-	         order_sql);
-
-	const char *p[3] = { kind, limit_str, offset_str };
-	hw_app_pg_result res;
-	if (fb_pg_exec(st->host, sql, 3, p, &res) != 0) {
-		fb_pg_result_free(&res);
-		fb_http_set_json(resp, 200, "{\"items\":[],\"total\":0,\"available\":true}");
-		return 1;
-	}
-
-	fb_strbuf sb;
-	sb_init(&sb, 1024);
-	sb_append(&sb, "{\"items\":[");
-	for (size_t i = 0; i < res.row_count; i++) {
-		if (i > 0) sb_append_n(&sb, ",", 1);
-		append_store_item_json(&sb, &res, i);
-	}
-	sb_appendf(&sb, "],\"total\":%zu,\"available\":true}", res.row_count);
-	fb_pg_result_free(&res);
-
-	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
-	sb_free(&sb);
-	return 1;
-}
-
-static int handle_store_get(fb_mod_state *st, const char *id_or_slug, hw_app_http_resp *resp) {
-	if (!is_valid_id_token(id_or_slug, 80)) {
-		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
-		return 1;
-	}
-	const char *p[1] = { id_or_slug };
-	hw_app_pg_result res;
-	if (fb_pg_exec(st->host,
-	               "SELECT i.id, i.slug, i.kind, i.status, i.name, i.description, i.version, "
-	               "COALESCE(i.brightness, ''), i.featured, i.installs_count, i.likes_count, "
-	               "i.user_id, u.name, COALESCE(um.username, ''), i.created_at::text "
-	               "FROM fracital_store_items i "
-	               "JOIN \"user\" u ON u.id = i.user_id "
-	               "LEFT JOIN fracital_user_meta um ON um.user_id = i.user_id "
-	               "WHERE (i.id = $1 OR lower(i.slug) = lower($1)) AND i.status = 'published' LIMIT 1",
-	               1, p, &res) != 0 || res.row_count == 0) {
-		fb_pg_result_free(&res);
-		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
-		return 1;
-	}
-
-	fb_strbuf sb;
-	sb_init(&sb, 512);
-	sb_append(&sb, "{\"item\":");
-	append_store_item_json(&sb, &res, 0);
-	sb_append_n(&sb, "}", 1);
-	fb_pg_result_free(&res);
-
-	fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
-	sb_free(&sb);
-	return 1;
-}
+/* ---- 3. Store routes now live in fracital_store.c ---- */
 
 /* ---- 4. GET /api/profiles/<handle> & GET/PATCH /api/me/profile ---- */
 
@@ -2976,13 +2856,6 @@ static int handle_me_history_backup_get(fb_mod_state *st, const hw_app_http_req 
 	return 1;
 }
 
-static int handle_me_promos_get(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
-	fb_account_user user;
-	if (!require_auth(st->host, req, resp, &user)) return 1;
-	fb_http_set_json(resp, 200, "{\"promos\":[]}");
-	return 1;
-}
-
 /* ---- Top-level HTTP router ---- */
 
 int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
@@ -2993,6 +2866,18 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 
 	int arc = fb_account_data_on_http(st, req, resp);
 	if (arc != 0) return arc;
+
+	int src = fb_store_on_http(st, req, resp);
+	if (src != 0) return src;
+
+	int adrc = fb_admin_on_http(st, req, resp);
+	if (adrc != 0) return adrc;
+
+	int socrc = fb_social_on_http(st, req, resp);
+	if (socrc != 0) return socrc;
+
+	int exrc = fb_db_extras_on_http(st, req, resp);
+	if (exrc != 0) return exrc;
 
 	const char *path = req->path;
 	const char *method = req->method;
@@ -3012,18 +2897,6 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 	}
 	if (strncmp(path, "/api/blog/", 10) == 0 && path[10] != '\0') {
 		if (strcasecmp(method, "GET") == 0) return handle_blog_get(st, path + 10, resp);
-		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
-		return 1;
-	}
-
-	/* /api/store & /api/store/<id> */
-	if (strcmp(path, "/api/store") == 0) {
-		if (strcasecmp(method, "GET") == 0) return handle_store_list(st, req, resp);
-		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
-		return 1;
-	}
-	if (strncmp(path, "/api/store/", 11) == 0 && path[11] != '\0') {
-		if (strcasecmp(method, "GET") == 0) return handle_store_get(st, path + 11, resp);
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;
 	}
@@ -3117,11 +2990,6 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 	}
 	if (strcmp(path, "/api/me/history-backup") == 0) {
 		if (strcasecmp(method, "GET") == 0) return handle_me_history_backup_get(st, req, resp);
-		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
-		return 1;
-	}
-	if (strcmp(path, "/api/me/promos") == 0) {
-		if (strcasecmp(method, "GET") == 0) return handle_me_promos_get(st, req, resp);
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;
 	}

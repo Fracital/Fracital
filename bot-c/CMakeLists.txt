@@ -75,6 +75,10 @@ add_library(fracital_bot_features SHARED
     src/module/discord_sync.c
     src/module/fracital_api.c
     src/module/fracital_account_data.c
+    src/module/fracital_store.c
+    src/module/fracital_admin.c
+    src/module/fracital_social.c
+    src/module/fracital_db_extras.c
     src/module/oauth_providers.c
     src/module/feature_entry.c
 )
@@ -220,3 +224,19 @@ target_link_libraries(test_browser_auth PRIVATE
     Threads::Threads
 )
 add_test(NAME test_browser_auth COMMAND test_browser_auth)
+
+add_executable(test_store_admin_social
+    tests/test_store_admin_social.c
+)
+target_compile_options(test_store_admin_social PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_store_admin_social PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_store_admin_social PRIVATE
+    fracital_bot_features
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_store_admin_social COMMAND test_store_admin_social)

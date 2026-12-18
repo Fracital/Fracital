@@ -217,6 +217,11 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 	}
 
 	/* Store catalog & single item. */
+	if (strstr(sql, "SELECT COUNT(*) AS total FROM fracital_store_items") != NULL) {
+		const char *v[1] = { "1" };
+		pg_fill(out, 1, 1, v);
+		return 0;
+	}
 	if (strstr(sql, "FROM fracital_store_items") != NULL) {
 		if (strstr(sql, "WHERE (i.id = $1") != NULL) {
 			if (strcmp(params[0], "item-1") == 0 || strcasecmp(params[0], "midnight-neon") == 0) {

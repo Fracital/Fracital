@@ -254,10 +254,10 @@ static size_t curl_write_cb(void *ptr, size_t size, size_t nmemb, void *ud) {
 	return (take == total) ? total : 0;
 }
 
-static int oauth_http_request(const char *method, const char *url,
-                              const char *const *headers, size_t header_count,
-                              const char *body, size_t body_len,
-                              int *status_out, char *resp_buf, size_t resp_cap) {
+int fb_oauth_http_request(const char *method, const char *url,
+                          const char *const *headers, size_t header_count,
+                          const char *body, size_t body_len,
+                          int *status_out, char *resp_buf, size_t resp_cap) {
 	if (status_out) *status_out = 0;
 	if (resp_buf && resp_cap > 0) resp_buf[0] = '\0';
 	if (!method || !url || !resp_buf || resp_cap < 2) return -1;
@@ -920,7 +920,7 @@ static int exchange_social_code(const hw_app_http_req *req, const oauth_provider
 	int status = 0;
 	char *tresp = malloc(FB_HTTP_RESP_MAX);
 	if (!tresp) return -1;
-	int hrc = oauth_http_request("POST", token_url, tok_hdrs, 2, form, strlen(form),
+	int hrc = fb_oauth_http_request("POST", token_url, tok_hdrs, 2, form, strlen(form),
 	                             &status, tresp, FB_HTTP_RESP_MAX);
 	OPENSSL_cleanse(form, sizeof(form));
 	OPENSSL_cleanse(enc_csec, sizeof(enc_csec));
@@ -948,7 +948,7 @@ static int exchange_social_code(const hw_app_http_req *req, const oauth_provider
 	char *iresp = malloc(FB_HTTP_RESP_MAX);
 	if (!iresp) return -1;
 	status = 0;
-	hrc = oauth_http_request("GET", info_url, info_hdrs, 2, NULL, 0, &status, iresp, FB_HTTP_RESP_MAX);
+	hrc = fb_oauth_http_request("GET", info_url, info_hdrs, 2, NULL, 0, &status, iresp, FB_HTTP_RESP_MAX);
 	if (hrc != 0 || status < 200 || status >= 300) {
 		free(iresp);
 		return -1;
@@ -986,7 +986,7 @@ static int exchange_social_code(const hw_app_http_req *req, const oauth_provider
 		char *eresp = malloc(FB_HTTP_RESP_MAX);
 		if (eresp) {
 			int est = 0;
-			if (oauth_http_request("GET", "https://api.github.com/user/emails", info_hdrs, 2,
+			if (fb_oauth_http_request("GET", "https://api.github.com/user/emails", info_hdrs, 2,
 			                       NULL, 0, &est, eresp, FB_HTTP_RESP_MAX) == 0 &&
 			    est >= 200 && est < 300) {
 				char verified_email[256] = { 0 };
@@ -1229,7 +1229,7 @@ static int lastfm_get_user_info(const char *key, const char *username,
 	char *buf = malloc(FB_HTTP_RESP_MAX);
 	if (!buf) return -1;
 	int status = 0;
-	int hrc = oauth_http_request("GET", url, hdrs, 1, NULL, 0, &status, buf, FB_HTTP_RESP_MAX);
+	int hrc = fb_oauth_http_request("GET", url, hdrs, 1, NULL, 0, &status, buf, FB_HTTP_RESP_MAX);
 	if (hrc != 0 || status < 200 || status >= 300) {
 		free(buf);
 		return -1;
@@ -1414,7 +1414,7 @@ static int handle_lastfm_callback(fb_mod_state *st, const hw_app_http_req *req,
 		return 1;
 	}
 	int status = 0;
-	int hrc = oauth_http_request("GET", url, hdrs, 1, NULL, 0, &status, sresp, FB_HTTP_RESP_MAX);
+	int hrc = fb_oauth_http_request("GET", url, hdrs, 1, NULL, 0, &status, sresp, FB_HTTP_RESP_MAX);
 	if (hrc != 0 || status < 200 || status >= 300) {
 		free(sresp);
 		redirect_with_error(resp, "/api/me/lastfm/done", "failed", "Last.fm sign-in failed");
@@ -1654,7 +1654,7 @@ static int handle_terbium_signin(fb_mod_state *st, const hw_app_http_req *req, h
 		return 1;
 	}
 	int status = 0;
-	int hrc = oauth_http_request("POST", tb_url, hdrs, 3, req_body, strlen(req_body),
+	int hrc = fb_oauth_http_request("POST", tb_url, hdrs, 3, req_body, strlen(req_body),
 	                             &status, tresp, FB_HTTP_RESP_MAX);
 	OPENSSL_cleanse(req_body, sizeof(req_body));
 	if (hrc != 0) {

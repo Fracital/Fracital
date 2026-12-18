@@ -145,6 +145,7 @@ int fb_json_is_null(const char *json, const char *key);
 size_t fb_oauth_export_json(fb_mod_state *st, char *buf, size_t cap, uint64_t now);
 void fb_oauth_restore_json(fb_mod_state *st, const char *json, uint64_t now);
 int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u);
+int fb_accounts_is_admin(const fb_account_user *u);
 int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
                                     fb_account_user *user_out, fb_account_session *sess_out);
 int fb_accounts_create_session(const fb_host_api *host, const char *user_id,
@@ -159,6 +160,10 @@ int fb_accounts_handle_disconnect_provider(fb_mod_state *st, const hw_app_http_r
                                            const char *provider, hw_app_http_resp *resp);
 int fb_account_data_on_http(fb_mod_state *st, const hw_app_http_req *req,
                             hw_app_http_resp *resp);
+int fb_store_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_admin_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_social_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_db_extras_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 
 /* Third-party OAuth2 (Google/Discord/GitHub/Microsoft), Last.fm, and Terbium (oauth_providers.c). */
 typedef int (*fb_oauth_http_fn)(const char *method, const char *url,
@@ -166,6 +171,10 @@ typedef int (*fb_oauth_http_fn)(const char *method, const char *url,
                                 const char *body, size_t body_len,
                                 int *status_out, char *resp_buf, size_t resp_cap);
 void fb_oauth_set_http_client(fb_oauth_http_fn fn);
+int fb_oauth_http_request(const char *method, const char *url,
+                          const char *const *headers, size_t header_count,
+                          const char *body, size_t body_len,
+                          int *status_out, char *resp_buf, size_t resp_cap);
 int fb_oauth_providers_on_auth_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 int fb_oauth_providers_on_me_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 

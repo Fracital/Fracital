@@ -522,7 +522,6 @@ static int pg_load_user_meta(const fb_host_api *host, fb_account_user *u) {
 	if (res.row_count > 0 && res.rows[0].col_count >= 8) {
 		const hw_app_pg_row *r = &res.rows[0];
 		snprintf(u->role, sizeof(u->role), "%s", r->cols[0] ? r->cols[0] : "user");
-		u->is_admin = (strcmp(u->role, "admin") == 0) ? 1 : 0;
 		u->banned = parse_pg_bool(r->cols[1]);
 		snprintf(u->username, sizeof(u->username), "%s", r->cols[2] ? r->cols[2] : "");
 		int admin_prem = parse_pg_bool(r->cols[3]);
@@ -545,6 +544,28 @@ static int pg_load_user_meta(const fb_host_api *host, fb_account_user *u) {
 		snprintf(u->plan, sizeof(u->plan), "free");
 	}
 	fb_pg_result_free(&res);
+	u->is_admin = fb_accounts_is_admin(u);
+	return 0;
+}
+
+int fb_accounts_is_admin(const fb_account_user *u) {
+	if (!u) return 0;
+	if (strcmp(u->role, "admin") == 0) return 1;
+	const char *env = getenv("ADMIN_EMAILS");
+	if (!env || !env[0] || !u->email[0]) return 0;
+	const char *p = env;
+	while (*p) {
+		while (*p == ' ' || *p == '\t' || *p == ',') p++;
+		if (!*p) break;
+		const char *start = p;
+		while (*p && *p != ',') p++;
+		const char *end = p;
+		while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+		size_t len = (size_t)(end - start);
+		if (len > 0 && strlen(u->email) == len && strncasecmp(u->email, start, len) == 0) {
+			return 1;
+		}
+	}
 	return 0;
 }
 
@@ -1305,6 +1326,82 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 	}
 	fb_pg_result_free(&lres);
 
+	/* Collect ListenBrainz link status (if connected). */
+	char lb_json[512] = "null";
+	hw_app_pg_result lbres;
+	if (fb_pg_exec(st->host,
+	               "SELECT username, COALESCE(token, '') FROM fracital_listenbrainz WHERE user_id = $1 LIMIT 1",
+	               1, ap, &lbres) == 0 && lbres.row_count > 0 && lbres.rows[0].col_count >= 2) {
+		const char *lb_user = lbres.rows[0].cols[0] ? lbres.rows[0].cols[0] : "";
+		const char *lb_tok = lbres.rows[0].cols[1] ? lbres.rows[0].cols[1] : "";
+		if (lb_user[0]) {
+			char elbuser[128], lb_uenc[256];
+			fb_json_escape(lb_user, elbuser, sizeof(elbuser));
+			url_encode_str(lb_user, lb_uenc, sizeof(lb_uenc));
+			snprintf(lb_json, sizeof(lb_json),
+			         "{\"username\":\"%s\",\"listenCount\":0,"
+			         "\"url\":\"https://listenbrainz.org/user/%s/\",\"needsReconnect\":%s}",
+			         elbuser, lb_uenc, lb_tok[0] ? "false" : "true");
+		}
+	}
+	fb_pg_result_free(&lbres);
+
+	/* Collect billing subscription + promo premiumUntil. */
+	const char *stripe_key = getenv("STRIPE_SECRET_KEY");
+	const char *p_mon = getenv("STRIPE_PRICE_MONTHLY");
+	const char *p_ann = getenv("STRIPE_PRICE_ANNUAL");
+	int billing_enabled = (stripe_key && stripe_key[0] && p_mon && p_mon[0] && p_ann && p_ann[0]) ? 1 : 0;
+	char sub_json[512] = "null";
+	int has_paid = 0;
+	hw_app_pg_result bres;
+	if (fb_pg_exec(st->host,
+	               "SELECT COALESCE(status, ''), COALESCE(plan, ''), "
+	               "COALESCE(current_period_end::text, ''), COALESCE(cancel_at::text, '') "
+	               "FROM fracital_billing WHERE user_id = $1 LIMIT 1",
+	               1, ap, &bres) == 0 && bres.row_count > 0 && bres.rows[0].col_count >= 4) {
+		const char *bst = bres.rows[0].cols[0] ? bres.rows[0].cols[0] : "";
+		const char *bpl = bres.rows[0].cols[1] ? bres.rows[0].cols[1] : "";
+		const char *bcpe = bres.rows[0].cols[2] ? bres.rows[0].cols[2] : "";
+		const char *bca = bres.rows[0].cols[3] ? bres.rows[0].cols[3] : "";
+		if (strcmp(bst, "active") == 0 || strcmp(bst, "trialing") == 0 || strcmp(bst, "past_due") == 0) {
+			has_paid = 1;
+			char ebpl[64], ebst[64], ere[80], eend[80];
+			fb_json_escape(bpl, ebpl, sizeof(ebpl));
+			fb_json_escape(bst, ebst, sizeof(ebst));
+			fb_json_escape(bca[0] ? "" : bcpe, ere, sizeof(ere));
+			fb_json_escape(bca, eend, sizeof(eend));
+			snprintf(sub_json, sizeof(sub_json),
+			         "{\"plan\":%s%s%s,\"status\":\"%s\",\"renewsAt\":%s%s%s,\"endsAt\":%s%s%s}",
+			         ebpl[0] ? "\"" : "null", ebpl[0] ? ebpl : "", ebpl[0] ? "\"" : "",
+			         ebst,
+			         ere[0] ? "\"" : "null", ere[0] ? ere : "", ere[0] ? "\"" : "",
+			         eend[0] ? "\"" : "null", eend[0] ? eend : "", eend[0] ? "\"" : "");
+		}
+	}
+	fb_pg_result_free(&bres);
+
+	char prem_until_json[96] = "null";
+	if (!has_paid) {
+		hw_app_pg_result mres;
+		if (fb_pg_exec(st->host,
+		               "SELECT COALESCE(premium, false), "
+		               "CASE WHEN premium_until > NOW() THEN premium_until::text ELSE '' END "
+		               "FROM fracital_user_meta WHERE user_id = $1 LIMIT 1",
+		               1, ap, &mres) == 0 && mres.row_count > 0 && mres.rows[0].col_count >= 2) {
+			int adm_prem = parse_pg_bool(mres.rows[0].cols[0]);
+			const char *pu = mres.rows[0].cols[1] ? mres.rows[0].cols[1] : "";
+			if (!adm_prem && pu[0]) {
+				char epu[80];
+				fb_json_escape(pu, epu, sizeof(epu));
+				snprintf(prem_until_json, sizeof(prem_until_json), "\"%s\"", epu);
+			}
+		}
+		fb_pg_result_free(&mres);
+	}
+
+	const char *dbot = getenv("DISCORD_BOT_TOKEN");
+	int discord_activity = (dbot && dbot[0] != '\0') ? 1 : 0;
+
 	/* Last.fm-only accounts have a reserved @lastfm.invalid placeholder email. */
 	size_t email_len = strlen(u.email);
 	const char *lf_suffix = "@lastfm.invalid";
@@ -1323,30 +1420,32 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 	fb_json_escape(u.image, eimg, sizeof(eimg));
 	fb_json_escape(u.username, euname, sizeof(euname));
 
-	const char *stripe_key = getenv("STRIPE_SECRET_KEY");
-	int billing_enabled = (stripe_key && stripe_key[0] != '\0');
+	int is_admin = fb_accounts_is_admin(&u);
 
 	char out[4096];
 	snprintf(out, sizeof(out),
 	         "{\"user\":{\"id\":\"%s\",\"name\":\"%s\",\"email\":%s%s%s,"
 	         "\"image\":%s%s%s,\"emailVerified\":%s},"
 	         "\"hasPassword\":%s,\"providers\":%s,\"passkeys\":0,"
-	         "\"lastfm\":%s,\"lastfmAvailable\":%s,\"listenbrainz\":null,"
-	         "\"discordPresence\":null,\"discordActivity\":false,"
+	         "\"lastfm\":%s,\"lastfmAvailable\":%s,\"listenbrainz\":%s,"
+	         "\"discordPresence\":null,\"discordActivity\":%s,"
 	         "\"isAdmin\":%s,\"username\":%s%s%s,\"premium\":%s,"
-	         "\"premiumUntil\":null,\"hadPremium\":%s,"
-	         "\"billing\":{\"enabled\":%s,\"subscription\":null}}",
+	         "\"premiumUntil\":%s,\"hadPremium\":%s,"
+	         "\"billing\":{\"enabled\":%s,\"subscription\":%s}}",
 	         eid, ename,
 	         eemail[0] ? "\"" : "null", eemail[0] ? eemail : "", eemail[0] ? "\"" : "",
 	         eimg[0] ? "\"" : "null", eimg[0] ? eimg : "", eimg[0] ? "\"" : "",
 	         (!placeholder_email && u.email_verified) ? "true" : "false",
 	         has_password ? "true" : "false", providers_json,
-	         lfm_json, lastfm_available ? "true" : "false",
-	         u.is_admin ? "true" : "false",
+	         lfm_json, lastfm_available ? "true" : "false", lb_json,
+	         discord_activity ? "true" : "false",
+	         is_admin ? "true" : "false",
 	         euname[0] ? "\"" : "null", euname[0] ? euname : "", euname[0] ? "\"" : "",
 	         u.premium ? "true" : "false",
+	         prem_until_json,
 	         u.had_premium ? "true" : "false",
-	         billing_enabled ? "true" : "false");
+	         billing_enabled ? "true" : "false",
+	         sub_json);
 
 	(void)fb_http_add_header(resp, "Cache-Control: private, no-store");
 	(void)fb_http_set_json(resp, 200, out);
