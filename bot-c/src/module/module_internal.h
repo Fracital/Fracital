@@ -130,8 +130,16 @@ int fb_http_set_html(hw_app_http_resp *resp, int status, const char *html);
 int fb_http_add_header(hw_app_http_resp *resp, const char *line);
 const char *fb_http_get_header(const hw_app_http_req *req, const char *name);
 int fb_query_param(const char *qs, const char *key, char *out, size_t out_cap);
+int fb_json_find_field(const char *json, const char *key,
+                       const char **val_start, const char **val_end);
 int fb_json_get_string(const char *json, const char *key, char *out, size_t out_cap);
+int fb_json_get_string_alloc(const char *json, const char *key,
+                             char **out_buf, size_t *out_len, size_t max_len);
+int fb_json_get_raw_alloc(const char *json, const char *key,
+                          char **out_buf, size_t *out_len, size_t max_len);
+int fb_json_get_int64(const char *json, const char *key, int64_t *out);
 int fb_json_get_bool(const char *json, const char *key, int fallback);
+int fb_json_is_null(const char *json, const char *key);
 
 /* HMR OAuth state & internal account auth helpers (implemented in accounts_auth.c). */
 size_t fb_oauth_export_json(fb_mod_state *st, char *buf, size_t cap, uint64_t now);
@@ -140,5 +148,11 @@ int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u);
 int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
                                     fb_account_user *user_out, fb_account_session *sess_out);
 int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_accounts_handle_set_password(fb_mod_state *st, const hw_app_http_req *req,
+                                    hw_app_http_resp *resp);
+int fb_accounts_handle_disconnect_provider(fb_mod_state *st, const hw_app_http_req *req,
+                                           const char *provider, hw_app_http_resp *resp);
+int fb_account_data_on_http(fb_mod_state *st, const hw_app_http_req *req,
+                            hw_app_http_resp *resp);
 
 #endif

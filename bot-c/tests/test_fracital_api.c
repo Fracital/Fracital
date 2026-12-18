@@ -61,6 +61,15 @@ typedef struct mock_rest_call {
 	char path[256];
 } mock_rest_call;
 
+typedef struct mock_game_save {
+	int active;
+	char key[64];
+	char title[128];
+	char hash[64];
+	char data[8192];
+	int size;
+} mock_game_save;
+
 typedef struct mock_env {
 	uint64_t now_ms;
 	int64_t wall_sec;
@@ -70,12 +79,17 @@ typedef struct mock_env {
 	char user_name[64];
 	char user_email[128];
 	char user_username[64];
+	char user_image[256];
 	char user_discord_id[64];
 	char session_token[96];
 
 	/* Profile */
 	char bio[320];
+	char banner[256];
 	char banner_color[16];
+	char hidden[256];
+	char interests[512];
+	char links[512];
 	int profile_private;
 
 	/* Streak & activity */
@@ -90,6 +104,16 @@ typedef struct mock_env {
 	char billing_status[32];
 	char billing_plan[32];
 	int had_premium;
+
+	/* Game saves & history backup */
+	mock_game_save game_saves[8];
+	int history_enabled;
+	int history_count;
+	char saved_item_id[64];
+	char saved_artist_id[64];
+	char feedback_key[128];
+	int feedback_score;
+	int followed_count;
 
 	/* Collections */
 	mock_playlist playlists[16];
@@ -218,38 +242,95 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 	if (strstr(sql, "LEFT JOIN fracital_profiles p") != NULL) {
 		if (strcasecmp(params[0], e->user_username) == 0 || strcmp(params[0], e->user_id) == 0) {
 			const char *priv = e->profile_private ? "t" : "f";
-			const char *v[10] = {
-				e->user_id, e->user_name, "", "2026-01-01T00:00:00Z",
-				e->user_username, "f", e->bio, "", e->banner_color, priv
+			const char *hid = e->hidden[0] ? e->hidden : "[]";
+			const char *ints = e->interests[0] ? e->interests : "[]";
+			const char *lnks = e->links[0] ? e->links : "[]";
+			const char *v[14] = {
+				e->user_id, e->user_name, e->user_image, "2026-01-01T00:00:00Z",
+				e->user_username, "f", e->bio, e->banner, e->banner_color, priv,
+				hid, ints, lnks, "null"
 			};
-			pg_fill(out, 1, 10, v);
+			pg_fill(out, 1, 14, v);
 		}
 		return 0;
 	}
 
-	/* Follower/following counts. */
+	/* Follower/following counts & follows mutations. */
+	if (strstr(sql, "INSERT INTO fracital_user_follows") != NULL) {
+		e->followed_count++;
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_user_follows") != NULL) {
+		if (e->followed_count > 0) e->followed_count--;
+		return 0;
+	}
 	if (strstr(sql, "FROM fracital_user_follows") != NULL) {
-		const char *v[2] = { "7", "3" };
-		pg_fill(out, 1, 2, v);
+		const char *v[3] = { "7", "3", e->followed_count > 0 ? "t" : "f" };
+		pg_fill(out, 1, 3, v);
+		return 0;
+	}
+
+	/* Account user/username/image mutations. */
+	if (strstr(sql, "UPDATE \"user\" SET name =") != NULL) {
+		snprintf(e->user_name, sizeof(e->user_name), "%s", params[1]);
+		return 0;
+	}
+	if (strstr(sql, "UPDATE \"user\" SET image = NULL") != NULL && nparams == 1) {
+		e->user_image[0] = '\0';
+		return 0;
+	}
+	if (strstr(sql, "UPDATE \"user\" SET image =") != NULL && nparams >= 2) {
+		snprintf(e->user_image, sizeof(e->user_image), "%s", params[1]);
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_user_meta WHERE lower(username)") != NULL) {
+		if (strcmp(params[0], "takenname") == 0) {
+			const char *v[1] = { "1" };
+			pg_fill(out, 1, 1, v);
+		}
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_user_meta (user_id, username)") != NULL) {
+		snprintf(e->user_username, sizeof(e->user_username), "%s", params[1]);
 		return 0;
 	}
 
 	/* Own profile GET & PATCH. */
 	if (strstr(sql, "FROM fracital_profiles WHERE user_id = $1") != NULL) {
 		const char *priv = e->profile_private ? "t" : "f";
-		if (strstr(sql, "COALESCE(banner, '')") != NULL) {
-			const char *v[4] = { e->bio, "", e->banner_color, priv };
-			pg_fill(out, 1, 4, v);
+		const char *hid = e->hidden[0] ? e->hidden : "[]";
+		const char *ints = e->interests[0] ? e->interests : "[]";
+		const char *lnks = e->links[0] ? e->links : "[]";
+		if (strstr(sql, "SELECT COALESCE(bio, ''), COALESCE(banner, '')") != NULL) {
+			const char *v[8] = {
+				e->bio, e->banner, e->banner_color, priv, hid, ints, lnks, "null"
+			};
+			pg_fill(out, 1, 8, v);
+		} else if (strstr(sql, "COALESCE(banner, '')") != NULL) {
+			const char *v[8] = {
+				e->bio, e->banner_color, priv, e->banner, hid, ints, lnks, "null"
+			};
+			pg_fill(out, 1, 8, v);
 		} else {
 			const char *v[3] = { e->bio, e->banner_color, priv };
 			pg_fill(out, 1, 3, v);
 		}
 		return 0;
 	}
+	if (strstr(sql, "INSERT INTO fracital_profiles (user_id, banner, banner_crop") != NULL) {
+		if (nparams >= 2) snprintf(e->banner, sizeof(e->banner), "%s", params[1]);
+		else e->banner[0] = '\0';
+		return 0;
+	}
 	if (strstr(sql, "INSERT INTO fracital_profiles") != NULL) {
 		snprintf(e->bio, sizeof(e->bio), "%s", params[1]);
 		snprintf(e->banner_color, sizeof(e->banner_color), "%s", params[2]);
 		e->profile_private = (strcmp(params[3], "true") == 0) ? 1 : 0;
+		if (nparams >= 7) {
+			snprintf(e->hidden, sizeof(e->hidden), "%s", params[4]);
+			snprintf(e->interests, sizeof(e->interests), "%s", params[5]);
+			snprintf(e->links, sizeof(e->links), "%s", params[6]);
+		}
 		return 0;
 	}
 
@@ -302,7 +383,7 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		if (n > 0) pg_fill(out, n, 3, vals);
 		return 0;
 	}
-	if (strstr(sql, "SELECT id, name FROM fracital_playlists") != NULL) {
+	if (strstr(sql, "FROM fracital_playlists WHERE id = $1") != NULL) {
 		for (size_t i = 0; i < 16; i++) {
 			if (e->playlists[i].active && strcmp(e->playlists[i].id, params[0]) == 0 &&
 			    strcmp(e->playlists[i].user_id, params[1]) == 0) {
@@ -311,6 +392,28 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 				return 0;
 			}
 		}
+		return 0;
+	}
+	if (strstr(sql, "UPDATE fracital_playlists SET name = $3") != NULL) {
+		for (size_t i = 0; i < 16; i++) {
+			if (e->playlists[i].active && strcmp(e->playlists[i].id, params[0]) == 0 &&
+			    strcmp(e->playlists[i].user_id, params[1]) == 0) {
+				snprintf(e->playlists[i].name, sizeof(e->playlists[i].name), "%s", params[2]);
+				const char *v[1] = { e->playlists[i].id };
+				pg_fill(out, 1, 1, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "SELECT COUNT(*), COALESCE(MAX(position), 0) FROM fracital_playlist_tracks") != NULL) {
+		const char *v[2] = { "0", "0" };
+		pg_fill(out, 1, 2, v);
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_playlist_tracks") != NULL) {
+		const char *v[1] = { params[1] };
+		pg_fill(out, 1, 1, v);
 		return 0;
 	}
 	if (strstr(sql, "FROM fracital_playlist_tracks") != NULL) {
@@ -356,6 +459,10 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		return 0;
 	}
 
+	if (strstr(sql, "INSERT INTO artist_media") != NULL ||
+	    strstr(sql, "INSERT INTO fracital_profile_media") != NULL) {
+		return 0;
+	}
 	if (strstr(sql, "FROM artist_media WHERE id = $1") != NULL) {
 		if (strcmp(params[0], "av1") == 0) {
 			const char *v[2] = { "image/png", "89504e47" };
@@ -375,9 +482,204 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		pg_fill(out, 1, 2, v);
 		return 0;
 	}
-	if (strstr(sql, "FROM fracital_history_backup WHERE user_id = $1") != NULL) {
-		const char *v[5] = { "t", "12", "2026-12-16T00:00:00Z", "[]", "{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}" };
+	if (strstr(sql, "INSERT INTO fracital_history_backup") != NULL) {
+		e->history_enabled = (strcmp(params[1], "true") == 0) ? 1 : 0;
+		if (!e->history_enabled) e->history_count = 0;
+		const char *en = e->history_enabled ? "t" : "f";
+		char cnt[16];
+		snprintf(cnt, sizeof(cnt), "%d", e->history_count);
+		const char *v[3] = { en, cnt, "2026-12-16T00:00:00Z" };
+		pg_fill(out, 1, 3, v);
+		return 0;
+	}
+	if (strstr(sql, "UPDATE fracital_history_backup") != NULL) {
+		e->history_count = 1;
+		const char *v[5] = {
+			"t", "1", "2026-12-16T00:05:00Z",
+			"[{\"id\":\"v1\",\"url\":\"https://example.com\",\"title\":\"Example\",\"at\":100}]",
+			"{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}"
+		};
 		pg_fill(out, 1, 5, v);
+		return 0;
+	}
+	if (strstr(sql, "SELECT enabled FROM fracital_history_backup") != NULL) {
+		const char *en = e->history_enabled ? "t" : "f";
+		pg_fill(out, 1, 1, &en);
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_history_backup WHERE user_id = $1") != NULL) {
+		const char *en = e->history_enabled ? "t" : "f";
+		char cnt[16];
+		snprintf(cnt, sizeof(cnt), "%d", e->history_count);
+		const char *v[5] = { en, cnt, "2026-12-16T00:00:00Z", "[]", "{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}" };
+		pg_fill(out, 1, 5, v);
+		return 0;
+	}
+
+	/* Game saves. */
+	if (strstr(sql, "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM fracital_game_saves") != NULL) {
+		int cnt = 0;
+		long long sum = 0;
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active && strcmp(e->game_saves[i].key, params[1]) != 0) {
+				cnt++;
+				sum += e->game_saves[i].size;
+			}
+		}
+		char cbuf[16], sbuf[32];
+		snprintf(cbuf, sizeof(cbuf), "%d", cnt);
+		snprintf(sbuf, sizeof(sbuf), "%lld", sum);
+		const char *v[2] = { cbuf, sbuf };
+		pg_fill(out, 1, 2, v);
+		return 0;
+	}
+	if (strstr(sql, "SELECT size FROM fracital_game_saves") != NULL) {
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active && strcmp(e->game_saves[i].key, params[1]) == 0) {
+				char sbuf[32];
+				snprintf(sbuf, sizeof(sbuf), "%d", e->game_saves[i].size);
+				const char *v[1] = { sbuf };
+				pg_fill(out, 1, 1, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_game_saves") != NULL) {
+		int slot = -1;
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active && strcmp(e->game_saves[i].key, params[1]) == 0) {
+				slot = (int)i;
+				break;
+			}
+			if (!e->game_saves[i].active && slot < 0) slot = (int)i;
+		}
+		assert(slot >= 0);
+		e->game_saves[slot].active = 1;
+		snprintf(e->game_saves[slot].key, sizeof(e->game_saves[slot].key), "%s", params[1]);
+		snprintf(e->game_saves[slot].title, sizeof(e->game_saves[slot].title), "%s", params[2]);
+		snprintf(e->game_saves[slot].hash, sizeof(e->game_saves[slot].hash), "%s", params[3]);
+		snprintf(e->game_saves[slot].data, sizeof(e->game_saves[slot].data), "%s", params[4]);
+		e->game_saves[slot].size = atoi(params[5]);
+		const char *v[1] = { "2026-12-16T01:00:00Z" };
+		pg_fill(out, 1, 1, v);
+		return 0;
+	}
+	if (strstr(sql, "SELECT title, hash, data, updated_at::text FROM fracital_game_saves") != NULL) {
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active && strcmp(e->game_saves[i].key, params[1]) == 0) {
+				const char *v[4] = {
+					e->game_saves[i].title, e->game_saves[i].hash,
+					e->game_saves[i].data, "2026-12-16T01:00:00Z"
+				};
+				pg_fill(out, 1, 4, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_game_saves") != NULL) {
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active && strcmp(e->game_saves[i].key, params[1]) == 0) {
+				e->game_saves[i].active = 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_game_saves") != NULL) {
+		const char *vals[5 * 8];
+		char sizes[8][32];
+		size_t n = 0;
+		for (size_t i = 0; i < 8; i++) {
+			if (e->game_saves[i].active) {
+				snprintf(sizes[n], sizeof(sizes[n]), "%d", e->game_saves[i].size);
+				vals[n * 5 + 0] = e->game_saves[i].key;
+				vals[n * 5 + 1] = e->game_saves[i].title;
+				vals[n * 5 + 2] = e->game_saves[i].hash;
+				vals[n * 5 + 3] = sizes[n];
+				vals[n * 5 + 4] = "2026-12-16T01:00:00Z";
+				n++;
+			}
+		}
+		if (n > 0) pg_fill(out, n, 5, vals);
+		return 0;
+	}
+
+	/* Saved items, artists, track feedback, comment actions, feedback votes. */
+	if (strstr(sql, "INSERT INTO fracital_saved_items") != NULL) {
+		snprintf(e->saved_item_id, sizeof(e->saved_item_id), "%s", params[2]);
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_saved_items") != NULL) {
+		e->saved_item_id[0] = '\0';
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_saved_artists") != NULL) {
+		snprintf(e->saved_artist_id, sizeof(e->saved_artist_id), "%s", params[1]);
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_saved_artists") != NULL) {
+		e->saved_artist_id[0] = '\0';
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_track_feedback") != NULL) {
+		snprintf(e->feedback_key, sizeof(e->feedback_key), "%s", params[1]);
+		e->feedback_score = atoi(params[2]);
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_track_feedback") != NULL) {
+		e->feedback_key[0] = '\0';
+		e->feedback_score = 0;
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_track_feedback") != NULL && strstr(sql, "COUNT(*)") == NULL) {
+		if (e->feedback_key[0]) {
+			char sc[8];
+			snprintf(sc, sizeof(sc), "%d", e->feedback_score);
+			const char *v[3] = { e->feedback_key, sc, "{\"id\":\"t1\",\"title\":\"Song\",\"artist\":\"Art\"}" };
+			pg_fill(out, 1, 3, v);
+		}
+		return 0;
+	}
+	if (strstr(sql, "UPDATE fracital_comments SET body = $3") != NULL) {
+		long long cid = strtoll(params[0], NULL, 10);
+		for (size_t i = 0; i < 16; i++) {
+			if (e->comments[i].active && e->comments[i].id == cid &&
+			    strcmp(e->comments[i].user_id, params[1]) == 0) {
+				snprintf(e->comments[i].body, sizeof(e->comments[i].body), "%s", params[2]);
+				const char *v[4] = { params[0], e->comments[i].body, "2026-12-16T06:00:00Z", "2026-12-16T06:05:00Z" };
+				pg_fill(out, 1, 4, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_comments WHERE id =") != NULL) {
+		long long cid = strtoll(params[0], NULL, 10);
+		for (size_t i = 0; i < 16; i++) {
+			if (e->comments[i].active && e->comments[i].id == cid) {
+				e->comments[i].active = 0;
+				const char *v[1] = { params[0] };
+				pg_fill(out, 1, 1, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+	if (strstr(sql, "INSERT INTO fracital_comment_reports") != NULL) {
+		const char *v[1] = { params[0] };
+		pg_fill(out, 1, 1, v);
+		return 0;
+	}
+	if (strstr(sql, "FROM fracital_feature_request_votes") != NULL &&
+	    strstr(sql, "SELECT COUNT(*)") != NULL) {
+		const char *v[1] = { "3" };
+		pg_fill(out, 1, 1, v);
+		return 0;
+	}
+	if (strstr(sql, "DELETE FROM fracital_feature_requests WHERE id =") != NULL) {
+		const char *v[1] = { params[0] };
+		pg_fill(out, 1, 1, v);
 		return 0;
 	}
 
@@ -640,6 +942,11 @@ int main(void) {
 	snprintf(env.session_token, sizeof(env.session_token), "tok_valid_session_abc123");
 	snprintf(env.bio, sizeof(env.bio), "Proxy dev");
 	snprintf(env.banner_color, sizeof(env.banner_color), "#fb74fe");
+	snprintf(env.hidden, sizeof(env.hidden), "[]");
+	snprintf(env.interests, sizeof(env.interests), "[]");
+	snprintf(env.links, sizeof(env.links), "[]");
+	env.history_enabled = 1;
+	env.history_count = 12;
 	snprintf(env.customer_id, sizeof(env.customer_id), "cus_test_1");
 
 	hw_app_pg_ops pg_ops = { .exec_params = mock_pg_exec };
@@ -774,18 +1081,43 @@ int main(void) {
 	assert(strstr((const char *)resp.body, "Updated bio") == NULL);
 	free_resp(&resp);
 
-	/* 7. Authenticated /api/me/playlists POST / GET / DELETE. */
+	/* 7. Authenticated /api/me/playlists POST / PATCH / tracks / GET / DELETE. */
 	assert(do_http(mod, st, "POST", "/api/me/playlists", NULL,
 	               "{\"name\":\"Late Night Synth\"}", auth_hdr, 1, &resp) == 1);
 	assert(resp.status == 201);
+	char *pl_obj = NULL;
+	size_t pl_obj_len = 0;
+	assert(fb_json_get_raw_alloc((const char *)resp.body, "playlist", &pl_obj, &pl_obj_len, 1024) == 1);
 	char pid[64] = { 0 };
-	assert(fb_json_get_string((const char *)resp.body, "id", pid, sizeof(pid)) == 1);
+	assert(fb_json_get_string(pl_obj, "id", pid, sizeof(pid)) == 1);
+	free(pl_obj);
 	assert(pid[0] != '\0');
 	free_resp(&resp);
 
+	{
+		char tr_path[160], tr_del_path[160];
+		snprintf(tr_path, sizeof(tr_path), "/api/me/playlists/%s", pid);
+		assert(do_http(mod, st, "PATCH", tr_path, NULL, "{\"name\":\"Renamed Synth\"}", auth_hdr, 1, &resp) == 1);
+		assert(resp.status == 200);
+		free_resp(&resp);
+
+		snprintf(tr_path, sizeof(tr_path), "/api/me/playlists/%s/tracks", pid);
+		assert(do_http(mod, st, "PUT", tr_path, NULL,
+		               "{\"data\":{\"id\":\"tr-99\",\"title\":\"Resonance\",\"artist\":\"HOME\"}}",
+		               auth_hdr, 1, &resp) == 1);
+		assert(resp.status == 200);
+		assert(strstr((const char *)resp.body, "\"added\":true") != NULL);
+		free_resp(&resp);
+
+		snprintf(tr_del_path, sizeof(tr_del_path), "/api/me/playlists/%s/tracks/tr-99", pid);
+		assert(do_http(mod, st, "DELETE", tr_del_path, NULL, NULL, auth_hdr, 1, &resp) == 1);
+		assert(resp.status == 200);
+		free_resp(&resp);
+	}
+
 	assert(do_http(mod, st, "GET", "/api/me/playlists", NULL, NULL, auth_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
-	assert(strstr((const char *)resp.body, "Late Night Synth") != NULL);
+	assert(strstr((const char *)resp.body, "Renamed Synth") != NULL);
 	free_resp(&resp);
 
 	char pl_path[128];
@@ -1014,6 +1346,188 @@ int main(void) {
 
 	assert(do_http(mod, st, "GET", "/api/me/promos", NULL, NULL, auth_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
+	free_resp(&resp);
+
+	/* 16. Upgraded JSON parser: nested JSON-in-JSON strings and unicode escapes must not collide with top-level keys. */
+	{
+		const char *nested = "{\"data\":\"{\\\"v\\\":1,\\\"title\\\":\\\"Nested\\\",\\\"nestedBool\\\":false}\","
+		                     "\"title\":\"Real\\\\nTitle \\u2605\",\"bool\":true,\"num\":42,\"nul\":null}";
+		char out_title[128] = { 0 };
+		assert(fb_json_get_string(nested, "title", out_title, sizeof(out_title)) == 1);
+		assert(strstr(out_title, "Real") != NULL);
+		assert(strstr(out_title, "Nested") == NULL);
+		assert(fb_json_get_bool(nested, "nestedBool", -1) == -1);
+		assert(fb_json_get_bool(nested, "bool", 0) == 1);
+		int64_t num = 0;
+		assert(fb_json_get_int64(nested, "num", &num) == 1 && num == 42);
+		assert(fb_json_is_null(nested, "nul") == 1);
+	}
+
+	/* 17. Media HEAD support and no duplicate X-Content-Type-Options header. */
+	assert(do_http(mod, st, "HEAD", "/api/artist-media/av1", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "image/png") == 0);
+	assert(resp.body_len == 0);
+	for (size_t i = 0; i < resp.extra_header_count; i++) {
+		assert(strncasecmp(resp.extra_headers[i], "X-Content-Type-Options", 22) != 0);
+	}
+	free_resp(&resp);
+
+	/* 18. Game saves PUT / GET / DELETE and validation. */
+	assert(do_http(mod, st, "PUT", "/api/me/game-saves/factory-balls", NULL,
+	               "{\"title\":\"Factory Balls\",\"hash\":\"h2-abc\",\"data\":\"{\\\"v\\\":1,\\\"ls\\\":{\\\"level\\\":\\\"3\\\"}}\"}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"ok\":true") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/game-saves/factory-balls", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"title\":\"Factory Balls\"") != NULL);
+	assert(strstr((const char *)resp.body, "level") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/game-saves/factory-balls", NULL,
+	               "{\"title\":\"Factory Balls\",\"hash\":\"h2-abc\",\"data\":\"{\\\"bad\\\":1}\"}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 400);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "DELETE", "/api/me/game-saves/factory-balls", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/game-saves/factory-balls", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 404);
+	free_resp(&resp);
+
+	/* 19. History backup enable/disable & PUT merge. */
+	assert(do_http(mod, st, "PUT", "/api/me/history-backup/enabled", NULL,
+	               "{\"enabled\":false}", auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"enabled\":false") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/history-backup", NULL,
+	               "{\"visits\":[],\"tombstones\":{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 403);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/history-backup/enabled", NULL,
+	               "{\"enabled\":true}", auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/history-backup", NULL,
+	               "{\"visits\":[{\"id\":\"v1\",\"url\":\"https://example.com\",\"title\":\"Example\",\"at\":100}],\"tombstones\":{\"ids\":[],\"ranges\":[],\"clearedBefore\":0}}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"enabled\":true") != NULL);
+	free_resp(&resp);
+
+	/* 20. Profile name/username/image + public-profile hidden/interests/links + avatar & banner uploads. */
+	assert(do_http(mod, st, "PUT", "/api/me/profile", NULL,
+	               "{\"name\":\"Vida Updated\",\"username\":\"vida.new\",\"image\":null}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(env.user_name, "Vida Updated") == 0);
+	assert(strcmp(env.user_username, "vida.new") == 0);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/profile", NULL,
+	               "{\"username\":\"takenname\"}", auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 409);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/public-profile", NULL,
+	               "{\"bio\":\"Hello!\",\"hidden\":[\"stats\"],\"interests\":[{\"kind\":\"music\",\"name\":\"Daft Punk\"}],\"links\":[\"github.com/vida\"]}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"hidden\":[\"stats\"]") != NULL);
+	assert(strstr((const char *)resp.body, "Daft Punk") != NULL);
+	assert(strstr((const char *)resp.body, "https://github.com/vida") != NULL);
+	free_resp(&resp);
+
+	{
+		hw_app_http_req breq;
+		static const uint8_t png_bytes[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+		static const uint8_t bad_bytes[6] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
+
+		memset(&breq, 0, sizeof(breq));
+		breq.method = "POST";
+		breq.path = "/api/me/avatar";
+		breq.host = "fracit.al";
+		breq.headers = auth_hdr;
+		breq.header_count = 1;
+		breq.body = png_bytes;
+		breq.body_len = sizeof(png_bytes);
+		memset(&resp, 0, sizeof(resp));
+		assert(mod->on_http(st, &breq, &resp) == 1);
+		assert(resp.status == 200);
+		assert(strstr((const char *)resp.body, "\"url\":\"/api/artist-media/") != NULL);
+		free_resp(&resp);
+
+		breq.body = bad_bytes;
+		breq.body_len = sizeof(bad_bytes);
+		memset(&resp, 0, sizeof(resp));
+		assert(mod->on_http(st, &breq, &resp) == 1);
+		assert(resp.status == 415);
+		free_resp(&resp);
+
+		breq.path = "/api/me/public-profile/banner";
+		breq.body = png_bytes;
+		breq.body_len = sizeof(png_bytes);
+		memset(&resp, 0, sizeof(resp));
+		assert(mod->on_http(st, &breq, &resp) == 1);
+		assert(resp.status == 200);
+		assert(strstr((const char *)resp.body, "/api/profile-media/") != NULL);
+		free_resp(&resp);
+
+		assert(do_http(mod, st, "DELETE", "/api/me/public-profile/banner", NULL, NULL, auth_hdr, 1, &resp) == 1);
+		assert(resp.status == 200);
+		assert(strstr((const char *)resp.body, "\"banner\":null") != NULL);
+		free_resp(&resp);
+	}
+
+	/* 21. Saved items, saved artists, music feedback vs POST feature requests, follows, /api/me/chat, /api/promo. */
+	assert(do_http(mod, st, "PUT", "/api/me/saved/track/tr-1", NULL,
+	               "{\"data\":{\"id\":\"tr-1\",\"title\":\"Song\",\"artist\":\"Art\"}}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(env.saved_item_id, "tr-1") == 0);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/artists/art-1", NULL,
+	               "{\"name\":\"Art\",\"picture\":\"\"}", auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(env.saved_artist_id, "art-1") == 0);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "PUT", "/api/me/feedback", NULL,
+	               "{\"key\":\"art|song\",\"score\":1,\"data\":{\"id\":\"t1\",\"title\":\"Song\",\"artist\":\"Art\"}}",
+	               auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/feedback", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"liked\":[") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "POST", "/api/me/follows/usr-other", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(env.followed_count == 1);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/me/chat", NULL, NULL, auth_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"email_verified\":true") != NULL);
+	free_resp(&resp);
+
+	assert(do_http(mod, st, "GET", "/api/promo", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"promo\":null") != NULL);
 	free_resp(&resp);
 
 	mod->destroy(st);

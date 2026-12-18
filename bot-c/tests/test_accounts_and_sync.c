@@ -182,6 +182,33 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 		return 0;
 	}
 
+	if (strstr(sql, "SELECT password FROM \"account\"") != NULL) {
+		assert(nparams == 1);
+		fake_user_row *u = find_user_by_id(e, params[0]);
+		if (u && u->pw_hash[0]) {
+			const char *v[1] = { u->pw_hash };
+			pg_make_result(out, 1, 1, v);
+		}
+		return 0;
+	}
+
+	if (strstr(sql, "UPDATE \"account\" SET password =") != NULL) {
+		assert(nparams == 2);
+		fake_user_row *u = find_user_by_id(e, params[0]);
+		if (u) snprintf(u->pw_hash, sizeof(u->pw_hash), "%s", params[1]);
+		return 0;
+	}
+
+	if (strstr(sql, "SELECT 1 FROM \"account\"") != NULL) {
+		assert(nparams == 1);
+		fake_user_row *u = find_user_by_id(e, params[0]);
+		if (u && u->pw_hash[0]) {
+			const char *v[1] = { "1" };
+			pg_make_result(out, 1, 1, v);
+		}
+		return 0;
+	}
+
 	if (strstr(sql, "SELECT COUNT(*) FROM \"account\"") != NULL) {
 		assert(nparams == 1);
 		fake_user_row *u = find_user_by_id(e, params[0]);
@@ -242,6 +269,10 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 				e->sessions[i].active = 0;
 			}
 		}
+		return 0;
+	}
+
+	if (strstr(sql, "DELETE FROM \"session\" WHERE \"userId\" = $1") != NULL) {
 		return 0;
 	}
 
@@ -795,6 +826,40 @@ static void test_http_accounts_and_presence(void) {
 	req.body_len = strlen(login_bad);
 	assert(mod->on_http(st, &req, &resp) == 1);
 	assert(resp.status == 401);
+	resp_cleanup(&resp);
+
+	/* 9b. POST /api/auth/change-password & POST /api/me/password */
+	const char *chg_body = "{\"currentPassword\":\"supersecret123\",\"newPassword\":\"newsecret456\",\"revokeOtherSessions\":true}";
+	memset(&req, 0, sizeof(req));
+	req.method = "POST";
+	req.path = "/api/auth/change-password";
+	req.headers = cookie_hdrs;
+	req.header_count = 1;
+	req.body = (const uint8_t *)chg_body;
+	req.body_len = strlen(chg_body);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	resp_cleanup(&resp);
+
+	/* Already has password -> POST /api/me/password returns 400. */
+	const char *set_pw_body = "{\"newPassword\":\"anotherpass123\"}";
+	req.path = "/api/me/password";
+	req.body = (const uint8_t *)set_pw_body;
+	req.body_len = strlen(set_pw_body);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 400);
+	resp_cleanup(&resp);
+
+	/* Login with new password succeeds. */
+	const char *login_new = "{\"email\":\"vida@fracit.al\",\"password\":\"newsecret456\"}";
+	memset(&req, 0, sizeof(req));
+	req.method = "POST";
+	req.path = "/api/auth/login";
+	req.body = (const uint8_t *)login_new;
+	req.body_len = strlen(login_new);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	extract_set_cookie_pair(&resp, session_cookie, sizeof(session_cookie));
 	resp_cleanup(&resp);
 
 	/* 10. POST /api/auth/logout -> clears session, subsequent /me returns 401 */

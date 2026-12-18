@@ -412,55 +412,321 @@ int fb_query_param(const char *qs, const char *key, char *out, size_t out_cap) {
 	return 0;
 }
 
-int fb_json_get_string(const char *json, const char *key, char *out, size_t out_cap) {
-	if (!json || !key || !out || out_cap == 0) return 0;
-	out[0] = '\0';
-	char pat[96];
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	const char *p = json;
-	while ((p = strstr(p, pat)) != NULL) {
-		p += strlen(pat);
-		while (*p && isspace((unsigned char)*p)) p++;
-		if (*p != ':') continue;
-		p++;
-		while (*p && isspace((unsigned char)*p)) p++;
-		if (*p != '"') return 0;
-		p++;
-		size_t n = 0;
-		while (*p && *p != '"' && n + 1 < out_cap) {
-			if (*p == '\\' && p[1]) {
-				p++;
-				if (*p == 'n') out[n++] = '\n';
-				else if (*p == 'r') out[n++] = '\r';
-				else if (*p == 't') out[n++] = '\t';
-				else out[n++] = *p;
-				p++;
-			} else {
-				out[n++] = *p++;
-			}
+static const char *skip_json_ws(const char *p) {
+	while (p && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) p++;
+	return p;
+}
+
+static const char *skip_json_string(const char *p) {
+	if (!p || *p != '"') return NULL;
+	p++;
+	while (*p) {
+		if (*p == '\\') {
+			if (!p[1]) return NULL;
+			p += 2;
+		} else if (*p == '"') {
+			return p + 1;
+		} else {
+			p++;
 		}
-		out[n] = '\0';
+	}
+	return NULL;
+}
+
+static const char *skip_json_value(const char *p) {
+	p = skip_json_ws(p);
+	if (!p || !*p) return NULL;
+	if (*p == '"') return skip_json_string(p);
+	if (*p == '{' || *p == '[') {
+		char open = *p;
+		char close = (open == '{') ? '}' : ']';
+		int depth = 0;
+		while (*p) {
+			if (*p == '"') {
+				p = skip_json_string(p);
+				if (!p) return NULL;
+				continue;
+			}
+			if (*p == open) {
+				depth++;
+			} else if (*p == close) {
+				depth--;
+				if (depth == 0) return p + 1;
+			}
+			p++;
+		}
+		return NULL;
+	}
+	const char *start = p;
+	while (*p && *p != ',' && *p != '}' && *p != ']' &&
+	       *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
+		p++;
+	}
+	return (p > start) ? p : NULL;
+}
+
+static int parse_hex4(const char *p, uint32_t *out) {
+	uint32_t v = 0;
+	for (int i = 0; i < 4; i++) {
+		unsigned char c = (unsigned char)p[i];
+		uint32_t d;
+		if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
+		else if (c >= 'a' && c <= 'f') d = (uint32_t)(10 + c - 'a');
+		else if (c >= 'A' && c <= 'F') d = (uint32_t)(10 + c - 'A');
+		else return -1;
+		v = (v << 4) | d;
+	}
+	*out = v;
+	return 0;
+}
+
+static size_t append_utf8(uint32_t cp, char *dst, size_t dst_cap, size_t pos) {
+	if (cp <= 0x7FUL) {
+		if (dst && pos + 1 < dst_cap) dst[pos] = (char)cp;
 		return 1;
+	} else if (cp <= 0x7FFUL) {
+		if (dst && pos + 2 < dst_cap) {
+			dst[pos] = (char)(0xC0U | (cp >> 6));
+			dst[pos + 1] = (char)(0x80U | (cp & 0x3FU));
+		}
+		return 2;
+	} else if (cp <= 0xFFFFUL) {
+		if (dst && pos + 3 < dst_cap) {
+			dst[pos] = (char)(0xE0U | (cp >> 12));
+			dst[pos + 1] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+			dst[pos + 2] = (char)(0x80U | (cp & 0x3FU));
+		}
+		return 3;
+	} else if (cp <= 0x10FFFFUL) {
+		if (dst && pos + 4 < dst_cap) {
+			dst[pos] = (char)(0xF0U | (cp >> 18));
+			dst[pos + 1] = (char)(0x80U | ((cp >> 12) & 0x3FU));
+			dst[pos + 2] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+			dst[pos + 3] = (char)(0x80U | (cp & 0x3FU));
+		}
+		return 4;
 	}
 	return 0;
 }
 
+/*
+ * Decodes a JSON string token [tok_start, tok_end) (including outer quotes).
+ * When dst != NULL, writes up to dst_cap - 1 bytes and NUL-terminates.
+ * Returns total decoded byte length via *decoded_len_out (if non-NULL).
+ * Returns 0 on success, -1 on malformed token.
+ */
+static int decode_json_string_token(const char *tok_start, const char *tok_end,
+                                    char *dst, size_t dst_cap, size_t *decoded_len_out) {
+	if (!tok_start || !tok_end || tok_end - tok_start < 2 ||
+	    *tok_start != '"' || tok_end[-1] != '"') {
+		return -1;
+	}
+	const char *p = tok_start + 1;
+	const char *end = tok_end - 1;
+	size_t n = 0;
+
+	while (p < end) {
+		unsigned char c = (unsigned char)*p;
+		if (c == '\\') {
+			p++;
+			if (p >= end) return -1;
+			char esc = *p++;
+			char simple = 0;
+			if (esc == '"' || esc == '\\' || esc == '/') simple = esc;
+			else if (esc == 'b') simple = '\b';
+			else if (esc == 'f') simple = '\f';
+			else if (esc == 'n') simple = '\n';
+			else if (esc == 'r') simple = '\r';
+			else if (esc == 't') simple = '\t';
+			if (simple != 0 || esc == '"' || esc == '\\' || esc == '/') {
+				if (dst && n + 1 < dst_cap) dst[n] = simple;
+				n++;
+			} else if (esc == 'u') {
+				uint32_t cp = 0;
+				if (p + 4 > end || parse_hex4(p, &cp) != 0) return -1;
+				p += 4;
+				if (cp >= 0xD800U && cp <= 0xDBFFU) {
+					if (p + 6 <= end && p[0] == '\\' && p[1] == 'u') {
+						uint32_t lo = 0;
+						if (parse_hex4(p + 2, &lo) == 0 && lo >= 0xDC00U && lo <= 0xDFFFU) {
+							p += 6;
+							cp = 0x10000U + (((cp - 0xD800U) << 10) | (lo - 0xDC00U));
+						} else {
+							cp = 0xFFFDU;
+						}
+					} else {
+						cp = 0xFFFDU;
+					}
+				} else if (cp >= 0xDC00U && cp <= 0xDFFFU) {
+					cp = 0xFFFDU;
+				}
+				n += append_utf8(cp, dst, dst_cap, n);
+			} else {
+				if (dst && n + 1 < dst_cap) dst[n] = esc;
+				n++;
+			}
+		} else {
+			if (dst && n + 1 < dst_cap) dst[n] = (char)c;
+			n++;
+			p++;
+		}
+	}
+	if (dst && dst_cap > 0) {
+		size_t term = (n < dst_cap) ? n : (dst_cap - 1);
+		dst[term] = '\0';
+	}
+	if (decoded_len_out) *decoded_len_out = n;
+	return 0;
+}
+
+int fb_json_find_field(const char *json, const char *key,
+                       const char **val_start, const char **val_end) {
+	if (val_start) *val_start = NULL;
+	if (val_end) *val_end = NULL;
+	if (!json || !key) return 0;
+
+	const char *p = skip_json_ws(json);
+	if (!p || *p != '{') return 0;
+	p = skip_json_ws(p + 1);
+	if (!p || *p == '}') return 0;
+
+	size_t target_len = strlen(key);
+	while (*p) {
+		p = skip_json_ws(p);
+		if (*p == '}') return 0;
+		if (*p != '"') return 0;
+		const char *k_start = p;
+		const char *k_end = skip_json_string(k_start);
+		if (!k_end) return 0;
+
+		int key_match = 0;
+		/* Fast path for keys without escapes; fallback to decoded compare if escaped. */
+		if (memchr(k_start + 1, '\\', (size_t)(k_end - k_start - 2)) == NULL) {
+			size_t klen = (size_t)(k_end - k_start - 2);
+			if (klen == target_len && memcmp(k_start + 1, key, target_len) == 0) {
+				key_match = 1;
+			}
+		} else if (target_len < 128) {
+			char kbuf[128];
+			size_t dklen = 0;
+			if (decode_json_string_token(k_start, k_end, kbuf, sizeof(kbuf), &dklen) == 0 &&
+			    dklen == target_len && memcmp(kbuf, key, target_len) == 0) {
+				key_match = 1;
+			}
+		}
+
+		p = skip_json_ws(k_end);
+		if (*p != ':') return 0;
+		p = skip_json_ws(p + 1);
+		if (!*p) return 0;
+
+		const char *v_start = p;
+		const char *v_end = skip_json_value(v_start);
+		if (!v_end) return 0;
+
+		if (key_match) {
+			if (val_start) *val_start = v_start;
+			if (val_end) *val_end = v_end;
+			return 1;
+		}
+
+		p = skip_json_ws(v_end);
+		if (*p == ',') {
+			p++;
+			continue;
+		}
+		if (*p == '}') return 0;
+		return 0;
+	}
+	return 0;
+}
+
+int fb_json_get_string(const char *json, const char *key, char *out, size_t out_cap) {
+	if (!json || !key || !out || out_cap == 0) return 0;
+	out[0] = '\0';
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return 0;
+	if (!vs || *vs != '"') return 0;
+	return (decode_json_string_token(vs, ve, out, out_cap, NULL) == 0) ? 1 : 0;
+}
+
+int fb_json_get_string_alloc(const char *json, const char *key,
+                             char **out_buf, size_t *out_len, size_t max_len) {
+	if (out_buf) *out_buf = NULL;
+	if (out_len) *out_len = 0;
+	if (!json || !key || !out_buf) return 0;
+
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return 0;
+	if (!vs || *vs != '"') return 0;
+
+	size_t dlen = 0;
+	if (decode_json_string_token(vs, ve, NULL, 0, &dlen) != 0) return 0;
+	if (max_len > 0 && dlen > max_len) return -1;
+
+	char *buf = malloc(dlen + 1);
+	if (!buf) return -1;
+	if (decode_json_string_token(vs, ve, buf, dlen + 1, &dlen) != 0) {
+		free(buf);
+		return 0;
+	}
+	*out_buf = buf;
+	if (out_len) *out_len = dlen;
+	return 1;
+}
+
+int fb_json_get_raw_alloc(const char *json, const char *key,
+                          char **out_buf, size_t *out_len, size_t max_len) {
+	if (out_buf) *out_buf = NULL;
+	if (out_len) *out_len = 0;
+	if (!json || !key || !out_buf) return 0;
+
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return 0;
+	size_t rlen = (size_t)(ve - vs);
+	if (max_len > 0 && rlen > max_len) return -1;
+
+	char *buf = malloc(rlen + 1);
+	if (!buf) return -1;
+	memcpy(buf, vs, rlen);
+	buf[rlen] = '\0';
+	*out_buf = buf;
+	if (out_len) *out_len = rlen;
+	return 1;
+}
+
+int fb_json_get_int64(const char *json, const char *key, int64_t *out) {
+	if (!json || !key || !out) return 0;
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return 0;
+	size_t len = (size_t)(ve - vs);
+	if (len == 0 || len >= 32) return 0;
+	char buf[32];
+	memcpy(buf, vs, len);
+	buf[len] = '\0';
+	if (buf[0] != '-' && !isdigit((unsigned char)buf[0])) return 0;
+	char *end = NULL;
+	long long v = strtoll(buf, &end, 10);
+	if (end != buf + len) return 0;
+	*out = (int64_t)v;
+	return 1;
+}
+
 int fb_json_get_bool(const char *json, const char *key, int fallback) {
 	if (!json || !key) return fallback;
-	char pat[96];
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	const char *p = json;
-	while ((p = strstr(p, pat)) != NULL) {
-		p += strlen(pat);
-		while (*p && isspace((unsigned char)*p)) p++;
-		if (*p != ':') continue;
-		p++;
-		while (*p && isspace((unsigned char)*p)) p++;
-		if (strncmp(p, "true", 4) == 0) return 1;
-		if (strncmp(p, "false", 5) == 0) return 0;
-		return fallback;
-	}
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return fallback;
+	size_t len = (size_t)(ve - vs);
+	if (len == 4 && strncmp(vs, "true", 4) == 0) return 1;
+	if (len == 5 && strncmp(vs, "false", 5) == 0) return 0;
 	return fallback;
+}
+
+int fb_json_is_null(const char *json, const char *key) {
+	if (!json || !key) return 0;
+	const char *vs = NULL, *ve = NULL;
+	if (!fb_json_find_field(json, key, &vs, &ve)) return 0;
+	return (ve - vs == 4 && strncmp(vs, "null", 4) == 0) ? 1 : 0;
 }
 
 /* ---- HMR state export / restore ---- */

@@ -74,6 +74,7 @@ add_library(fracital_bot_features SHARED
     src/module/browser_auth.c
     src/module/discord_sync.c
     src/module/fracital_api.c
+    src/module/fracital_account_data.c
     src/module/feature_entry.c
 )
 

@@ -749,6 +749,333 @@ static int handle_store_get(fb_mod_state *st, const char *id_or_slug, hw_app_htt
 
 /* ---- 4. GET /api/profiles/<handle> & GET/PATCH /api/me/profile ---- */
 
+static int is_profile_section(const char *s) {
+	static const char *const k_sections[] = {
+		"comments", "artists", "stats", "playlists",
+		"listening", "playing", "discord", "lastfm", "store"
+	};
+	for (size_t i = 0; i < sizeof(k_sections) / sizeof(k_sections[0]); i++) {
+		if (strcmp(s, k_sections[i]) == 0) return 1;
+	}
+	return 0;
+}
+
+static int is_reserved_username(const char *s) {
+	static const char *const k_reserved[] = {
+		"admin", "admins", "fracital", "support", "help", "staff", "mod",
+		"moderator", "official", "system", "root", "api", "artists",
+		"artist", "null", "undefined", "me", "user"
+	};
+	for (size_t i = 0; i < sizeof(k_reserved) / sizeof(k_reserved[0]); i++) {
+		if (strcmp(s, k_reserved[i]) == 0) return 1;
+	}
+	return 0;
+}
+
+static int is_valid_username_str(const char *s) {
+	if (!s) return 0;
+	size_t n = strlen(s);
+	if (n < 3 || n > 30) return 0;
+	for (size_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)s[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.')) return 0;
+	}
+	return 1;
+}
+
+static const char *api_skip_ws(const char *p) {
+	while (p && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) p++;
+	return p;
+}
+
+static const char *api_skip_str(const char *p) {
+	if (!p || *p != '"') return NULL;
+	p++;
+	while (*p) {
+		if (*p == '\\') {
+			if (!p[1]) return NULL;
+			p += 2;
+		} else if (*p == '"') {
+			return p + 1;
+		} else {
+			p++;
+		}
+	}
+	return NULL;
+}
+
+static const char *api_skip_obj(const char *p) {
+	if (!p || *p != '{') return NULL;
+	int depth = 0;
+	while (*p) {
+		if (*p == '"') {
+			p = api_skip_str(p);
+			if (!p) return NULL;
+			continue;
+		}
+		if (*p == '{') depth++;
+		else if (*p == '}') {
+			depth--;
+			if (depth == 0) return p + 1;
+		}
+		p++;
+	}
+	return NULL;
+}
+
+static int decode_simple_json_str(const char *start, const char *end, char *out, size_t cap) {
+	if (!start || !end || end - start < 2 || *start != '"' || end[-1] != '"') return -1;
+	const char *p = start + 1;
+	const char *lim = end - 1;
+	size_t n = 0;
+	while (p < lim) {
+		if (*p == '\\') {
+			p++;
+			if (p >= lim) return -1;
+			char c = *p++;
+			char mapped = c;
+			if (c == 'n') mapped = '\n';
+			else if (c == 'r') mapped = '\r';
+			else if (c == 't') mapped = '\t';
+			if (n + 1 >= cap) return -1;
+			out[n++] = mapped;
+		} else {
+			if (n + 1 >= cap) return -1;
+			out[n++] = *p++;
+		}
+	}
+	out[n] = '\0';
+	return 0;
+}
+
+static int normalize_hidden_array(const char *raw, char *out, size_t out_cap) {
+	const char *p = api_skip_ws(raw);
+	if (!p || *p != '[') return 0;
+	p = api_skip_ws(p + 1);
+	const char *seen[16];
+	size_t seen_count = 0;
+	char buf_items[16][32];
+
+	fb_strbuf sb;
+	sb_init(&sb, 128);
+	sb_append_n(&sb, "[", 1);
+	if (*p != ']') {
+		while (*p) {
+			p = api_skip_ws(p);
+			const char *se = api_skip_str(p);
+			if (!se) {
+				sb_free(&sb);
+				return 0;
+			}
+			char sec[32];
+			if (decode_simple_json_str(p, se, sec, sizeof(sec)) != 0 || !is_profile_section(sec)) {
+				sb_free(&sb);
+				return 0;
+			}
+			int dup = 0;
+			for (size_t i = 0; i < seen_count; i++) {
+				if (strcmp(seen[i], sec) == 0) {
+					dup = 1;
+					break;
+				}
+			}
+			if (!dup && seen_count < 16) {
+				snprintf(buf_items[seen_count], sizeof(buf_items[seen_count]), "%s", sec);
+				seen[seen_count] = buf_items[seen_count];
+				if (seen_count > 0) sb_append_n(&sb, ",", 1);
+				sb_append_json_str(&sb, sec);
+				seen_count++;
+			}
+			p = api_skip_ws(se);
+			if (*p == ',') {
+				p++;
+				continue;
+			}
+			if (*p == ']') break;
+			sb_free(&sb);
+			return 0;
+		}
+	}
+	sb_append_n(&sb, "]", 1);
+	if (sb.oom || sb.len >= out_cap) {
+		sb_free(&sb);
+		return 0;
+	}
+	memcpy(out, sb.data, sb.len + 1);
+	sb_free(&sb);
+	return 1;
+}
+
+static int normalize_interests_array(const char *raw, char *out, size_t out_cap) {
+	const char *p = api_skip_ws(raw);
+	if (!p || *p != '[') return 0;
+	p = api_skip_ws(p + 1);
+	char seen_keys[8][64];
+	size_t count = 0;
+
+	fb_strbuf sb;
+	sb_init(&sb, 256);
+	sb_append_n(&sb, "[", 1);
+	if (*p != ']') {
+		while (*p) {
+			p = api_skip_ws(p);
+			const char *oe = api_skip_obj(p);
+			if (!oe) {
+				sb_free(&sb);
+				return 0;
+			}
+			if (count >= 8) {
+				sb_free(&sb);
+				return 0;
+			}
+			size_t olen = (size_t)(oe - p);
+			if (olen >= 512) {
+				sb_free(&sb);
+				return 0;
+			}
+			char obj[512];
+			memcpy(obj, p, olen);
+			obj[olen] = '\0';
+
+			char kind[16] = { 0 }, name[64] = { 0 };
+			if (!fb_json_get_string(obj, "kind", kind, sizeof(kind)) ||
+			    !fb_json_get_string(obj, "name", name, sizeof(name))) {
+				sb_free(&sb);
+				return 0;
+			}
+			trim_inplace(name);
+			if ((strcmp(kind, "game") != 0 && strcmp(kind, "music") != 0) ||
+			    !name[0] || strlen(name) > 40) {
+				sb_free(&sb);
+				return 0;
+			}
+
+			char dkey[64];
+			snprintf(dkey, sizeof(dkey), "%s|", kind);
+			size_t dk = strlen(dkey);
+			for (size_t i = 0; name[i] && dk + 1 < sizeof(dkey); i++) {
+				dkey[dk++] = (char)tolower((unsigned char)name[i]);
+			}
+			dkey[dk] = '\0';
+
+			int dup = 0;
+			for (size_t i = 0; i < count; i++) {
+				if (strcmp(seen_keys[i], dkey) == 0) {
+					dup = 1;
+					break;
+				}
+			}
+			if (!dup) {
+				snprintf(seen_keys[count], sizeof(seen_keys[count]), "%s", dkey);
+				if (count > 0) sb_append_n(&sb, ",", 1);
+				sb_append(&sb, "{\"kind\":");
+				sb_append_json_str(&sb, kind);
+				sb_append(&sb, ",\"name\":");
+				sb_append_json_str(&sb, name);
+				sb_append_n(&sb, "}", 1);
+				count++;
+			}
+
+			p = api_skip_ws(oe);
+			if (*p == ',') {
+				p++;
+				continue;
+			}
+			if (*p == ']') break;
+			sb_free(&sb);
+			return 0;
+		}
+	}
+	sb_append_n(&sb, "]", 1);
+	if (sb.oom || sb.len >= out_cap) {
+		sb_free(&sb);
+		return 0;
+	}
+	memcpy(out, sb.data, sb.len + 1);
+	sb_free(&sb);
+	return 1;
+}
+
+static int normalize_links_array(const char *raw, char *out, size_t out_cap) {
+	const char *p = api_skip_ws(raw);
+	if (!p || *p != '[') return 0;
+	p = api_skip_ws(p + 1);
+	char seen[6][224];
+	size_t count = 0;
+
+	fb_strbuf sb;
+	sb_init(&sb, 256);
+	sb_append_n(&sb, "[", 1);
+	if (*p != ']') {
+		while (*p) {
+			p = api_skip_ws(p);
+			const char *se = api_skip_str(p);
+			if (!se || count >= 6) {
+				sb_free(&sb);
+				return 0;
+			}
+			char val[240];
+			if (decode_simple_json_str(p, se, val, sizeof(val)) != 0) {
+				sb_free(&sb);
+				return 0;
+			}
+			trim_inplace(val);
+			if (!val[0] || strlen(val) > 200) {
+				sb_free(&sb);
+				return 0;
+			}
+			char normalized[224];
+			if (strncasecmp(val, "https://", 8) == 0) {
+				snprintf(normalized, sizeof(normalized), "%s", val);
+			} else if (strstr(val, "://") != NULL || strncasecmp(val, "javascript:", 11) == 0 ||
+			           strncasecmp(val, "data:", 5) == 0) {
+				sb_free(&sb);
+				return 0;
+			} else {
+				snprintf(normalized, sizeof(normalized), "https://%s", val);
+			}
+			const char *host = normalized + 8;
+			const char *slash = strchr(host, '/');
+			size_t hlen = slash ? (size_t)(slash - host) : strlen(host);
+			if (hlen == 0 || memchr(host, '.', hlen) == NULL || strchr(normalized, ' ') != NULL) {
+				sb_free(&sb);
+				return 0;
+			}
+
+			int dup = 0;
+			for (size_t i = 0; i < count; i++) {
+				if (strcmp(seen[i], normalized) == 0) {
+					dup = 1;
+					break;
+				}
+			}
+			if (!dup) {
+				snprintf(seen[count], sizeof(seen[count]), "%s", normalized);
+				if (count > 0) sb_append_n(&sb, ",", 1);
+				sb_append_json_str(&sb, normalized);
+				count++;
+			}
+
+			p = api_skip_ws(se);
+			if (*p == ',') {
+				p++;
+				continue;
+			}
+			if (*p == ']') break;
+			sb_free(&sb);
+			return 0;
+		}
+	}
+	sb_append_n(&sb, "]", 1);
+	if (sb.oom || sb.len >= out_cap) {
+		sb_free(&sb);
+		return 0;
+	}
+	memcpy(out, sb.data, sb.len + 1);
+	sb_free(&sb);
+	return 1;
+}
+
 static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *req,
                                      const char *raw_handle, hw_app_http_resp *resp) {
 	const char *handle = raw_handle;
@@ -764,7 +1091,9 @@ static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *re
 	               "SELECT u.id, u.name, COALESCE(u.image, ''), u.\"createdAt\"::text, "
 	               "COALESCE(um.username, ''), (um.banned_at IS NOT NULL), "
 	               "COALESCE(p.bio, ''), COALESCE(p.banner, ''), COALESCE(p.banner_color, ''), "
-	               "COALESCE(p.private, false) "
+	               "COALESCE(p.private, false), COALESCE(to_json(p.hidden)::text, '[]'), "
+	               "COALESCE(p.interests::text, '[]'), COALESCE(to_json(p.links)::text, '[]'), "
+	               "COALESCE(p.banner_crop::text, 'null') "
 	               "FROM \"user\" u "
 	               "LEFT JOIN fracital_user_meta um ON um.user_id = u.id "
 	               "LEFT JOIN fracital_profiles p ON p.user_id = u.id "
@@ -784,27 +1113,39 @@ static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *re
 	char uid[FB_ID_MAX];
 	snprintf(uid, sizeof(uid), "%s", pg_cell(&res, 0, 0));
 	int is_private = parse_pg_bool(pg_cell(&res, 0, 9));
+	const char *raw_hidden = pg_cell(&res, 0, 10);
+	const char *raw_interests = pg_cell(&res, 0, 11);
+	const char *raw_links = pg_cell(&res, 0, 12);
+	const char *raw_crop = pg_cell(&res, 0, 13);
+	if (raw_hidden[0] != '[') raw_hidden = "[]";
+	if (raw_interests[0] != '[') raw_interests = "[]";
+	if (raw_links[0] != '[') raw_links = "[]";
+	if (raw_crop[0] != '{') raw_crop = "null";
 
 	fb_account_user viewer;
 	memset(&viewer, 0, sizeof(viewer));
 	int viewer_ok = (fb_accounts_authenticate_req(st->host, req, &viewer, NULL) == 1);
 	int own = (viewer_ok && strcmp(viewer.id, uid) == 0);
 
-	/* Follower/following counts. */
-	int followers = 0, following = 0;
-	const char *fp[1] = { uid };
+	/* Follower/following counts (+ whether viewer follows this profile). */
+	int followers = 0, following = 0, followed = 0;
+	const char *fp[2] = { uid, viewer_ok ? viewer.id : "" };
 	hw_app_pg_result fres;
 	if (fb_pg_exec(st->host,
 	               "SELECT (SELECT COUNT(*) FROM fracital_user_follows WHERE followee_id = $1), "
-	               "(SELECT COUNT(*) FROM fracital_user_follows WHERE follower_id = $1)",
-	               1, fp, &fres) == 0 && fres.row_count > 0) {
+	               "(SELECT COUNT(*) FROM fracital_user_follows WHERE follower_id = $1), "
+	               "EXISTS (SELECT 1 FROM fracital_user_follows WHERE follower_id = NULLIF($2, '') AND followee_id = $1)",
+	               2, fp, &fres) == 0 && fres.row_count > 0) {
 		followers = atoi(pg_cell(&fres, 0, 0));
 		following = atoi(pg_cell(&fres, 0, 1));
+		followed = parse_pg_bool(pg_cell(&fres, 0, 2));
 	}
 	fb_pg_result_free(&fres);
 
+	int comments_shown = (own || (!is_private && strstr(raw_hidden, "\"comments\"") == NULL)) ? 1 : 0;
+
 	fb_strbuf sb;
-	sb_init(&sb, 512);
+	sb_init(&sb, 1024);
 	sb_append(&sb, "{\"user\":{\"id\":");
 	sb_append_json_str(&sb, uid);
 	sb_append(&sb, ",\"name\":");
@@ -815,8 +1156,13 @@ static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *re
 	sb_append_json_str(&sb, pg_cell(&res, 0, 3));
 	sb_append(&sb, ",\"username\":");
 	sb_append_json_str_or_null(&sb, pg_cell(&res, 0, 4));
-	sb_appendf(&sb, "},\"own\":%s,\"private\":%s,\"followers\":%d,\"following\":%d",
-	           own ? "true" : "false", is_private ? "true" : "false", followers, following);
+	sb_appendf(&sb, "},\"own\":%s,\"private\":%s,\"followers\":%d,\"following\":%d,\"followed\":%s",
+	           own ? "true" : "false", is_private ? "true" : "false",
+	           followers, following, followed ? "true" : "false");
+	if (own) {
+		sb_append(&sb, ",\"hidden\":");
+		sb_append(&sb, raw_hidden);
+	}
 
 	if (!is_private || own) {
 		sb_append(&sb, ",\"bio\":");
@@ -825,6 +1171,13 @@ static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *re
 		sb_append_json_str_or_null(&sb, pg_cell(&res, 0, 7));
 		sb_append(&sb, ",\"bannerColor\":");
 		sb_append_json_str_or_null(&sb, pg_cell(&res, 0, 8));
+		sb_append(&sb, ",\"bannerCrop\":");
+		sb_append(&sb, raw_crop);
+		sb_append(&sb, ",\"interests\":");
+		sb_append(&sb, raw_interests);
+		sb_append(&sb, ",\"links\":");
+		sb_append(&sb, raw_links);
+		sb_appendf(&sb, ",\"artistPages\":[],\"comments\":%s", comments_shown ? "true" : "false");
 	}
 	sb_append_n(&sb, "}", 1);
 	fb_pg_result_free(&res);
@@ -904,13 +1257,150 @@ static int handle_me_profile_patch(fb_mod_state *st, const hw_app_http_req *req,
 	fb_account_user user;
 	if (!require_auth(st->host, req, resp, &user)) return 1;
 
-	char body[2048];
-	if (req_body_str(req, body, sizeof(body)) != 0 || !body[0]) {
+	if (!req->body || req->body_len == 0 || req->body_len > 65536) {
 		fb_http_set_json(resp, 400, "{\"error\":\"Invalid request body\"}");
 		return 1;
 	}
+	char *body = malloc(req->body_len + 1);
+	if (!body) {
+		fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
+		return 1;
+	}
+	memcpy(body, req->body, req->body_len);
+	body[req->body_len] = '\0';
 
-	/* Load existing profile so PATCH preserves unspecified fields. */
+	/* 1. Validate & apply account-level fields (name, username, image) when provided. */
+	const char *fs = NULL, *fe = NULL;
+	if (fb_json_find_field(body, "name", &fs, &fe)) {
+		char new_name[128] = { 0 };
+		if (!fb_json_get_string(body, "name", new_name, sizeof(new_name))) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Display name can't be empty\"}");
+			return 1;
+		}
+		trim_inplace(new_name);
+		if (!new_name[0]) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Display name can't be empty\"}");
+			return 1;
+		}
+		if (strlen(new_name) > 50) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Display name is too long\"}");
+			return 1;
+		}
+		const char *np[2] = { user.id, new_name };
+		hw_app_pg_result nres;
+		if (fb_pg_exec(st->host, "UPDATE \"user\" SET name = $2, \"updatedAt\" = NOW() WHERE id = $1",
+		               2, np, &nres) != 0) {
+			fb_pg_result_free(&nres);
+			free(body);
+			fb_http_set_json(resp, 500, "{\"error\":\"Failed to update display name\"}");
+			return 1;
+		}
+		fb_pg_result_free(&nres);
+		snprintf(user.name, sizeof(user.name), "%s", new_name);
+	}
+
+	if (fb_json_find_field(body, "username", &fs, &fe)) {
+		if (fb_json_is_null(body, "username")) {
+			char base[64];
+			unsigned char rbuf[2];
+			uint16_t rnum = 1000;
+			if (RAND_bytes(rbuf, 2) == 1) {
+				rnum = (uint16_t)(1000 + (((unsigned int)rbuf[0] << 8) | rbuf[1]) % 9000U);
+			}
+			snprintf(base, sizeof(base), "user%u", (unsigned int)rnum);
+			const char *up[2] = { user.id, base };
+			hw_app_pg_result ures;
+			(void)fb_pg_exec(
+				st->host,
+				"INSERT INTO fracital_user_meta (user_id, username) VALUES ($1, $2) "
+				"ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username",
+				2, up, &ures);
+			fb_pg_result_free(&ures);
+		} else {
+			char raw_un[64] = { 0 };
+			if (!fb_json_get_string(body, "username", raw_un, sizeof(raw_un))) {
+				free(body);
+				fb_http_set_json(resp, 400, "{\"error\":\"Usernames are 3-30 characters: letters, numbers, _ and .\"}");
+				return 1;
+			}
+			trim_inplace(raw_un);
+			for (size_t i = 0; raw_un[i]; i++) raw_un[i] = (char)tolower((unsigned char)raw_un[i]);
+			if (!is_valid_username_str(raw_un)) {
+				free(body);
+				fb_http_set_json(resp, 400, "{\"error\":\"Usernames are 3-30 characters: letters, numbers, _ and .\"}");
+				return 1;
+			}
+			if (is_reserved_username(raw_un)) {
+				free(body);
+				fb_http_set_json(resp, 409, "{\"error\":\"That username is reserved\"}");
+				return 1;
+			}
+			const char *tp[2] = { raw_un, user.id };
+			hw_app_pg_result tres;
+			if (fb_pg_exec(st->host,
+			               "SELECT 1 FROM fracital_user_meta WHERE lower(username) = $1 AND user_id <> $2 LIMIT 1",
+			               2, tp, &tres) != 0) {
+				fb_pg_result_free(&tres);
+				free(body);
+				fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+				return 1;
+			}
+			int taken = (tres.row_count > 0);
+			fb_pg_result_free(&tres);
+			if (taken) {
+				free(body);
+				fb_http_set_json(resp, 409, "{\"error\":\"That username is taken\"}");
+				return 1;
+			}
+			const char *up[2] = { user.id, raw_un };
+			hw_app_pg_result ures;
+			if (fb_pg_exec(
+				    st->host,
+				    "INSERT INTO fracital_user_meta (user_id, username) VALUES ($1, $2) "
+				    "ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username",
+				    2, up, &ures) != 0) {
+				fb_pg_result_free(&ures);
+				free(body);
+				fb_http_set_json(resp, 500, "{\"error\":\"Failed to update username\"}");
+				return 1;
+			}
+			fb_pg_result_free(&ures);
+		}
+	}
+
+	if (fb_json_find_field(body, "image", &fs, &fe)) {
+		if (fb_json_is_null(body, "image")) {
+			const char *ip[1] = { user.id };
+			hw_app_pg_result ires;
+			(void)fb_pg_exec(st->host,
+			                 "UPDATE \"user\" SET image = NULL, \"updatedAt\" = NOW() WHERE id = $1",
+			                 1, ip, &ires);
+			fb_pg_result_free(&ires);
+		} else {
+			char *img = NULL;
+			size_t ilen = 0;
+			int irc = fb_json_get_string_alloc(body, "image", &img, &ilen, 2000U);
+			if (irc != 1 || !img ||
+			    !(img[0] == '\0' || strncmp(img, "/api/artist-media/", 18) == 0 || strncmp(img, "https://", 8) == 0)) {
+				free(img);
+				free(body);
+				fb_http_set_json(resp, 400, "{\"error\":\"Invalid image\"}");
+				return 1;
+			}
+			const char *ip[2] = { user.id, img };
+			hw_app_pg_result ires;
+			(void)fb_pg_exec(st->host,
+			                 "UPDATE \"user\" SET image = NULLIF($2, ''), \"updatedAt\" = NOW() WHERE id = $1",
+			                 2, ip, &ires);
+			fb_pg_result_free(&ires);
+			free(img);
+		}
+	}
+
+	/* 2. Load existing public profile so PATCH/PUT preserves unspecified fields. */
 	char bio[512] = { 0 };
 	char banner[256] = { 0 };
 	char banner_color[32] = { 0 };
@@ -944,44 +1434,121 @@ static int handle_me_profile_patch(fb_mod_state *st, const hw_app_http_req *req,
 	}
 	fb_pg_result_free(&gres);
 
+	int has_profile_update = 0;
 	char new_bio[512] = { 0 };
 	if (fb_json_get_string(body, "bio", new_bio, sizeof(new_bio))) {
 		trim_inplace(new_bio);
 		if (strlen(new_bio) > 300) {
+			free(body);
 			fb_http_set_json(resp, 400, "{\"error\":\"Bios are up to 300 characters\"}");
 			return 1;
 		}
 		snprintf(bio, sizeof(bio), "%s", new_bio);
+		has_profile_update = 1;
 	}
 
 	char new_color[32] = { 0 };
 	if (fb_json_get_string(body, "bannerColor", new_color, sizeof(new_color))) {
 		trim_inplace(new_color);
 		if (!is_valid_hex6(new_color)) {
+			free(body);
 			fb_http_set_json(resp, 400, "{\"error\":\"bannerColor must be a 6-digit hex color\"}");
 			return 1;
 		}
 		snprintf(banner_color, sizeof(banner_color), "%s", new_color);
+		has_profile_update = 1;
 	}
 
-	if (strstr(body, "\"private\"") != NULL) {
+	if (fb_json_find_field(body, "private", &fs, &fe)) {
 		is_private = fb_json_get_bool(body, "private", is_private);
+		has_profile_update = 1;
 	}
 
-	const char *priv_str = is_private ? "true" : "false";
-	const char *up[4] = { user.id, bio, banner_color, priv_str };
-	hw_app_pg_result ures;
-	if (fb_pg_exec(st->host,
-	               "INSERT INTO fracital_profiles (user_id, bio, banner_color, private, updated_at) "
-	               "VALUES ($1, $2, $3, $4::boolean, NOW()) "
-	               "ON CONFLICT (user_id) DO UPDATE SET bio = $2, banner_color = $3, "
-	               "private = $4::boolean, updated_at = NOW()",
-	               4, up, &ures) != 0) {
-		fb_pg_result_free(&ures);
-		fb_http_set_json(resp, 500, "{\"error\":\"Failed to update profile\"}");
+	char *raw_hidden = NULL;
+	size_t rhl = 0;
+	int hrc = fb_json_get_raw_alloc(body, "hidden", &raw_hidden, &rhl, 2048U);
+	if (hrc == 1 && raw_hidden) {
+		char norm_h[512];
+		int ok = normalize_hidden_array(raw_hidden, norm_h, sizeof(norm_h));
+		free(raw_hidden);
+		if (!ok) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
+			return 1;
+		}
+		snprintf(hidden_json, sizeof(hidden_json), "%s", norm_h);
+		has_profile_update = 1;
+	} else if (hrc == -1) {
+		free(body);
+		fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
 		return 1;
 	}
-	fb_pg_result_free(&ures);
+
+	char *raw_interests = NULL;
+	size_t ril = 0;
+	int irc2 = fb_json_get_raw_alloc(body, "interests", &raw_interests, &ril, 4096U);
+	if (irc2 == 1 && raw_interests) {
+		char norm_i[2048];
+		int ok = normalize_interests_array(raw_interests, norm_i, sizeof(norm_i));
+		free(raw_interests);
+		if (!ok) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Add up to 8 interests, 40 characters each\"}");
+			return 1;
+		}
+		snprintf(interests_json, sizeof(interests_json), "%s", norm_i);
+		has_profile_update = 1;
+	} else if (irc2 == -1) {
+		free(body);
+		fb_http_set_json(resp, 400, "{\"error\":\"Add up to 8 interests, 40 characters each\"}");
+		return 1;
+	}
+
+	char *raw_links = NULL;
+	size_t rll = 0;
+	int lrc = fb_json_get_raw_alloc(body, "links", &raw_links, &rll, 4096U);
+	if (lrc == 1 && raw_links) {
+		char norm_l[2048];
+		int ok = normalize_links_array(raw_links, norm_l, sizeof(norm_l));
+		free(raw_links);
+		if (!ok) {
+			free(body);
+			fb_http_set_json(resp, 400, "{\"error\":\"Add up to 6 https links\"}");
+			return 1;
+		}
+		snprintf(links_json, sizeof(links_json), "%s", norm_l);
+		has_profile_update = 1;
+	} else if (lrc == -1) {
+		free(body);
+		fb_http_set_json(resp, 400, "{\"error\":\"Add up to 6 https links\"}");
+		return 1;
+	}
+
+	free(body);
+
+	if (has_profile_update) {
+		const char *priv_str = is_private ? "true" : "false";
+		const char *up[7] = {
+			user.id, bio, banner_color, priv_str,
+			hidden_json, interests_json, links_json
+		};
+		hw_app_pg_result ures;
+		if (fb_pg_exec(
+			    st->host,
+			    "INSERT INTO fracital_profiles (user_id, bio, banner_color, private, hidden, interests, links, updated_at) "
+			    "VALUES ($1, $2, $3, $4::boolean, "
+			    "  ARRAY(SELECT jsonb_array_elements_text($5::jsonb)), $6::jsonb, "
+			    "  ARRAY(SELECT jsonb_array_elements_text($7::jsonb)), NOW()) "
+			    "ON CONFLICT (user_id) DO UPDATE SET bio = $2, banner_color = $3, "
+			    "private = $4::boolean, hidden = EXCLUDED.hidden, interests = EXCLUDED.interests, "
+			    "links = EXCLUDED.links, updated_at = NOW()",
+			    7, up, &ures) != 0) {
+			fb_pg_result_free(&ures);
+			fb_http_set_json(resp, 500, "{\"error\":\"Failed to update profile\"}");
+			return 1;
+		}
+		fb_pg_result_free(&ures);
+	}
 
 	fb_strbuf sb;
 	sb_init(&sb, 1024);
@@ -1860,16 +2427,37 @@ static int handle_billing_webhook(fb_mod_state *st, const hw_app_http_req *req, 
 	char user_id[FB_ID_MAX] = { 0 };
 
 	(void)fb_json_get_string(payload, "type", event_type, sizeof(event_type));
-	(void)fb_json_get_string(payload, "customer", customer_id, sizeof(customer_id));
-	if (!fb_json_get_string(payload, "subscription", sub_id, sizeof(sub_id))) {
-		/* Subscription events carry the subscription ID in data.object.id. */
-		const char *obj = strstr(payload, "\"object\"");
-		if (obj) (void)fb_json_get_string(obj, "id", sub_id, sizeof(sub_id));
+	char *data_raw = NULL;
+	size_t data_raw_len = 0;
+	char *obj_raw = NULL;
+	size_t obj_raw_len = 0;
+	if (fb_json_get_raw_alloc(payload, "data", &data_raw, &data_raw_len, 8192U) == 1 && data_raw) {
+		(void)fb_json_get_raw_alloc(data_raw, "object", &obj_raw, &obj_raw_len, 8192U);
+		free(data_raw);
 	}
-	(void)fb_json_get_string(payload, "status", status, sizeof(status));
-	(void)fb_json_get_string(payload, "plan", plan, sizeof(plan));
-	if (!fb_json_get_string(payload, "user_id", user_id, sizeof(user_id))) {
-		(void)fb_json_get_string(payload, "client_reference_id", user_id, sizeof(user_id));
+	const char *evt_obj = obj_raw ? obj_raw : payload;
+
+	if (!fb_json_get_string(evt_obj, "customer", customer_id, sizeof(customer_id))) {
+		(void)fb_json_get_string(payload, "customer", customer_id, sizeof(customer_id));
+	}
+	if (!fb_json_get_string(evt_obj, "subscription", sub_id, sizeof(sub_id))) {
+		if (obj_raw) {
+			(void)fb_json_get_string(obj_raw, "id", sub_id, sizeof(sub_id));
+		} else {
+			(void)fb_json_get_string(payload, "subscription", sub_id, sizeof(sub_id));
+		}
+	}
+	if (!fb_json_get_string(evt_obj, "status", status, sizeof(status))) {
+		(void)fb_json_get_string(payload, "status", status, sizeof(status));
+	}
+	if (!fb_json_get_string(evt_obj, "plan", plan, sizeof(plan))) {
+		(void)fb_json_get_string(payload, "plan", plan, sizeof(plan));
+	}
+	if (!fb_json_get_string(evt_obj, "user_id", user_id, sizeof(user_id)) &&
+	    !fb_json_get_string(evt_obj, "client_reference_id", user_id, sizeof(user_id))) {
+		if (!fb_json_get_string(payload, "user_id", user_id, sizeof(user_id))) {
+			(void)fb_json_get_string(payload, "client_reference_id", user_id, sizeof(user_id));
+		}
 	}
 
 	/* Map Stripe event defaults if status was omitted. */
@@ -1887,7 +2475,9 @@ static int handle_billing_webhook(fb_mod_state *st, const hw_app_http_req *req, 
 	/* Map Stripe price ID to plan if plan was not explicit. */
 	if (!plan[0]) {
 		char price_id[96] = { 0 };
-		if (fb_json_get_string(payload, "price", price_id, sizeof(price_id)) ||
+		if (fb_json_get_string(evt_obj, "price", price_id, sizeof(price_id)) ||
+		    fb_json_get_string(evt_obj, "price_id", price_id, sizeof(price_id)) ||
+		    fb_json_get_string(payload, "price", price_id, sizeof(price_id)) ||
 		    fb_json_get_string(payload, "price_id", price_id, sizeof(price_id))) {
 			const char *p_annual = getenv("STRIPE_PRICE_ANNUAL");
 			const char *p_monthly = getenv("STRIPE_PRICE_MONTHLY");
@@ -1898,6 +2488,7 @@ static int handle_billing_webhook(fb_mod_state *st, const hw_app_http_req *req, 
 			}
 		}
 	}
+	free(obj_raw);
 
 	/* Resolve user_id via fracital_billing.customer_id if not in payload. */
 	if (!user_id[0] && customer_id[0]) {
@@ -2052,7 +2643,7 @@ static int media_hex_nibble(char c) {
 }
 
 static int handle_media_get(fb_mod_state *st, const char *table_sql,
-                            const char *id, hw_app_http_resp *resp) {
+                            const char *id, int head_only, hw_app_http_resp *resp) {
 	if (!is_valid_id_token(id, 64)) {
 		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
 		return 1;
@@ -2072,6 +2663,19 @@ static int handle_media_get(fb_mod_state *st, const char *table_sql,
 		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
 		return 1;
 	}
+
+	resp->status = 200;
+	snprintf(resp->content_type, sizeof(resp->content_type), "%s", mime);
+	fb_http_add_header(resp, "Cache-Control: public, max-age=31536000, immutable");
+	fb_http_add_header(resp, "Content-Security-Policy: default-src 'none'; sandbox");
+	fb_http_add_header(resp, "Access-Control-Allow-Origin: *");
+
+	if (head_only) {
+		fb_pg_result_free(&res);
+		(void)fb_http_set_body(resp, "", 0);
+		return 1;
+	}
+
 	size_t bin_len = hex_len / 2;
 	uint8_t *bin = malloc(bin_len);
 	if (!bin) {
@@ -2090,14 +2694,8 @@ static int handle_media_get(fb_mod_state *st, const char *table_sql,
 		}
 		bin[i] = (uint8_t)((hi << 4) | lo);
 	}
-	resp->status = 200;
-	snprintf(resp->content_type, sizeof(resp->content_type), "%s", mime);
 	fb_pg_result_free(&res);
 
-	fb_http_add_header(resp, "Cache-Control: public, max-age=31536000, immutable");
-	fb_http_add_header(resp, "X-Content-Type-Options: nosniff");
-	fb_http_add_header(resp, "Content-Security-Policy: default-src 'none'; sandbox");
-	fb_http_add_header(resp, "Access-Control-Allow-Origin: *");
 	int rc = fb_http_set_body(resp, bin, bin_len);
 	free(bin);
 	if (rc != 0) fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
@@ -2360,6 +2958,9 @@ static int handle_me_promos_get(fb_mod_state *st, const hw_app_http_req *req, hw
 int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
 	if (!st || !req || !req->path || !req->method || !resp) return 0;
 
+	int arc = fb_account_data_on_http(st, req, resp);
+	if (arc != 0) return arc;
+
 	const char *path = req->path;
 	const char *method = req->method;
 
@@ -2396,19 +2997,19 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 
 	/* /api/artist-media/<id> & /api/profile-media/<id> (avatars, banners, artist images) */
 	if (strncmp(path, "/api/artist-media/", 18) == 0 && path[18] != '\0' && strchr(path + 18, '/') == NULL) {
-		if (strcasecmp(method, "GET") == 0) {
+		if (strcasecmp(method, "GET") == 0 || strcasecmp(method, "HEAD") == 0) {
 			return handle_media_get(st,
 			                        "SELECT mime, encode(bytes, 'hex') FROM artist_media WHERE id = $1 LIMIT 1",
-			                        path + 18, resp);
+			                        path + 18, strcasecmp(method, "HEAD") == 0, resp);
 		}
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;
 	}
 	if (strncmp(path, "/api/profile-media/", 19) == 0 && path[19] != '\0' && strchr(path + 19, '/') == NULL) {
-		if (strcasecmp(method, "GET") == 0) {
+		if (strcasecmp(method, "GET") == 0 || strcasecmp(method, "HEAD") == 0) {
 			return handle_media_get(st,
 			                        "SELECT mime, encode(bytes, 'hex') FROM fracital_profile_media WHERE id = $1 LIMIT 1",
-			                        path + 19, resp);
+			                        path + 19, strcasecmp(method, "HEAD") == 0, resp);
 		}
 		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;

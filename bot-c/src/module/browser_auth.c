@@ -471,7 +471,9 @@ int fb_browser_find_client(const char *client_id, const char *raw_env, fb_browse
 				    strcmp(raw_schemes[i], "http") != 0 &&
 				    strcmp(raw_schemes[i], "https") != 0 &&
 				    c.scheme_count < FB_BROWSER_MAX_SCHEMES) {
-					snprintf(c.schemes[c.scheme_count++], sizeof(c.schemes[0]), "%s", raw_schemes[i]);
+					memcpy(c.schemes[c.scheme_count], raw_schemes[i], sizeof(c.schemes[0]));
+					c.schemes[c.scheme_count][sizeof(c.schemes[0]) - 1] = '\0';
+					c.scheme_count++;
 				}
 			}
 

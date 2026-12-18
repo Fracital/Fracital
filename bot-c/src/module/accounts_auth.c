@@ -795,7 +795,7 @@ static int handle_register(fb_mod_state *st, const hw_app_http_req *req, hw_app_
 	snprintf(u.role, sizeof(u.role), "user");
 	snprintf(u.plan, sizeof(u.plan), "free");
 
-	char ujson[2048], out[2560];
+	char ujson[3072], out[4096];
 	format_user_json(&u, ujson, sizeof(ujson));
 	snprintf(out, sizeof(out), "{\"ok\":true,\"user\":%s,\"session\":{\"id\":\"%s\",\"expiresAt\":%lld}}",
 	         ujson, sess.id, (long long)sess.expires_at);
@@ -881,7 +881,7 @@ static int handle_login(fb_mod_state *st, const hw_app_http_req *req, hw_app_htt
 		return 1;
 	}
 
-	char ujson[2048], out[2560];
+	char ujson[3072], out[4096];
 	format_user_json(&u, ujson, sizeof(ujson));
 	snprintf(out, sizeof(out), "{\"ok\":true,\"user\":%s,\"session\":{\"id\":\"%s\",\"expiresAt\":%lld}}",
 	         ujson, sess.id, (long long)sess.expires_at);
@@ -923,7 +923,7 @@ static int handle_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_r
 	char discord_id[FB_ID_MAX] = { 0 };
 	int has_discord = fb_discord_find_linked_id(st->host, u.id, discord_id, sizeof(discord_id));
 
-	char ujson[2048], out[3072];
+	char ujson[3072], out[4096];
 	format_user_json(&u, ujson, sizeof(ujson));
 	snprintf(out, sizeof(out),
 	         "{\"user\":%s,\"discord\":{\"linked\":%s,\"id\":%s%s%s},\"premium\":%s,\"plan\":\"%s\"}",
@@ -1311,11 +1311,278 @@ static int handle_get_session(fb_mod_state *st, const hw_app_http_req *req, hw_a
 		(void)fb_http_set_json(resp, 200, "null");
 		return 1;
 	}
-	char ujson[2048], out[2560];
+	char ujson[3072], out[4096];
 	format_user_json(&u, ujson, sizeof(ujson));
 	snprintf(out, sizeof(out), "{\"user\":%s,\"session\":{\"id\":\"%s\",\"userId\":\"%s\",\"expiresAt\":%lld}}",
 	         ujson, sess.id, u.id, (long long)sess.expires_at);
 	(void)fb_http_set_json(resp, 200, out);
+	return 1;
+}
+
+static int handle_change_password(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	fb_account_user u;
+	fb_account_session sess;
+	memset(&sess, 0, sizeof(sess));
+	/* Require web session cookie (never allow frb_ browser Bearer token to change password). */
+	int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, &sess);
+	if (auth_rc == -1) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
+	if (auth_rc == -2) {
+		(void)fb_http_set_json(resp, 403, "{\"error\":\"This account has been banned\"}");
+		return 1;
+	}
+	if (auth_rc != 1) {
+		(void)fb_http_set_json(resp, 401, "{\"error\":\"Not signed in\"}");
+		return 1;
+	}
+
+	if (!req->body || req->body_len == 0 || req->body_len > 2048) {
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid JSON body\"}");
+		return 1;
+	}
+	char body[2048];
+	memcpy(body, req->body, req->body_len);
+	body[req->body_len] = '\0';
+
+	char cur_pw[160] = { 0 }, new_pw[160] = { 0 };
+	(void)fb_json_get_string(body, "currentPassword", cur_pw, sizeof(cur_pw));
+	(void)fb_json_get_string(body, "newPassword", new_pw, sizeof(new_pw));
+	int revoke_others = fb_json_get_bool(body, "revokeOtherSessions", 0);
+
+	size_t new_len = strlen(new_pw);
+	if (!cur_pw[0]) {
+		OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Current password is required\"}");
+		return 1;
+	}
+	if (new_len < 8 || new_len > 120) {
+		OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Password must be 8 to 120 characters\"}");
+		return 1;
+	}
+
+	const char *ap[1] = { u.id };
+	hw_app_pg_result ares;
+	if (fb_pg_exec(st->host,
+	               "SELECT password FROM \"account\" "
+	               "WHERE \"userId\" = $1 AND \"providerId\" = 'credential' LIMIT 1",
+	               1, ap, &ares) != 0) {
+		fb_pg_result_free(&ares);
+		OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		return 1;
+	}
+	if (ares.row_count == 0 || !ares.rows[0].cols[0] || !ares.rows[0].cols[0][0]) {
+		fb_pg_result_free(&ares);
+		OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid current password\"}");
+		return 1;
+	}
+	int verified = fb_password_verify(cur_pw, ares.rows[0].cols[0]);
+	OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
+	fb_pg_result_free(&ares);
+	if (verified != 1) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid current password\"}");
+		return 1;
+	}
+
+	char pw_hash[FB_PASSWORD_HASH_MAX];
+	if (fb_password_hash(new_pw, pw_hash, sizeof(pw_hash)) != 0) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 500, "{\"error\":\"Password hashing failed\"}");
+		return 1;
+	}
+	OPENSSL_cleanse(new_pw, sizeof(new_pw));
+
+	const char *up[2] = { u.id, pw_hash };
+	hw_app_pg_result ures;
+	if (fb_pg_exec(st->host,
+	               "UPDATE \"account\" SET password = $2, \"updatedAt\" = NOW() "
+	               "WHERE \"userId\" = $1 AND \"providerId\" = 'credential'",
+	               2, up, &ures) != 0) {
+		fb_pg_result_free(&ures);
+		OPENSSL_cleanse(pw_hash, sizeof(pw_hash));
+		(void)fb_http_set_json(resp, 500, "{\"error\":\"Could not update password\"}");
+		return 1;
+	}
+	fb_pg_result_free(&ures);
+	OPENSSL_cleanse(pw_hash, sizeof(pw_hash));
+
+	if (revoke_others && sess.id[0]) {
+		const char *rp[2] = { u.id, sess.id };
+		hw_app_pg_result rres;
+		(void)fb_pg_exec(st->host,
+		                 "DELETE FROM \"session\" WHERE \"userId\" = $1 AND id <> $2",
+		                 2, rp, &rres);
+		fb_pg_result_free(&rres);
+	}
+
+	char ujson[3072], out[4096];
+	format_user_json(&u, ujson, sizeof(ujson));
+	snprintf(out, sizeof(out), "{\"token\":null,\"user\":%s}", ujson);
+	(void)fb_http_set_json(resp, 200, out);
+	return 1;
+}
+
+int fb_accounts_handle_set_password(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!st || !req || !resp) return -1;
+	fb_account_user u;
+	/* Require web session cookie (blocked for frb_ browser Bearer tokens). */
+	int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, NULL);
+	if (auth_rc == -1) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		return 1;
+	}
+	if (auth_rc == -2) {
+		(void)fb_http_set_json(resp, 403, "{\"error\":\"Account is banned\"}");
+		return 1;
+	}
+	if (auth_rc != 1) {
+		(void)fb_http_set_json(resp, 401, "{\"error\":\"Authentication required\"}");
+		return 1;
+	}
+
+	if (!req->body || req->body_len == 0 || req->body_len > 2048) {
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Passwords need 8 to 120 characters\"}");
+		return 1;
+	}
+	char body[2048];
+	memcpy(body, req->body, req->body_len);
+	body[req->body_len] = '\0';
+
+	char new_pw[160] = { 0 };
+	(void)fb_json_get_string(body, "newPassword", new_pw, sizeof(new_pw));
+	size_t pw_len = strlen(new_pw);
+	if (pw_len < 8 || pw_len > 120) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Passwords need 8 to 120 characters\"}");
+		return 1;
+	}
+
+	size_t elen = strlen(u.email);
+	if (!u.email[0] || (elen >= 15 && strcmp(u.email + elen - 15, "@lastfm.invalid") == 0)) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Add an email to your account before setting a password\"}");
+		return 1;
+	}
+
+	const char *cp[1] = { u.id };
+	hw_app_pg_result cres;
+	if (fb_pg_exec(st->host,
+	               "SELECT 1 FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" = 'credential' LIMIT 1",
+	               1, cp, &cres) != 0) {
+		fb_pg_result_free(&cres);
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		return 1;
+	}
+	int has_cred = (cres.row_count > 0);
+	fb_pg_result_free(&cres);
+	if (has_cred) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Your account already has a password. Change it instead.\"}");
+		return 1;
+	}
+
+	char pw_hash[FB_PASSWORD_HASH_MAX], acct_id[FB_ID_MAX];
+	if (fb_password_hash(new_pw, pw_hash, sizeof(pw_hash)) != 0 ||
+	    gen_random_id(acct_id, sizeof(acct_id)) != 0) {
+		OPENSSL_cleanse(new_pw, sizeof(new_pw));
+		OPENSSL_cleanse(pw_hash, sizeof(pw_hash));
+		(void)fb_http_set_json(resp, 500, "{\"error\":\"Could not set your password\"}");
+		return 1;
+	}
+	OPENSSL_cleanse(new_pw, sizeof(new_pw));
+
+	const char *ap[4] = { acct_id, u.id, u.id, pw_hash };
+	hw_app_pg_result ares;
+	int rc = fb_pg_exec(st->host,
+	                    "INSERT INTO \"account\" (id, \"accountId\", \"providerId\", \"userId\", password, \"createdAt\", \"updatedAt\") "
+	                    "VALUES ($1, $2, 'credential', $3, $4, NOW(), NOW())",
+	                    4, ap, &ares);
+	fb_pg_result_free(&ares);
+	OPENSSL_cleanse(pw_hash, sizeof(pw_hash));
+	(void)fb_http_set_json(resp, rc == 0 ? 200 : 500,
+	                       rc == 0 ? "{\"ok\":true}" : "{\"error\":\"Couldn't set your password\"}");
+	return 1;
+}
+
+int fb_accounts_handle_disconnect_provider(fb_mod_state *st, const hw_app_http_req *req,
+                                           const char *provider, hw_app_http_resp *resp) {
+	if (!st || !req || !resp) return -1;
+	fb_account_user u;
+	/* Block frb_ tokens (consistent with fb_browser_route_blocked). */
+	int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, NULL);
+	if (auth_rc == -1) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		return 1;
+	}
+	if (auth_rc == -2) {
+		(void)fb_http_set_json(resp, 403, "{\"error\":\"Account is banned\"}");
+		return 1;
+	}
+	if (auth_rc != 1) {
+		(void)fb_http_set_json(resp, 401, "{\"error\":\"Authentication required\"}");
+		return 1;
+	}
+
+	if (!provider || strcmp(provider, "credential") == 0) {
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
+		return 1;
+	}
+	size_t plen = strlen(provider);
+	if (plen < 2 || plen > 30) {
+		(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
+		return 1;
+	}
+	for (size_t i = 0; i < plen; i++) {
+		unsigned char c = (unsigned char)provider[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+			(void)fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
+			return 1;
+		}
+	}
+
+	const char *cp[2] = { u.id, provider };
+	hw_app_pg_result cres;
+	int others = 0;
+	if (fb_pg_exec(st->host,
+	               "SELECT COUNT(*) FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" <> $2",
+	               2, cp, &cres) == 0 && cres.row_count > 0) {
+		others = atoi(cres.rows[0].cols[0] ? cres.rows[0].cols[0] : "0");
+	}
+	fb_pg_result_free(&cres);
+	if (others <= 0) {
+		const char *pp[1] = { u.id };
+		hw_app_pg_result pres;
+		int pks = 0;
+		if (fb_pg_exec(st->host, "SELECT COUNT(*) FROM passkey WHERE \"userId\" = $1",
+		               1, pp, &pres) == 0 && pres.row_count > 0) {
+			pks = atoi(pres.rows[0].cols[0] ? pres.rows[0].cols[0] : "0");
+		}
+		fb_pg_result_free(&pres);
+		others += pks;
+	}
+	if (others <= 0) {
+		(void)fb_http_set_json(
+			resp, 400,
+			"{\"error\":\"This is your account's only way to sign in. Add a password, passkey or another sign-in method first.\"}");
+		return 1;
+	}
+
+	hw_app_pg_result dres;
+	int rc = fb_pg_exec(st->host,
+	                    "DELETE FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" = $2",
+	                    2, cp, &dres);
+	fb_pg_result_free(&dres);
+	(void)fb_http_set_json(resp, rc == 0 ? 200 : 500, rc == 0 ? "{\"ok\":true}" : "{\"error\":\"Database error\"}");
 	return 1;
 }
 
@@ -1335,6 +1602,9 @@ int fb_accounts_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_htt
 	if (strcasecmp(method, "POST") == 0 &&
 	    (strcmp(path, "/api/auth/login") == 0 || strcmp(path, "/api/auth/sign-in/email") == 0)) {
 		return handle_login(st, req, resp);
+	}
+	if (strcasecmp(method, "POST") == 0 && strcmp(path, "/api/auth/change-password") == 0) {
+		return handle_change_password(st, req, resp);
 	}
 	if (strcasecmp(method, "POST") == 0 &&
 	    (strcmp(path, "/api/auth/logout") == 0 || strcmp(path, "/api/auth/sign-out") == 0)) {
