@@ -616,6 +616,9 @@
 						script.async = false;
 						script.onload = resolveLoad;
 						script.onerror = () => {
+							if (scriptUrl.indexOf("googletagmanager.com/gtag/js") !== -1) {
+								window.__frGtagFailed = true;
+							}
 							console.error("[loader] script failed to load:", scriptUrl);
 							resolveLoad();
 						};

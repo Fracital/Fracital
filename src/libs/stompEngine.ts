@@ -78,6 +78,7 @@ export const STOMP_ASSETS: Required<Assets> = {
 	// controller that dials (ControllerInit.dialing), which this one does not
 	callPage: stamped("cp.html"),
 	omnibox: stamped("ob.js"),
+	vdomWorker: stamped("vd.js"),
 };
 export const CONTROLLER_MODULE = `${STOMP_DIRECTORY}${stamped("api.mjs")}`;
 /** The No-SW direct iframe loader module (`@sysce/stomp/direct`), imported lazily for ad slots. */

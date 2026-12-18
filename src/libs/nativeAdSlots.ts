@@ -6,7 +6,7 @@ import { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec }
 import { IS_LOW_SPEC } from "./device";
 import { type FallbackCard, loadFallbackCards, openFallbackCardUrl, pickFallbackCard } from "./fallbackCards";
 import { adFreeNow } from "./rewarded-ad";
-import { AD_FRAME_PATH, buildAdFrameUrl, mountDirectAdShadow, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
+import { AD_FRAME_PATH, bootDirectAds, buildAdFrameUrl, type DirectAdMount, mountDirectAdShadow, openAdUrl, switchAdsToStomp, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
 
 export { isNativePlacementHost, matchNativePlacement, type NativePlacementSpec };
 
@@ -133,6 +133,7 @@ interface NativeSlotState {
 	hostEl: HTMLDivElement | null;
 	slotWrapEl: HTMLDivElement | null;
 	badgeEl: HTMLSpanElement | null;
+	directFrame: DirectAdMount | null;
 	filled: boolean;
 	fallbackShown: boolean;
 	mounting: boolean;
@@ -171,6 +172,10 @@ function destroyCard(state: NativeSlotState): void {
 	if (state.unsubAdStore) {
 		state.unsubAdStore();
 		state.unsubAdStore = null;
+	}
+	if (state.directFrame) {
+		state.directFrame.destroy();
+		state.directFrame = null;
 	}
 	try {
 		state.hostEl?.remove();
@@ -222,6 +227,7 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			hostEl: null,
 			slotWrapEl: null,
 			badgeEl: null,
+			directFrame: null,
 			filled: false,
 			fallbackShown: false,
 			mounting: false,
@@ -484,22 +490,6 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			return;
 		}
 
-		// Create the iframe from Fracital's own top document and pin native `src`/`setAttribute`
-		// so STomp/Scramjet browsing hooks never rewrite our OOPIF / ad-controller URL.
-		const createCleanIframe = () => {
-			const el = window.document.createElement("iframe");
-			const nativeSrc = Object.getOwnPropertyDescriptor(window.HTMLIFrameElement.prototype, "src");
-			if (nativeSrc) Object.defineProperty(el, "src", { ...nativeSrc, configurable: true });
-			const nativeSetAttr = window.Element.prototype.setAttribute;
-			Object.defineProperty(el, "setAttribute", {
-				value: (name: string, val: string) => nativeSetAttr.call(el, name, val),
-				configurable: true,
-			});
-			return el;
-		};
-		let iframe = createCleanIframe();
-		slotWrap.appendChild(iframe);
-
 		const armFillTimer = (ms: number) => {
 			if (!state) return;
 			window.clearTimeout(state.fillTimer);
@@ -519,9 +509,17 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 			slotWrap.replaceChildren(shadowHost);
 			armFillTimer(28000);
 			const adUrl = buildAdFrameUrl({ slot: spec.revSlot, maxWidth: spec.width, tag });
-			void mountDirectAdShadow(cur.directLoader, shadowHost as unknown as Parameters<typeof mountDirectAdShadow>[1], adUrl).catch(() => {
-				if (state) showFallbackInCard(state);
-			});
+			void mountDirectAdShadow(cur.directLoader, shadowHost as unknown as Parameters<typeof mountDirectAdShadow>[1], adUrl)
+				.then(df => {
+					if (!state || state.key !== spec.key || !hostEl.isConnected) {
+						df.destroy();
+						return;
+					}
+					state.directFrame = df;
+				})
+				.catch(() => {
+					if (state) showFallbackInCard(state);
+				});
 		};
 
 		const onMessage = (event: MessageEvent) => {
@@ -565,9 +563,26 @@ export function syncNativeAdSlot(doc: Document | null | undefined, pageUrl: stri
 		});
 
 		if (useStompAd) {
-			if (adState.directLoader) startStompFrame();
-			else armFillTimer(32000);
+			if (adState.directLoader) {
+				startStompFrame();
+			} else {
+				armFillTimer(32000);
+				void bootDirectAds()
+					.then(() => startStompFrame())
+					.catch(() => {
+						if (state) showFallbackInCard(state);
+					});
+			}
 		} else {
+			const iframe = window.document.createElement("iframe");
+			const nativeSrc = Object.getOwnPropertyDescriptor(window.HTMLIFrameElement.prototype, "src");
+			if (nativeSrc) Object.defineProperty(iframe, "src", { ...nativeSrc, configurable: true });
+			const nativeSetAttr = window.Element.prototype.setAttribute;
+			Object.defineProperty(iframe, "setAttribute", {
+				value: (name: string, val: string) => nativeSetAttr.call(iframe, name, val),
+				configurable: true,
+			});
+			slotWrap.appendChild(iframe);
 			const params = new URLSearchParams({ slot: spec.revSlot, mw: String(spec.width), t: tag });
 			iframe.src = `${directOrigin}${AD_FRAME_PATH}?${params.toString()}`;
 			armFillTimer(18000);

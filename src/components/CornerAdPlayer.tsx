@@ -1,10 +1,10 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/solid";
 import { portalTarget } from "../libs/cloak";
 import { useHolyAttr } from "../libs/holy-attr";
 import { useMusicAds } from "../libs/music-ads";
-import { scheduleAdTransportProbe, useAdStompStore } from "../libs/stompAds";
+import { buildAdFrameUrl, type DirectAdMount, mountDirectAdShadow, scheduleAdTransportProbe, useAdStompStore } from "../libs/stompAds";
 import { useShowAds } from "./AdBanner";
 import { HolyText } from "./common/HolyText";
 
@@ -12,21 +12,25 @@ import { HolyText } from "./common/HolyText";
 const DISMISS_COOLDOWN_MS = 10 * 60_000;
 
 /**
- * Non-blocking corner video ad player (direct mode only).
- *
- * In direct mode this shares the page's single RevIQ/GPT instance with zero
- * extra frame cost. In STomp fallback mode it renders nothing so we don't spawn
- * an extra concurrent RevIQ/Prebid/GPT proxied frame on top of SideAd and
- * RewardedAdOverlay.
+ * Non-blocking corner video ad player backed by STomp's isolated VDOM Web Worker
+ * (`mountDirectAdShadow`). Stays invisible and click-through until a creative
+ * reports `"playing"` so there is never an empty box or main-thread jank.
  */
 export const CornerAdPlayer = memo(function CornerAdPlayer() {
 	const showAds = useShowAds();
 	const musicBreakActive = useMusicAds(state => state.breakUntil > 0);
 	const mode = useAdStompStore(state => state.mode);
+	const directLoader = useAdStompStore(state => state.directLoader);
+	const frameId = useAdStompStore(state => state.frameId);
 
 	const directSlotRef = useRef<HTMLDivElement>(null);
+	const shadowHostRef = useRef<HTMLDivElement>(null);
+	const directFrameRef = useRef<DirectAdMount | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [dismissed, setDismissed] = useState(false);
+	const [dead, setDead] = useState(false);
+	const rawId = useId();
+	const tag = `cr-${rawId.replace(/[^a-z0-9]/gi, "")}`.slice(0, 32);
 
 	const { ref: closeRef, placeholder: closeAttrs } = useHolyAttr({ title: "Close ad", "aria-label": "Close ad" });
 
@@ -37,11 +41,59 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 	// Re-arm after user dismiss.
 	useEffect(() => {
 		if (!dismissed) return;
-		const t = window.setTimeout(() => setDismissed(false), DISMISS_COOLDOWN_MS);
+		const t = window.setTimeout(() => {
+			setDead(false);
+			setDismissed(false);
+		}, DISMISS_COOLDOWN_MS);
 		return () => window.clearTimeout(t);
 	}, [dismissed]);
 
-	// Direct mode: watch the corner video slot and fade in only when an ad renders inside it.
+	// Worker mode: mount the corner video slot inside an isolated VDOM worker ShadowRoot.
+	useEffect(() => {
+		if (!showAds || dismissed || dead || mode !== "stomp" || !directLoader) return;
+		const host = shadowHostRef.current;
+		if (!host) return;
+		setPlaying(false);
+		const target = buildAdFrameUrl({ slot: "video", maxWidth: 320, tag });
+		let cancelled = false;
+		const timer = window.setTimeout(() => {
+			void mountDirectAdShadow(directLoader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], target)
+				.then(frame => {
+					if (cancelled) {
+						frame.destroy();
+						return;
+					}
+					directFrameRef.current = frame;
+				})
+				.catch(() => {
+					if (!cancelled) setDead(true);
+				});
+		}, 1800);
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timer);
+			directFrameRef.current?.destroy();
+			directFrameRef.current = null;
+		};
+	}, [showAds, dismissed, dead, mode, directLoader, tag]);
+
+	useEffect(() => {
+		if (!frameId || mode !== "stomp") return;
+		const onMessage = (event: MessageEvent) => {
+			const data = event.data as { __frAd?: boolean; frameId?: string; tag?: string; state?: string } | null;
+			if (!data || data.__frAd !== true || data.frameId !== frameId || data.tag !== tag) return;
+			if (data.state === "playing") {
+				setPlaying(true);
+			} else if (data.state === "empty" || data.state === "error") {
+				setPlaying(false);
+				setDead(true);
+			}
+		};
+		window.addEventListener("message", onMessage);
+		return () => window.removeEventListener("message", onMessage);
+	}, [frameId, mode, tag]);
+
+	// Direct mode fallback: watch the corner video slot and fade in only when an ad renders inside it.
 	useEffect(() => {
 		if (!showAds || dismissed || mode !== "direct") return;
 		const el = directSlotRef.current;
@@ -54,7 +106,6 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 			if (media && media.offsetWidth > 40 && media.offsetHeight > 40) {
 				if (media instanceof HTMLVideoElement) media.muted = true;
 				setPlaying(true);
-				// Once active, disconnect so video player progress/style mutations stop forcing layout reflows.
 				mo?.disconnect();
 				mo = null;
 			}
@@ -70,7 +121,7 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 		};
 	}, [showAds, dismissed, mode]);
 
-	if (!showAds || dismissed || mode !== "direct") return null;
+	if (!showAds || dismissed || mode === "blocked" || (mode === "stomp" && dead)) return null;
 
 	const visible = playing && !musicBreakActive;
 
@@ -96,9 +147,13 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 				</button>
 			</div>
 			<div className="relative w-[320px] h-[196px] bg-[#141418] flex items-center justify-center overflow-hidden">
-				<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
-					<div data-ad="video" />
-				</div>
+				{mode === "stomp" ? (
+					<div ref={shadowHostRef} className="w-full h-full block bg-transparent overflow-hidden" style={{ colorScheme: "dark", background: "transparent" }} />
+				) : (
+					<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
+						<div data-ad="video" />
+					</div>
+				)}
 			</div>
 		</div>,
 		portalTarget(),

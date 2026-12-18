@@ -77,11 +77,30 @@ const STOMP_FILES: [string, string][] = [
 	["controller.mjs", stamped("api.mjs")],
 	["direct.mjs", stamped("dr.mjs")],
 	["vdomWorker.js", stamped("vd.js")],
+	["js2wasm.wasm", stamped("jw.wasm")],
+	["lowerer.wasm", stamped("lw.wasm")],
+	["scopedCss.wasm", stamped("sc.wasm")],
 	["extensionsRuntime.js", stamped("xr.js")],
 	["omnibox.js", stamped("ob.js")],
 ];
 // Source maps are pruned from dist; drop the pointer so nothing references a
-// file that is not there.
+// file that is not there. Also rewrite the VDOM worker's 3 pure-Rust WASM
+// filenames to their stamped neutral names so they resolve under /vendor/rt/
+// and never collide across deploys under immutable caching.
+const rewriteStompScript = (content: string | Buffer) =>
+	content
+		.toString()
+		.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n")
+		.split('"js2wasm.wasm"')
+		.join(JSON.stringify(stamped("jw.wasm")))
+		.split('"lowerer.wasm"')
+		.join(JSON.stringify(stamped("lw.wasm")))
+		.split('"scopedCss.wasm"')
+		.join(JSON.stringify(stamped("sc.wasm")))
+		.split('"assets/js2wasm.wasm"')
+		.join(JSON.stringify(stamped("jw.wasm")))
+		.split('"assets/scopedCss.wasm"')
+		.join(JSON.stringify(stamped("sc.wasm")));
 const stripSourceMap = (content: string | Buffer) => content.toString().replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n");
 
 // UV: the bundle, its service worker, and the client and handler a proxied
@@ -310,7 +329,7 @@ export default defineConfig({
 							dest: STOMP_DIR,
 							rename: { stripBase: true as const, name: to },
 							overwrite: true,
-							...(/\.m?js$/.test(from) ? { transform: stripSourceMap } : {}),
+							...(/\.m?js$/.test(from) ? { transform: rewriteStompScript } : {}),
 							// The controller frame falls back to its script's package name
 							// when the URL names none (?script=); it is told fr.js.
 							...(from === "controllerFrame.html"

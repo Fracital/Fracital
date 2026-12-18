@@ -5,7 +5,6 @@ import { createId } from "@paralleldrive/cuid2";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RevSlot } from "../components/AdBanner";
 import { InlineAnnouncements } from "../components/AnnouncementHost";
-import { useAdStompStore } from "../libs/stompAds";
 import { HolyLink } from "../components/common/HolyLink";
 import { HolyText } from "../components/common/HolyText";
 import { HomeSnow } from "../components/HomeSnow";
@@ -44,7 +43,6 @@ const Home = memo(function Home({ className, active, query }: HomeProps) {
 	const theme = useSettingsStore(state => state.settings.theme);
 	const snowPref = useSettingsStore(state => homeSnowMode(state.settings));
 	const snowParticles = useSettingsStore(state => homeSnowAmount(state.settings));
-	const adMode = useAdStompStore(state => state.mode);
 	const fyp = (query ?? "").split("&").includes("fyp");
 	const dark = brightness !== "light";
 	const festive = isChristmasTheme(theme);
@@ -255,9 +253,8 @@ const Home = memo(function Home({ className, active, query }: HomeProps) {
 								) : (
 									<>
 										<QuickLinksGrid className="max-w-3xl" />
-										{/* Use the 728×90 leaderboard when wide enough so new tab pulls from a separate creative pool than 300×250 slots.
-										    In STomp fallback mode on desktop (>=1024px), SideAd already hosts the proxied RevIQ+GPT instance, so skip a second concurrent heavy ad frame here. */}
-										{active && homeSlot && !(adMode === "stomp" && homeSlot === "leaderboard-newtab") && <RevSlot key={homeSlot} name={homeSlot} className="flex justify-center max-w-full overflow-hidden" />}
+										{/* Use the 728x90 leaderboard when wide enough so new tab pulls from a separate creative pool than 300x250 slots. */}
+										{active && homeSlot && <RevSlot key={homeSlot} name={homeSlot} className="flex justify-center max-w-full overflow-hidden" />}
 									</>
 								)}
 							</div>

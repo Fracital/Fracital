@@ -14,6 +14,7 @@ import type { DirectErrorEvent, DirectFrame, DirectFrameInitContext, DirectLoade
 import { create } from "zustand";
 import { useTabsStore } from "../store";
 import { wispURL } from "../types";
+import { renderAdFrameHtml } from "./adFrameHtml";
 import { cryptoFetch } from "./api-crypto-fetch";
 import { IS_FIREFOX, IS_LOW_SPEC } from "./device";
 import { CONTROLLER_MODULE, CORE_WASM_URL, DIRECT_MODULE, H3_MODULE, HOLYWISP_TRANSPORT_MODULE, hostOf, TRANSPORT_WORKER_URL, useStompStore, VDOM_WORKER_URL } from "./stompEngine";
@@ -107,6 +108,7 @@ interface AdStompState {
 	frameId: string | null;
 	clientIp: string | null;
 	adHost: string | null;
+	rewardedUnit: string | null;
 	/** Verified cross-origin OOPIF origin for isolated direct display ad frames (never equal to window.location.origin). */
 	frameOrigin: string | null;
 	frameOriginState: AdFrameOriginState;
@@ -114,17 +116,17 @@ interface AdStompState {
 }
 
 export const useAdStompStore = create<AdStompState>()(() => ({
-	// On fracit.al itself, direct mode already runs on fracit.al (with DirectLoader fallback if blocked).
-	// On any other domain (cloak domains, alt hosts), start directly in proxied mode so every ad
-	// placement runs inside https://fracit.al/_/v instead of the current hostname.
-	mode: isOnCanonicalAdHost() ? "direct" : "stomp",
+	// Always run ads in isolated STomp Web Workers (`mountShadow` + `vdomWorker.js`) across every host,
+	// including fracit.al itself, so all RevIQ/GPT/Prebid execution stays off the main thread.
+	mode: "stomp",
 	status: "idle",
 	directLoader: null,
 	frameId: null,
 	clientIp: null,
 	adHost: CANONICAL_AD_HOST,
+	rewardedUnit: null,
 	frameOrigin: null,
-	frameOriginState: "pending",
+	frameOriginState: "none",
 	error: null,
 }));
 
@@ -186,21 +188,17 @@ export function switchAdsToStomp(): void {
 let probeStarted = false;
 let probeScheduled = false;
 let frameOriginPromise: Promise<string | null> | null = null;
-// Give direct js.rev.iq + gpt.js enough headroom on cold loads before falling back to STomp so unblocked
-// browsers don't falsely spin up a second STomp controller + double-proxied ad frames.
-// Blocked networks/ETP/uBlock still fail over in 0 ms via isShimmedGpt() / error listeners.
-const DIRECT_PROBE_MS = IS_LOW_SPEC ? 6000 : 5000;
 
 /**
  * Schedules startAdTransportProbe() once initial app boot (React + Filer + settings)
- * has settled so ad transport / STomp ad boot never freezes first-second interactivity.
+ * has settled so worker ad boot never freezes first-second interactivity.
  */
 export function scheduleAdTransportProbe(): void {
 	if (probeStarted || probeScheduled || typeof window === "undefined") return;
 	probeScheduled = true;
 	const waitBoot = window.appReady ? Promise.race([window.appReady.catch(() => undefined), new Promise<void>(resolve => window.setTimeout(resolve, 2500))]) : Promise.resolve();
 	void waitBoot.then(() => {
-		const delay = IS_FIREFOX || IS_LOW_SPEC ? 1400 : 700;
+		const delay = IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400;
 		window.setTimeout(() => {
 			const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
 			if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
@@ -212,145 +210,22 @@ export function scheduleAdTransportProbe(): void {
 	});
 }
 
-/** Resolves to the verified cross-origin OOPIF ad-frame origin (never same-origin), or null if unavailable. */
+/** Resolves to null in worker-only mode (no cross-origin OOPIF probe needed). */
 export function waitForAdFrameOrigin(): Promise<string | null> {
 	startAdTransportProbe();
 	return frameOriginPromise ?? Promise.resolve(useAdStompStore.getState().frameOrigin);
 }
 
 /**
- * Direct-first on fracit.al, STomp-canonical on all other domains:
- * - On fracit.al itself, lets unblocked clients load RevIQ directly on fracit.al
- *   and switches to the STomp + obfuscateDom fallback only when blocked.
- * - On any other domain (cloak domains, alt hosts), boots the STomp ad controller
- *   immediately so every ad runs under https://fracit.al/_/v.
+ * Boots the worker-backed DirectLoader across all hosts (including fracit.al) so
+ * every ad placement runs inside isolated VDOM Web Workers (`vd.<stamp>.js`) over Wisp.
  */
 export function startAdTransportProbe(): void {
 	if (probeStarted || typeof window === "undefined") return;
 	probeStarted = true;
-
-	// Warm /api/v/cfg immediately so adHost + IP are ready with zero extra round-trip if fallback triggers,
-	// and verify any configured cross-origin OOPIF host (`frameOrigin`) so display ads run in a separate OS process.
-	const configPromise = fetchAdConfig();
-	frameOriginPromise = configPromise.then(async config => {
-		const candidate = config.frameOrigin;
-		if (!candidate || candidate === window.location.origin) {
-			useAdStompStore.setState({ frameOrigin: null, frameOriginState: "none" });
-			return null;
-		}
-		const ac = new AbortController();
-		const timer = window.setTimeout(() => ac.abort(), 1500);
-		try {
-			const res = await fetch(`${candidate}${AD_FRAME_PATH}`, { method: "HEAD", mode: "cors", cache: "no-store", signal: ac.signal });
-			if (res.ok && res.headers.get("x-v-frame") === "1") {
-				useAdStompStore.setState({ frameOrigin: candidate, frameOriginState: "ready" });
-				return candidate;
-			}
-		} catch {
-			// Alternate origin unreachable (e.g. wildcard DNS not configured yet or loopback bound to single interface).
-		} finally {
-			window.clearTimeout(timer);
-		}
-		useAdStompStore.setState({ frameOrigin: null, frameOriginState: "none" });
-		return null;
-	});
-
-	if (!isOnCanonicalAdHost()) {
-		// Wait past first paint and idle before booting the second STomp ad controller so
-		// React + Filer + estrogen VM stay responsive on initial open (especially on
-		// Firefox where the SW shares the Isolated Web Content process).
-		window.setTimeout(
-			() => {
-				const win = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
-				if (typeof win.requestIdleCallback === "function" && !IS_FIREFOX) {
-					win.requestIdleCallback(() => switchAdsToStomp(), { timeout: 1500 });
-				} else {
-					switchAdsToStomp();
-				}
-			},
-			IS_FIREFOX || IS_LOW_SPEC ? 1200 : 400,
-		);
-		return;
-	}
-
-	// Detects browser/adblock GPT surrogates (Firefox SmartBlock `google-publisher-tags.js` shim
-	// from Betterfox / Strict ETP, uBlock Origin's `googletagservices_gpt.js`, etc.) which set
-	// `pubadsReady = true` with no-op `noopthisfn` stubs and an empty `getVersion()`, tricking a
-	// naive `pubadsReady` check into staying in direct mode with zero ads ever rendering.
-	const isShimmedGpt = (): boolean => {
-		const gt = (
-			window as unknown as {
-				googletag?: {
-					pubadsReady?: boolean;
-					getVersion?: () => string;
-					pubads?: () => Record<string, unknown> | null;
-					enableServices?: () => void;
-				};
-			}
-		).googletag;
-		if (!gt) return false;
-		try {
-			const pubads = typeof gt.pubads === "function" ? gt.pubads() : null;
-			for (const fn of [pubads?.clearCategoryExclusions, pubads?.setTargeting, gt.enableServices]) {
-				if (typeof fn !== "function") continue;
-				if (/^noop/i.test(fn.name)) return true;
-				const src = Function.prototype.toString.call(fn).replace(/\s+/g, "");
-				if (/^function[^{]*\{(?:returnthis;?)?\}$/.test(src) || /^\([^)]*\)=>(?:\{\}|this)$/.test(src)) return true;
-			}
-			if (gt.pubadsReady && (typeof gt.getVersion !== "function" || !String(gt.getVersion() || "").trim())) return true;
-		} catch {
-			return false;
-		}
-		return false;
-	};
-
-	// Require real GPT (`pubadsReady` + non-empty `getVersion()` + not a no-op SmartBlock/uBO shim).
-	const directLoaded = () => {
-		const gt = (window as unknown as { googletag?: { pubadsReady?: boolean; getVersion?: () => string } }).googletag;
-		if (!gt?.pubadsReady || isShimmedGpt()) return false;
-		return typeof gt.getVersion === "function" && String(gt.getVersion() || "").trim().length > 0;
-	};
-
-	// Check as soon as GPT runs its command queue: Firefox's SmartBlock shim drains `googletag.cmd`
-	// immediately with `noopthisfn` stubs, letting us switch to STomp in 0 ms without waiting for timeout.
-	const gtQueue = (window as Window & { googletag?: { cmd?: Array<() => void> } }).googletag;
-	gtQueue?.cmd?.push(() => {
-		if (isShimmedGpt()) switchAdsToStomp();
-	});
-	if (isShimmedGpt()) {
-		switchAdsToStomp();
-		return;
-	}
-
-	// If GPT itself fails to load (e.g. Firefox Enhanced Tracking Protection blocking doubleclick.net),
-	// switch directly to STomp fallback immediately.
-	const onScriptError = (e: Event) => {
-		const target = e.target as HTMLScriptElement | null;
-		if (target?.tagName === "SCRIPT" && target.src && /doubleclick\.net\/tag\/js\/gpt\.js/i.test(target.src)) {
-			if (!directLoaded()) switchAdsToStomp();
-		}
-	};
-	window.addEventListener("error", onScriptError, true);
-
-	const fallbackToStomp = () => {
-		if (!directLoaded()) switchAdsToStomp();
-	};
-
-	const revTag = document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]');
-	const earlyGptFailed = Boolean((window as Window & { __frGptFailed?: boolean }).__frGptFailed);
-	if (earlyGptFailed && !directLoaded()) {
-		switchAdsToStomp();
-		return;
-	}
-	const earlyFailed = Boolean((window as Window & { __frRevFailed?: boolean }).__frRevFailed);
-	if (!revTag || earlyFailed) {
-		fallbackToStomp();
-		return;
-	}
-	revTag.addEventListener("error", fallbackToStomp, { once: true });
-
-	// Start the probe timer right away (do not wait for window.load, which stalls on slow subresources).
-	window.setTimeout(fallbackToStomp, DIRECT_PROBE_MS);
+	frameOriginPromise = Promise.resolve(null);
+	useAdStompStore.setState({ frameOrigin: null, frameOriginState: "none" });
+	switchAdsToStomp();
 }
 
 const AD_LOG_SIZE = 100;
@@ -652,7 +527,7 @@ export function bootDirectAds(): Promise<DirectLoader> {
 				},
 			});
 
-			void loader.prefetch(DIRECT_AD_PREFETCH_URLS, "script").catch(() => undefined);
+			void loader.prefetch(DIRECT_AD_PREFETCH_URLS, "raw").catch(() => undefined);
 
 			useAdStompStore.setState({
 				status: "ready",
@@ -660,6 +535,7 @@ export function bootDirectAds(): Promise<DirectLoader> {
 				frameId: id,
 				clientIp: config.ip,
 				adHost: config.adHost || CANONICAL_AD_HOST,
+				rewardedUnit: config.rewarded,
 			});
 			return loader;
 		} catch (error) {
@@ -674,42 +550,54 @@ export function bootDirectAds(): Promise<DirectLoader> {
 
 export type DirectAdMount = DirectFrame | DirectShadowFrame;
 
-async function fetchFirstPartyAdHtml(targetUrl: string): Promise<string | undefined> {
+/**
+ * Generates the canonical ad-frame HTML directly in memory (zero network RTT) so worker mounts
+ * work identically behind static SPA hosts (e.g. holyWisp `vite-spa`) and cloak domains without
+ * ever fetching `/_/v` and accidentally receiving `index.html`.
+ */
+function buildDirectAdHtml(targetUrl: string): string | undefined {
 	try {
 		const parsed = new URL(targetUrl);
-		if (parsed.pathname === AD_FRAME_PATH) {
-			const res = await fetch(`${window.location.origin}${parsed.pathname}${parsed.search}`, {
-				credentials: "same-origin",
-				cache: "no-store",
-			});
-			if (res.ok) {
-				const text = await res.text();
-				if (text && text.includes("<html")) return text;
-			}
-		}
+		if (parsed.pathname !== AD_FRAME_PATH) return undefined;
+		const { adHost, rewardedUnit } = useAdStompStore.getState();
+		const host = adHost || parsed.hostname || CANONICAL_AD_HOST;
+		const slotsParam = parsed.searchParams.get("slots");
+		const slots = slotsParam
+			? slotsParam
+					.split(",")
+					.map(s => s.trim())
+					.filter(Boolean)
+			: undefined;
+		const mwRaw = Number(parsed.searchParams.get("mw") || "");
+		const maxWidth = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : undefined;
+		return renderAdFrameHtml(host, {
+			slot: parsed.searchParams.get("slot"),
+			slots,
+			maxWidth,
+			frameTag: parsed.searchParams.get("t"),
+			rewardedUnit,
+		});
 	} catch {
-		// Fall back to DirectLoader fetching the HTML over Wisp.
+		return undefined;
 	}
-	return undefined;
 }
 
 /**
  * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `container`'s closed ShadowRoot
  * backed by STomp's VDOM Web Worker (`vd.<stamp>.js`) with zero Service Worker and zero `<iframe>`
- * elements, passing first-party `/_/v` HTML so the initial Wisp HTML round-trip is skipped completely.
+ * elements, using in-memory ad-frame HTML for zero initial network round-trip.
  */
 export async function mountDirectAdShadow(loader: DirectLoader, container: Parameters<DirectLoader["mountShadow"]>[0], targetUrl: string): Promise<DirectShadowFrame> {
-	const html = await fetchFirstPartyAdHtml(targetUrl);
-	return loader.mountShadow(container, targetUrl, html ? { html, preload: true, workerUrl: VDOM_WORKER_URL } : { preload: true, workerUrl: VDOM_WORKER_URL });
+	const html = buildDirectAdHtml(targetUrl);
+	return loader.mountShadow(container, targetUrl, html ? { html, preload: true, workerUrl: VDOM_WORKER_URL, isolation: "ad" } : { preload: true, workerUrl: VDOM_WORKER_URL, isolation: "ad" });
 }
 
 /**
  * Mounts a canonical `https://fracit.al/_/v?...` ad URL into `iframe` via DirectLoader,
- * passing first-party `/_/v` HTML from the current origin so the initial Wisp HTML
- * round-trip is skipped completely.
+ * using in-memory ad-frame HTML for zero initial network round-trip.
  */
 export async function mountDirectAdFrame(loader: DirectLoader, iframe: HTMLIFrameElement, targetUrl: string): Promise<DirectFrame> {
-	const html = await fetchFirstPartyAdHtml(targetUrl);
+	const html = buildDirectAdHtml(targetUrl);
 	return loader.mount(iframe, targetUrl, html ? { html, preload: true } : { preload: true });
 }
 

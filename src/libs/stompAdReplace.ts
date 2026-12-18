@@ -335,6 +335,10 @@ export function setStompFrameActive(frame: StompFrame, active: boolean): void {
 		if (entry.mounted) {
 			entry.mounted = false;
 			entry.revealed = false;
+			if (entry.directFrame) {
+				entry.directFrame.destroy();
+				entry.directFrame = null;
+			}
 			try {
 				entry.slot.collapse();
 			} catch {

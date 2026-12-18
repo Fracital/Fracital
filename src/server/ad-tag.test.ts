@@ -68,6 +68,9 @@ test("renderAdFrameHtml supports corner and slot modes (RevIQ-only)", () => {
 	assert.ok(!rewarded.includes("data-ad="));
 	assert.ok(rewarded.includes('data-av-rewarded="true"'));
 	assert.ok(rewarded.includes('"/123/REWARD"'));
+	assert.ok(rewarded.includes('emit("rewarded-ready")'));
+	assert.ok(rewarded.includes('cmd==="show-rewarded"'));
+	assert.ok(rewarded.includes('emit("rewarded-cleared")'));
 	// Cross-origin OOPIF frames post lifecycle events with "*" so the parent origin receives them.
 	assert.ok(slotted.includes('target.postMessage(payload,"*")'));
 	// Display slots retry once on unfilled GAM responses and emit "empty" if still unfilled.

@@ -404,7 +404,7 @@ export const TabsAd = ({ enabled }: { enabled: boolean }) => {
 	useEffect(() => {
 		const el = ref.current;
 		const list = el?.parentElement;
-		if (!el || !list || !enabled || !show || mode !== "direct") {
+		if (!el || !list || !enabled || !show || mode === "blocked") {
 			setScale(null);
 			return;
 		}

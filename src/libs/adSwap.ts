@@ -5,7 +5,7 @@ import { useSettingsStore } from "../store";
 import { AD_SLOT_SELECTOR, classifySlotSize, hasAdToken, isAdIframeSrc, isHeavySpaHost, isNativePlacementHost, matchesIabSize, pickRevSlotName, type RevSlotKind } from "./adSwapMatch";
 import { IS_LOW_SPEC } from "./device";
 import { adFreeNow } from "./rewarded-ad";
-import { AD_FRAME_PATH, openAdUrl, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
+import { AD_FRAME_PATH, bootDirectAds, buildAdFrameUrl, type DirectAdMount, mountDirectAdShadow, openAdUrl, useAdStompStore, waitForAdFrameOrigin } from "./stompAds";
 
 /**
  * Automatic, stealth ad-slot replacement for proxied pages (Scramjet, STomp, UV).
@@ -84,7 +84,8 @@ function muteOriginalMedia(root: Element): void {
 interface SwappedSlot {
 	target: HTMLElement;
 	wrapper: HTMLDivElement;
-	iframe: HTMLIFrameElement;
+	iframe: HTMLIFrameElement | null;
+	directFrame: DirectAdMount | null;
 	tag: string;
 	filled: boolean;
 	fixed: boolean;
@@ -264,12 +265,49 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 		const tag = `sw-${Math.random().toString(36).slice(2, 10)}`;
 		const wrapper = doc.createElement("div");
 		wrapper.style.cssText = "position:absolute;overflow:hidden;opacity:0;pointer-events:none;transition:opacity 180ms ease;background:#141418;";
+		sh.appendChild(wrapper);
+
+		const mw = Math.round(width);
+		const adState = useAdStompStore.getState();
+		if (adState.mode === "blocked") {
+			wrapper.remove();
+			return;
+		}
+
+		if (adState.mode === "stomp") {
+			const shadowHost = doc.createElement("div");
+			shadowHost.style.cssText = "width:100%;height:100%;display:block;overflow:hidden;color-scheme:dark;background:transparent;";
+			wrapper.appendChild(shadowHost);
+			const entry: SwappedSlot = { target, wrapper, iframe: null, directFrame: null, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false };
+			swaps.set(target, entry);
+			scheduleSync();
+
+			const adUrl = buildAdFrameUrl({ slot: revSlot, maxWidth: mw, tag });
+			const loaderPromise = adState.directLoader ? Promise.resolve(adState.directLoader) : bootDirectAds();
+			void loaderPromise
+				.then(loader => {
+					if (destroyed || !wrapper.isConnected) return null;
+					return mountDirectAdShadow(loader, shadowHost as unknown as Parameters<typeof mountDirectAdShadow>[1], adUrl);
+				})
+				.then(df => {
+					if (!df) return;
+					if (destroyed || !wrapper.isConnected) {
+						df.destroy();
+						return;
+					}
+					entry.directFrame = df;
+				})
+				.catch(() => {
+					wrapper.remove();
+					swaps.delete(target);
+				});
+			return;
+		}
 
 		const iframe = window.document.createElement("iframe");
 		iframe.style.cssText = "width:100%;height:100%;border:0;display:block;color-scheme:dark;background:transparent;";
 		iframe.setAttribute("scrolling", "no");
 		wrapper.appendChild(iframe);
-		sh.appendChild(wrapper);
 
 		// Appending into `doc` adopts `iframe` into Scramjet's shimmed realm; pin `src` and
 		// `setAttribute` to Fracital's native host descriptors so neither direct /_/v nor
@@ -282,7 +320,6 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			configurable: true,
 		});
 
-		const mw = Math.round(width);
 		const params = new URLSearchParams({ slot: revSlot, mw: String(mw), t: tag });
 		void waitForAdFrameOrigin().then(frameOrigin => {
 			const state = useAdStompStore.getState();
@@ -294,7 +331,7 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			iframe.src = `${frameOrigin}${AD_FRAME_PATH}?${params.toString()}`;
 		});
 
-		swaps.set(target, { target, wrapper, iframe, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false });
+		swaps.set(target, { target, wrapper, iframe, directFrame: null, tag, filled: false, fixed: isFixedOrSticky(win, target), declaredSize, unhidTarget: false });
 		scheduleSync();
 	};
 
@@ -501,7 +538,11 @@ export function attachAdSwap(win: Window | null | undefined, pageUrl: string, tr
 			// ignore
 		}
 		window.removeEventListener("message", onMessage);
-		for (const entry of swaps.values()) restoreTarget(entry);
+		for (const entry of swaps.values()) {
+			entry.directFrame?.destroy();
+			entry.directFrame = null;
+			restoreTarget(entry);
+		}
 		hostEl?.remove();
 		swaps.clear();
 	};
