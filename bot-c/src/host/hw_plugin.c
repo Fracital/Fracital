@@ -583,9 +583,14 @@ static const hw_app_module g_fracital_bot_module = {
 		"/ask",
 		"/browser-auth",
 		"/api/",
-		"/api"
+		"/api",
+		"/privacy",
+		"/tos",
+		"/terms",
+		"/blog/",
+		"/blog"
 	},
-	.default_mount_count = 5,
+	.default_mount_count = 10,
 	.init = plugin_init,
 	.on_http = plugin_on_http,
 	.on_ws = NULL,
