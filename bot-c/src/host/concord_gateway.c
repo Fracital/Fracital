@@ -482,6 +482,13 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 				opt_count++;
 			}
 		}
+		if (ev->data->values && ev->data->values->array) {
+			for (int i = 0; i < ev->data->values->size && opt_count < FB_MAX_OPTIONS; i++) {
+				opts[opt_count].name = "value";
+				opts[opt_count].value = ev->data->values->array[i];
+				opt_count++;
+			}
+		}
 	}
 	ix.options = opts;
 	ix.option_count = opt_count;
