@@ -79,6 +79,9 @@ add_library(fracital_bot_features SHARED
     src/module/fracital_admin.c
     src/module/fracital_social.c
     src/module/fracital_db_extras.c
+    src/module/fracital_music_catalog.c
+    src/module/fracital_music_stream.c
+    src/module/fracital_legal.c
     src/module/oauth_providers.c
     src/module/feature_entry.c
 )
@@ -101,6 +104,7 @@ target_link_libraries(fracital_bot_features
         OpenSSL::Crypto
         CURL::libcurl
         Threads::Threads
+        m
 )
 
 # ---- Standalone Daemon Runner (fracital-botd) ------------------------------
@@ -240,3 +244,19 @@ target_link_libraries(test_store_admin_social PRIVATE
     Threads::Threads
 )
 add_test(NAME test_store_admin_social COMMAND test_store_admin_social)
+
+add_executable(test_music
+    tests/test_music.c
+)
+target_compile_options(test_music PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_music PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_music PRIVATE
+    fracital_bot_features
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_music COMMAND test_music)

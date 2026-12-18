@@ -2879,6 +2879,9 @@ int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_res
 	int exrc = fb_db_extras_on_http(st, req, resp);
 	if (exrc != 0) return exrc;
 
+	int mrc = fb_music_on_http(st, req, resp);
+	if (mrc != 0) return mrc;
+
 	const char *path = req->path;
 	const char *method = req->method;
 

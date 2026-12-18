@@ -397,6 +397,28 @@ static int mock_pg_exec(void *impl, const char *sql, int nparams,
 		e->blog_saved = 1;
 		return 0;
 	}
+	if (strstr(sql, "SELECT slug, title, kind, summary, body_md") != NULL &&
+	    strstr(sql, "FROM fracital_blog_posts") != NULL) {
+		if (strstr(sql, "WHERE slug = $1 AND published_at IS NOT NULL") != NULL) {
+			if (params && params[0] && strcmp(params[0], "dev-1") == 0) {
+				const char *v[6] = { "dev-1", "Update", "devlog", "Summary", "## Hello\n\nBody text", "2026-12-18T00:00:00Z" };
+				pg_fill(out, 1, 6, v);
+			} else if (params && params[0] && strcmp(params[0], "xss-test") == 0) {
+				const char *v[6] = {
+					"xss-test", "XSS <Title>", "devlog", "Sum",
+					"<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n[ok](https://fracit.al)",
+					"2026-12-19T00:00:00Z"
+				};
+				pg_fill(out, 1, 6, v);
+			}
+			return 0;
+		}
+		if (strstr(sql, "WHERE published_at IS NOT NULL") != NULL) {
+			const char *v[6] = { "dev-1", "Update", "devlog", "Summary", "# Hi", "2026-12-18T00:00:00Z" };
+			pg_fill(out, 1, 6, v);
+			return 0;
+		}
+	}
 	if (strstr(sql, "FROM fracital_blog_posts") != NULL) {
 		const char *v[7] = { "dev-1", "Update", "2026-12-18T00:00:00Z", "devlog", "Summary", "# Hi", "t" };
 		pg_fill(out, 1, 7, v);
@@ -730,22 +752,125 @@ static void free_resp(hw_app_http_resp *r) {
 	memset(r, 0, sizeof(*r));
 }
 
-static int do_http(const fb_feature_module *mod, void *st, const char *method,
-                   const char *path, const char *query, const char *body,
-                   const hw_app_header *hdrs, size_t hdr_count, hw_app_http_resp *resp) {
+static int do_http_host(const fb_feature_module *mod, void *st, const char *method,
+                        const char *host, const char *path, const char *query, const char *body,
+                        const hw_app_header *hdrs, size_t hdr_count, hw_app_http_resp *resp) {
 	memset(resp, 0, sizeof(*resp));
 	hw_app_http_req req;
 	memset(&req, 0, sizeof(req));
 	req.method = method;
 	req.path = path;
 	req.query = query ? query : "";
-	req.host = "fracit.al";
+	req.host = host;
 	req.client_ip = "203.0.113.10";
 	req.headers = hdrs;
 	req.header_count = hdr_count;
 	req.body = (const uint8_t *)body;
 	req.body_len = body ? strlen(body) : 0;
 	return mod->on_http(st, &req, resp);
+}
+
+static int do_http(const fb_feature_module *mod, void *st, const char *method,
+                   const char *path, const char *query, const char *body,
+                   const hw_app_header *hdrs, size_t hdr_count, hw_app_http_resp *resp) {
+	return do_http_host(mod, st, method, "fracit.al", path, query, body, hdrs, hdr_count, resp);
+}
+
+static int resp_has_header(const hw_app_http_resp *r, const char *expected) {
+	for (size_t i = 0; i < r->extra_header_count; i++) {
+		if (strcasecmp(r->extra_headers[i], expected) == 0) return 1;
+	}
+	return 0;
+}
+
+static void test_legal_and_blog_pages(const fb_feature_module *mod, void *st) {
+	hw_app_http_resp resp;
+
+	/* GET /privacy on fracit.al */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/privacy", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "text/html; charset=utf-8") == 0);
+	assert(resp_has_header(&resp, "Cache-Control: public, max-age=300"));
+	assert(strstr((const char *)resp.body, "Privacy Policy") != NULL);
+	assert(strstr((const char *)resp.body, "Effective November 17, 2026") != NULL);
+	assert(strstr((const char *)resp.body, "contact@fracit.al") != NULL);
+	assert(strstr((const char *)resp.body, "id=\"history\"") != NULL);
+	assert(strstr((const char *)resp.body, "id=\"ads\"") != NULL);
+	assert(strstr((const char *)resp.body, "id=\"rights\"") != NULL);
+	free_resp(&resp);
+
+	/* HEAD /privacy */
+	assert(do_http_host(mod, st, "HEAD", "fracit.al", "/privacy", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "text/html; charset=utf-8") == 0);
+	assert(resp_has_header(&resp, "Cache-Control: public, max-age=300"));
+	assert(resp.body_len == 0);
+	free_resp(&resp);
+
+	/* GET /tos on www.fracit.al */
+	assert(do_http_host(mod, st, "GET", "www.fracit.al", "/tos", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strcmp(resp.content_type, "text/html; charset=utf-8") == 0);
+	assert(resp_has_header(&resp, "Cache-Control: public, max-age=300"));
+	assert(strstr((const char *)resp.body, "Terms of Service") != NULL);
+	assert(strstr((const char *)resp.body, "1. Who can use Fracital") != NULL);
+	assert(strstr((const char *)resp.body, "14. Contact") != NULL);
+	free_resp(&resp);
+
+	/* GET /terms -> 301 /tos */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/terms", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 301);
+	assert(resp_has_header(&resp, "Location: /tos"));
+	assert(resp.body_len == 0);
+	free_resp(&resp);
+
+	/* GET /blog -> lists DB post + static posts */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/blog", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(resp_has_header(&resp, "Cache-Control: public, max-age=300"));
+	assert(strstr((const char *)resp.body, "/blog/dev-1") != NULL);
+	assert(strstr((const char *)resp.body, "/blog/history-backup") != NULL);
+	assert(strstr((const char *)resp.body, "/blog/november-dev-log") != NULL);
+	free_resp(&resp);
+
+	/* GET /blog/history-backup -> 200 static post */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/blog/history-backup", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "Privacy Policy update: optional history backup") != NULL);
+	assert(strstr((const char *)resp.body, "<strong>back up your history to your Fracital account</strong>") != NULL);
+	free_resp(&resp);
+
+	/* GET /blog/dev-1 -> 200 DB post */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/blog/dev-1", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "<h2>Hello</h2>") != NULL);
+	free_resp(&resp);
+
+	/* GET /blog/no-such-post -> 404 */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/blog/no-such-post", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 404);
+	assert(strstr((const char *)resp.body, "No such post") != NULL);
+	free_resp(&resp);
+
+	/* XSS safety in blog Markdown + title */
+	assert(do_http_host(mod, st, "GET", "fracit.al", "/blog/xss-test", NULL, NULL, NULL, 0, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "<script>alert(1)</script>") == NULL);
+	assert(strstr((const char *)resp.body, "&lt;script&gt;alert(1)&lt;/script&gt;") != NULL);
+	assert(strstr((const char *)resp.body, "javascript:alert(1)") == NULL);
+	assert(strstr((const char *)resp.body, "href=\"https://fracit.al\"") != NULL);
+	free_resp(&resp);
+
+	/* Cloak invariant: decoy hosts and NULL host must NOT be handled (return 0) */
+	static const char *const k_legal_paths[] = { "/privacy", "/tos", "/terms", "/blog", "/blog/history-backup" };
+	for (size_t i = 0; i < sizeof(k_legal_paths) / sizeof(k_legal_paths[0]); i++) {
+		assert(do_http_host(mod, st, "GET", "decoy-school.org", k_legal_paths[i], NULL, NULL, NULL, 0, &resp) == 0);
+		free_resp(&resp);
+		assert(do_http_host(mod, st, "GET", "evilfracit.al", k_legal_paths[i], NULL, NULL, NULL, 0, &resp) == 0);
+		free_resp(&resp);
+		assert(do_http_host(mod, st, "GET", NULL, k_legal_paths[i], NULL, NULL, NULL, 0, &resp) == 0);
+		free_resp(&resp);
+	}
 }
 
 int main(void) {
@@ -1045,6 +1170,8 @@ int main(void) {
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "\"userPlays\":84") != NULL);
 	free_resp(&resp);
+
+	test_legal_and_blog_pages(mod, st);
 
 	mod->destroy(st);
 	printf("test_store_admin_social: ALL PASSED\n");

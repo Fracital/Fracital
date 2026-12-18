@@ -164,6 +164,10 @@ int fb_store_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_r
 int fb_admin_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 int fb_social_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 int fb_db_extras_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_music_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+void fb_music_init(void);
+void fb_music_shutdown(void);
+int fb_legal_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 
 /* Third-party OAuth2 (Google/Discord/GitHub/Microsoft), Last.fm, and Terbium (oauth_providers.c). */
 typedef int (*fb_oauth_http_fn)(const char *method, const char *url,

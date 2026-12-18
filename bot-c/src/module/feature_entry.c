@@ -989,6 +989,7 @@ static void *mod_init(const fb_host_api *host, const char *prev_state_json, char
 	if (prev_state_json && prev_state_json[0]) {
 		restore_state_json(st, prev_state_json);
 	}
+	fb_music_init();
 	return st;
 }
 
@@ -1061,6 +1062,8 @@ static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp
 	if (rc != 0) return rc;
 	rc = fb_verify_on_http(st, req, resp);
 	if (rc != 0) return rc;
+	rc = fb_legal_on_http(st, req, resp);
+	if (rc != 0) return rc;
 	/* Never let unhandled /api/ requests fall through to vite-spa index.html. */
 	if (req->path &&
 	    (strncmp(req->path, "/api/", 5) == 0 || strcmp(req->path, "/api") == 0) &&
@@ -1080,6 +1083,7 @@ static int mod_allow_domain(void *state, const char *domain) {
 static void mod_destroy(void *state) {
 	fb_mod_state *st = state;
 	if (!st) return;
+	fb_music_shutdown();
 	pthread_mutex_destroy(&st->mu);
 	free(st);
 }
