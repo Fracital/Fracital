@@ -10,15 +10,32 @@
 
 #include "bot_host.h"
 
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct fb_brand_buf {
+	char key[64];
+	char name[64];
+	char guild_id[32];
+	char default_site[32];
+	char muted_role_id[32];
+	char alt_role_id[32];
+	char verified_role_id[32];
+	char unlimited_role_id[32];
+	char webhook_url[256];
+} fb_brand_buf;
+
 typedef struct fb_plugin_state {
 	hw_app_host_ctx hw_copy;   /* Snapshot of stack-allocated host_ctx passed to init */
 	const hw_app_host_ctx *hw; /* Points to hw_copy; never destroy host's pg or redis */
 	fb_pg_pool *own_pg;        /* Dedicated Fracital libpq pool (from DATABASE_URL) */
+	fb_pg_pool *community_pg;  /* Dedicated Community libpq pool (from COMMUNITY_DATABASE_URL) */
+	fb_brand_buf brand_bufs[FB_MAX_BRANDS];
+	fb_brand_cfg brands[FB_MAX_BRANDS];
+	size_t brand_count;
 	fb_host_api host_api;
 	fb_cmd_sync_ctx *cmd_sync;
 	fb_holt_bridge *holt;
@@ -41,6 +58,199 @@ static void plugin_log_msg(void *ud, int level, const char *fmt, ...) {
 	vfprintf(stderr, fmt, ap);
 	va_end(ap);
 	fputc('\n', stderr);
+	fflush(stderr);
+}
+
+/* Minimal JSON helpers for COMMUNITY_BRANDS_JSON array parsing. */
+static const char *j_skip_ws(const char *p) {
+	while (p && *p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+	return p;
+}
+
+static const char *j_read_string(const char *p, char *out, size_t out_cap) {
+	p = j_skip_ws(p);
+	if (!p || *p != '"') return NULL;
+	p++;
+	size_t pos = 0;
+	while (*p && *p != '"') {
+		char c = *p++;
+		if (c == '\\' && *p) {
+			char esc = *p++;
+			switch (esc) {
+			case '"': c = '"'; break;
+			case '\\': c = '\\'; break;
+			case '/': c = '/'; break;
+			case 'n': c = '\n'; break;
+			case 'r': c = '\r'; break;
+			case 't': c = '\t'; break;
+			default: c = esc; break;
+			}
+		}
+		if (out && out_cap > 0 && pos + 1 < out_cap) {
+			out[pos++] = c;
+		}
+	}
+	if (out && out_cap > 0) out[pos] = '\0';
+	if (*p != '"') return NULL;
+	return p + 1;
+}
+
+static const char *j_skip_value(const char *p) {
+	p = j_skip_ws(p);
+	if (!p || !*p) return NULL;
+	if (*p == '"') return j_read_string(p, NULL, 0);
+	if (*p == '{' || *p == '[') {
+		char open = *p;
+		char close = (open == '{') ? '}' : ']';
+		int depth = 1;
+		p++;
+		while (*p && depth > 0) {
+			if (*p == '"') {
+				p = j_read_string(p, NULL, 0);
+				if (!p) return NULL;
+				continue;
+			}
+			if (*p == open) depth++;
+			else if (*p == close) depth--;
+			p++;
+		}
+		return (depth == 0) ? p : NULL;
+	}
+	while (*p && *p != ',' && *p != '}' && *p != ']' && !isspace((unsigned char)*p)) p++;
+	return p;
+}
+
+static const char *j_read_first_str_or_array(const char *p, char *out, size_t out_cap) {
+	p = j_skip_ws(p);
+	if (!p) return NULL;
+	if (*p == '"') return j_read_string(p, out, out_cap);
+	if (*p == '[') {
+		const char *end = j_skip_value(p);
+		const char *inner = j_skip_ws(p + 1);
+		if (inner && *inner == '"') {
+			(void)j_read_string(inner, out, out_cap);
+		}
+		return end;
+	}
+	return j_skip_value(p);
+}
+
+static const char *j_parse_role_ids(const char *p, fb_brand_buf *b) {
+	p = j_skip_ws(p);
+	if (!p || *p != '{') return j_skip_value(p);
+	p++;
+	for (;;) {
+		p = j_skip_ws(p);
+		if (!p || !*p) return NULL;
+		if (*p == '}') return p + 1;
+		char key[64] = { 0 };
+		p = j_read_string(p, key, sizeof(key));
+		if (!p) return NULL;
+		p = j_skip_ws(p);
+		if (*p != ':') return NULL;
+		p = j_skip_ws(p + 1);
+		if (strcmp(key, "verified") == 0) {
+			p = j_read_first_str_or_array(p, b->verified_role_id, sizeof(b->verified_role_id));
+		} else if (strcmp(key, "unlimitedLinks") == 0) {
+			p = j_read_first_str_or_array(p, b->unlimited_role_id, sizeof(b->unlimited_role_id));
+		} else if (strcmp(key, "alt") == 0) {
+			p = j_read_first_str_or_array(p, b->alt_role_id, sizeof(b->alt_role_id));
+		} else if (strcmp(key, "muted") == 0) {
+			p = j_read_first_str_or_array(p, b->muted_role_id, sizeof(b->muted_role_id));
+		} else {
+			p = j_skip_value(p);
+		}
+		if (!p) return NULL;
+		p = j_skip_ws(p);
+		if (*p == ',') p++;
+	}
+}
+
+static void parse_community_brands(fb_plugin_state *st, const char *json) {
+	if (!st || !json || !json[0]) return;
+	const char *p = j_skip_ws(json);
+	if (!p || *p != '[') return;
+	p++;
+	while (st->brand_count < FB_MAX_BRANDS) {
+		p = j_skip_ws(p);
+		if (!p || !*p || *p == ']') break;
+		if (*p != '{') break;
+		p++;
+
+		fb_brand_buf *b = &st->brand_bufs[st->brand_count];
+		fb_brand_cfg *c = &st->brands[st->brand_count];
+		memset(b, 0, sizeof(*b));
+		memset(c, 0, sizeof(*c));
+		c->links_per_month = 2;
+
+		for (;;) {
+			p = j_skip_ws(p);
+			if (!p || !*p) return;
+			if (*p == '}') {
+				p++;
+				break;
+			}
+			char key[64] = { 0 };
+			p = j_read_string(p, key, sizeof(key));
+			if (!p) return;
+			p = j_skip_ws(p);
+			if (*p != ':') return;
+			p = j_skip_ws(p + 1);
+
+			if (strcmp(key, "key") == 0) {
+				p = j_read_string(p, b->key, sizeof(b->key));
+			} else if (strcmp(key, "name") == 0) {
+				p = j_read_string(p, b->name, sizeof(b->name));
+			} else if (strcmp(key, "guildId") == 0) {
+				p = j_read_string(p, b->guild_id, sizeof(b->guild_id));
+			} else if (strcmp(key, "defaultSite") == 0) {
+				p = j_read_string(p, b->default_site, sizeof(b->default_site));
+			} else if (strcmp(key, "webhookUrl") == 0) {
+				p = j_read_string(p, b->webhook_url, sizeof(b->webhook_url));
+			} else if (strcmp(key, "home") == 0) {
+				if (strncmp(p, "true", 4) == 0) c->home = 1;
+				p = j_skip_value(p);
+			} else if (strcmp(key, "linksPerMonth") == 0) {
+				int v = atoi(p);
+				if (v > 0) c->links_per_month = v;
+				p = j_skip_value(p);
+			} else if (strcmp(key, "roleIds") == 0) {
+				p = j_parse_role_ids(p, b);
+			} else {
+				p = j_skip_value(p);
+			}
+			if (!p) return;
+			p = j_skip_ws(p);
+			if (*p == ',') p++;
+		}
+
+		if (b->key[0] && b->guild_id[0]) {
+			size_t klen = strlen(b->key);
+			if (!b->name[0]) {
+				size_t n = klen < sizeof(b->name) - 1 ? klen : sizeof(b->name) - 1;
+				memcpy(b->name, b->key, n);
+				b->name[n] = '\0';
+			}
+			if (!b->default_site[0]) {
+				size_t n = klen < sizeof(b->default_site) - 1 ? klen : sizeof(b->default_site) - 1;
+				memcpy(b->default_site, b->key, n);
+				b->default_site[n] = '\0';
+			}
+			c->key = b->key;
+			c->name = b->name;
+			c->guild_id = b->guild_id;
+			c->default_site = b->default_site;
+			c->muted_role_id = b->muted_role_id[0] ? b->muted_role_id : NULL;
+			c->alt_role_id = b->alt_role_id[0] ? b->alt_role_id : NULL;
+			c->verified_role_id = b->verified_role_id[0] ? b->verified_role_id : NULL;
+			c->unlimited_role_id = b->unlimited_role_id[0] ? b->unlimited_role_id : NULL;
+			c->webhook_url = b->webhook_url[0] ? b->webhook_url : NULL;
+			st->brand_count++;
+		}
+
+		p = j_skip_ws(p);
+		if (*p == ',') p++;
+	}
 }
 
 static int host_reply_interaction(void *host_ud, const fb_interaction *ix, const fb_reply *reply) {
@@ -163,6 +373,7 @@ static void plugin_destroy(void *state) {
 	fb_hmr_destroy(st->hmr);
 	fb_holt_bridge_destroy(st->holt);
 	fb_cmd_sync_destroy(st->cmd_sync);
+	fb_pg_pool_destroy(st->community_pg);
 	fb_pg_pool_destroy(st->own_pg);
 	free(st);
 }
@@ -208,6 +419,29 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 			               pg_err[0] ? pg_err : "unknown");
 		}
 	}
+	const char *comm_dsn = env_or("COMMUNITY_DATABASE_URL", NULL);
+	if (comm_dsn) {
+		char cpg_err[256] = { 0 };
+		st->community_pg = fb_pg_pool_create(comm_dsn, env_or("DATABASE_CA", NULL), 4,
+		                                     cpg_err, sizeof(cpg_err));
+		if (st->community_pg) {
+			st->host_api.community_pg = fb_pg_pool_as_hw(st->community_pg);
+			if (cpg_err[0]) {
+				plugin_log_msg(st, 2, "community Postgres pool created with initial connect warning: %s", cpg_err);
+			} else {
+				plugin_log_msg(st, 1, "connected dedicated community Postgres pool");
+			}
+		} else {
+			plugin_log_msg(st, 2, "community Postgres pool unavailable (%s); falling back to Fracital pool",
+			               cpg_err[0] ? cpg_err : "unknown");
+		}
+	}
+	parse_community_brands(st, env_or("COMMUNITY_BRANDS_JSON", NULL));
+	if (st->brand_count > 0) {
+		st->host_api.brands = st->brands;
+		st->host_api.brand_count = st->brand_count;
+		plugin_log_msg(st, 1, "loaded %zu community brand(s) from COMMUNITY_BRANDS_JSON", st->brand_count);
+	}
 	st->hw = &st->hw_copy;
 	st->host_api.abi_version = FRACITAL_BOT_ABI_VERSION;
 	st->host_api.hw = &st->hw_copy;
@@ -240,7 +474,10 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 	}
 
 	/* Zero-spam SHA-256 command sync manager. */
-	const char *app_id = env_or("DISCORD_APP_ID", env_or("DISCORD_APPLICATION_ID", NULL));
+	const char *app_id = env_or("COMMUNITY_DISCORD_CLIENT_ID",
+	                            env_or("DISCORD_APP_ID",
+	                                   env_or("DISCORD_APPLICATION_ID",
+	                                          env_or("DISCORD_CLIENT_ID", NULL))));
 	fb_cmd_sync_cfg scfg;
 	memset(&scfg, 0, sizeof(scfg));
 	scfg.cache_path = env_or("FRACITAL_BOT_CMD_CACHE", "/tmp/fracital-bot-commands.sha256");
@@ -282,10 +519,12 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 		               (err && err[0]) ? err : "unknown");
 	}
 
-	/* Persistent Concord gateway with built-in sharding. */
+	/* Persistent Concord gateway with built-in sharding.
+	 * Prefer COMMUNITY_DISCORD_BOT_TOKEN (Meal, which owns the Link Dispenser & community
+	 * commands with MEMBERS + MESSAGE_CONTENT intents), falling back to DISCORD_BOT_TOKEN. */
 	fb_gateway_cfg gcfg;
 	memset(&gcfg, 0, sizeof(gcfg));
-	gcfg.bot_token = env_or("DISCORD_BOT_TOKEN", NULL);
+	gcfg.bot_token = env_or("COMMUNITY_DISCORD_BOT_TOKEN", env_or("DISCORD_BOT_TOKEN", NULL));
 	gcfg.app_id = app_id;
 	gcfg.env_shard_id = env_or("DISCORD_SHARD_ID", NULL);
 	gcfg.env_shard_count = env_or("DISCORD_SHARD_COUNT", NULL);

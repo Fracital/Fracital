@@ -493,7 +493,13 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 	int rc = fb_hmr_on_interaction(gw->hmr, &ix, reply);
 	if (rc > 0 || (rc == 0 && (reply->content[0] != '\0' || reply->embeds_json[0] != '\0' ||
 	                           reply->choices_json[0] != '\0' || reply->is_modal))) {
-		(void)fb_gateway_reply_interaction(gw, &ix, reply);
+		if (fb_gateway_reply_interaction(gw, &ix, reply) != 0) {
+			gw_log(gw, 3, "interaction reply failed (kind=%d cmd=%s custom_id=%s guild=%s)",
+			       (int)ix.kind,
+			       ix.command_name ? ix.command_name : "",
+			       ix.custom_id ? ix.custom_id : "",
+			       ix.guild_id ? ix.guild_id : "");
+		}
 	}
 	free(reply->attachment_data);
 	free(reply);

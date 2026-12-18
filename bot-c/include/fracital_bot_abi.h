@@ -121,6 +121,8 @@ typedef struct fb_host_api {
 	                        const char *const *vals, size_t count);
 	int (*redis_hdel_batch)(void *host_ud, const char *key, const char *const *fields, size_t count);
 	void (*log_msg)(void *host_ud, int level, const char *fmt, ...);
+	/* Dedicated community Postgres pool (COMMUNITY_DATABASE_URL, e.g. link_dispenser_* & link_route). */
+	const hw_app_pg_pool *community_pg;
 } fb_host_api;
 
 typedef struct fb_feature_module {

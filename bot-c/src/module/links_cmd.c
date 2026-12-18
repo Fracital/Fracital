@@ -23,11 +23,14 @@ static const char *k_not_here = "The link dispenser is not set up for this serve
 
 static int pg_exec(const fb_host_api *host, const char *sql, int nparams,
                    const char *const *params, hw_app_pg_result *out) {
-	if (!host || !host->hw || !host->hw->pg || !host->hw->pg->ops || !host->hw->pg->ops->exec_params) {
+	const hw_app_pg_pool *pg = (host && host->community_pg)
+	                               ? host->community_pg
+	                               : ((host && host->hw) ? host->hw->pg : NULL);
+	if (!pg || !pg->ops || !pg->ops->exec_params) {
 		if (out) memset(out, 0, sizeof(*out));
 		return -1;
 	}
-	return host->hw->pg->ops->exec_params(host->hw->pg->impl, sql, nparams, params, out);
+	return pg->ops->exec_params(pg->impl, sql, nparams, params, out);
 }
 
 /* Computes UTC month start ISO string and next-month reset unix timestamp. */
