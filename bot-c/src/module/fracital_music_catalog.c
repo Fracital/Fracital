@@ -593,11 +593,11 @@ static size_t curl_hdr_cb(char *buf, size_t size, size_t nitems, void *ud) {
 	if (strncasecmp(line, "content-type:", 13) == 0) {
 		const char *v = line + 13;
 		while (*v == ' ' || *v == '\t') v++;
-		snprintf(out->content_type, sizeof(out->content_type), "%s", v);
+		snprintf(out->content_type, sizeof(out->content_type), "%.127s", v);
 	} else if (strncasecmp(line, "content-range:", 14) == 0) {
 		const char *v = line + 14;
 		while (*v == ' ' || *v == '\t') v++;
-		snprintf(out->content_range, sizeof(out->content_range), "%s", v);
+		snprintf(out->content_range, sizeof(out->content_range), "%.127s", v);
 	} else if (strncasecmp(line, "content-length:", 15) == 0) {
 		const char *v = line + 15;
 		while (*v == ' ' || *v == '\t') v++;
@@ -1384,7 +1384,7 @@ static void parse_dz_artist_obj(const mj_val *o, dz_artist_info *out) {
 static int dz_find_artist(const char *name, dz_artist_info *out) {
 	if (!name || !name[0]) return 0;
 	char key[160];
-	snprintf(key, sizeof(key), "%s", name);
+	snprintf(key, sizeof(key), "%.159s", name);
 	for (char *p = key; *p; p++) *p = (char)tolower((unsigned char)*p);
 	fb_music_trim(key);
 	if (!key[0]) return 0;
@@ -1506,12 +1506,6 @@ static size_t dz_search_tracks(const char *query, size_t limit, m_track *out, si
 		m_track tr;
 		parse_dz_track(mj_arr_get(data, i), &tr);
 		if (!tr.title[0] || !tr.artist[0]) continue;
-		/* streamUrl uses raw numeric Deezer id (dz- prefix stripped) matching music-radio.ts */
-		const char *raw_id = strncmp(tr.id, "dz-", 3) == 0 ? tr.id + 3 : tr.id;
-		char num_id[64];
-		snprintf(num_id, sizeof(num_id), "%s", raw_id);
-		/* Keep id prefixed as dz-<id> in JSON; build_stream_url reads t->id or numeric; adjust below: */
-		snprintf(tr.id, sizeof(tr.id), "dz-%s", num_id);
 		out[count++] = tr;
 	}
 	mj_free(root);
@@ -1940,7 +1934,7 @@ static int handle_album(const char *raw_id, hw_app_http_resp *resp) {
 	size_t n = mj_arr_len(res);
 	m_album album;
 	memset(&album, 0, sizeof(album));
-	snprintf(album.id, sizeof(album.id), "%s", id);
+	snprintf(album.id, sizeof(album.id), "%.63s", id);
 	snprintf(album.title, sizeof(album.title), "Album");
 	snprintf(album.type, sizeof(album.type), "album");
 	for (size_t i = 0; i < n; i++) {
@@ -1953,7 +1947,7 @@ static int handle_album(const char *raw_id, hw_app_http_resp *resp) {
 		for (size_t i = 0; i < n; i++) {
 			m_track tr;
 			if (parse_itunes_track(mj_arr_get(res, i), album.artwork, &tr)) {
-				if (!tr.album_id[0]) snprintf(tr.album_id, sizeof(tr.album_id), "%s", id);
+				if (!tr.album_id[0]) snprintf(tr.album_id, sizeof(tr.album_id), "%.63s", id);
 				if (!tr.album[0]) snprintf(tr.album, sizeof(tr.album), "%s", album.title);
 				tracks[tcount++] = tr;
 			}
@@ -1987,7 +1981,7 @@ static void wiki_artist_bio(const char *name, char *out, size_t cap) {
 	if (!name || !name[0]) return;
 
 	char key[160];
-	snprintf(key, sizeof(key), "%s", name);
+	snprintf(key, sizeof(key), "%.159s", name);
 	for (char *p = key; *p; p++) *p = (char)tolower((unsigned char)*p);
 	fb_music_trim(key);
 
@@ -2249,7 +2243,7 @@ static int handle_artist(const char *raw_id, int top_only, const hw_app_http_req
 
 	char aid_str[64];
 	if (rec_aid > 0) snprintf(aid_str, sizeof(aid_str), "%lld", (long long)rec_aid);
-	else snprintf(aid_str, sizeof(aid_str), "%s", id);
+	else snprintf(aid_str, sizeof(aid_str), "%.63s", id);
 
 	m_sb out;
 	m_sb_init(&out, 8192);
@@ -3154,13 +3148,13 @@ static int handle_song_credits(const hw_app_http_req *req, hw_app_http_resp *res
 		}
 	}
 
-	mb_credit_sec secs[5] = {
-		{ "Performed by", {{0}}, 0 },
-		{ "Written by", {{0}}, 0 },
-		{ "Produced by", {{0}}, 0 },
-		{ "Engineering", {{0}}, 0 },
-		{ "Performers", {{0}}, 0 }
-	};
+	mb_credit_sec secs[5];
+	memset(secs, 0, sizeof(secs));
+	secs[0].title = "Performed by";
+	secs[1].title = "Written by";
+	secs[2].title = "Produced by";
+	secs[3].title = "Engineering";
+	secs[4].title = "Performers";
 	char rec_url[128] = { 0 };
 	if (best_id && best_id[0]) {
 		char full_url[256];
@@ -3301,13 +3295,13 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 	}
 
 	char label[128] = { 0 }, credits_url[128] = { 0 };
-	mb_credit_sec secs[5] = {
-		{ "Performed by", {{0}}, 0 },
-		{ "Written by", {{0}}, 0 },
-		{ "Produced by", {{0}}, 0 },
-		{ "Engineering", {{0}}, 0 },
-		{ "Performers", {{0}}, 0 }
-	};
+	mb_credit_sec secs[5];
+	memset(secs, 0, sizeof(secs));
+	secs[0].title = "Performed by";
+	secs[1].title = "Written by";
+	secs[2].title = "Produced by";
+	secs[3].title = "Engineering";
+	secs[4].title = "Performers";
 	if (rel_id && rel_id[0]) {
 		char rfull_url[256];
 		snprintf(rfull_url, sizeof(rfull_url),

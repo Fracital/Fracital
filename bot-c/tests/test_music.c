@@ -244,7 +244,7 @@ static int mock_music_http(const char *method, const char *url,
 	if (strstr(url, "cdn.example/audio") != NULL) {
 		g_m.cdn_fetches++;
 		size_t total = sizeof(g_m.audio_bytes);
-		int64_t start = 0, end = (int64_t)total - 1;
+		long long start = 0, end = (long long)total - 1;
 		int is_range = 0;
 		for (size_t i = 0; i < header_count; i++) {
 			if (headers[i] && strncasecmp(headers[i], "Range: bytes=", 13) == 0) {
@@ -253,7 +253,7 @@ static int mock_music_http(const char *method, const char *url,
 			}
 		}
 		if (start < 0) start = 0;
-		if (end >= (int64_t)total || end < start) end = (int64_t)total - 1;
+		if (end >= (long long)total || end < start) end = (long long)total - 1;
 		size_t n = (size_t)(end - start + 1);
 		out->status = is_range ? 206 : 200;
 		snprintf(out->content_type, sizeof(out->content_type), "audio/mp4");

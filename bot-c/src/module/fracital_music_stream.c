@@ -438,8 +438,8 @@ static double score_video_match(const yt_video *v, const char *title_in,
 	for (size_t i = 0; i < ac_n; i++) {
 		char a_c[128], a_topic[140], a_vevo[140];
 		fb_music_norm_ascii(ac[i], a_c, sizeof(a_c), 0);
-		snprintf(a_topic, sizeof(a_topic), "%s topic", ac[i]);
-		snprintf(a_vevo, sizeof(a_vevo), "%svevo", a_c);
+		snprintf(a_topic, sizeof(a_topic), "%.127s topic", ac[i]);
+		snprintf(a_vevo, sizeof(a_vevo), "%.127svevo", a_c);
 		if (strcmp(author, ac[i]) == 0 || strcmp(author, a_topic) == 0 || strcmp(author_c, a_vevo) == 0) {
 			official = 1;
 		}
@@ -581,7 +581,7 @@ static size_t find_youtube_matches(const char *title, const char *artist,
 				break;
 			}
 		}
-		if (!dup) snprintf(ids_out[out_n++], 16, "%s", scored[i].v.id);
+		if (!dup) snprintf(ids_out[out_n++], 16, "%.15s", scored[i].v.id);
 	}
 
 	pthread_mutex_lock(&g_st_mu);
@@ -1473,7 +1473,7 @@ static int handle_playback(const hw_app_http_req *req, const char *raw_id, int i
 	char cands[5][16];
 	size_t cand_n = 0;
 	if (is_valid_video_id(id)) {
-		snprintf(cands[cand_n++], 16, "%s", id);
+		snprintf(cands[cand_n++], 16, "%.15s", id);
 	} else {
 		if (!title[0] || !artist[0]) {
 			/* Lookup iTunes track metadata */
@@ -1877,8 +1877,8 @@ static double score_mv_song(const yt_video *v, const char *title_in, const char 
 	for (size_t i = 0; i < ac_n; i++) {
 		char a_c[128], a_off[140], a_vevo[140];
 		fb_music_norm_ascii(ac[i], a_c, sizeof(a_c), 0);
-		snprintf(a_off, sizeof(a_off), "%s official", ac[i]);
-		snprintf(a_vevo, sizeof(a_vevo), "%svevo", a_c);
+		snprintf(a_off, sizeof(a_off), "%.127s official", ac[i]);
+		snprintf(a_vevo, sizeof(a_vevo), "%.127svevo", a_c);
 		char auth_c[128];
 		fb_music_norm_ascii(author, auth_c, sizeof(auth_c), 0);
 		if (strcmp(author, ac[i]) == 0 || strcmp(author, a_off) == 0 || strcmp(auth_c, a_vevo) == 0) {
