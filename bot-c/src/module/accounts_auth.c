@@ -578,6 +578,23 @@ int fb_accounts_load_user_meta(const fb_host_api *host, fb_account_user *u) {
 	return pg_load_user_meta(host, u);
 }
 
+int fb_accounts_create_session(const fb_host_api *host, const char *user_id,
+                               const char *ip, const char *ua, fb_account_session *out) {
+	return pg_create_session(host, user_id, ip, ua, out);
+}
+
+void fb_accounts_add_session_cookie(hw_app_http_resp *resp, const char *token, int clear) {
+	add_session_cookie_header(resp, token, clear);
+}
+
+const char *fb_accounts_auth_secret(void) {
+	return auth_secret_env();
+}
+
+int fb_accounts_gen_id(char *out, size_t cap) {
+	return gen_random_id(out, cap);
+}
+
 static int authenticate_session_token(const fb_host_api *host, const char *token,
                                       fb_account_user *user_out, fb_account_session *sess_out) {
 	const char *p[1] = { token };
@@ -1265,10 +1282,44 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 		providers_json[ppos] = '\0';
 	}
 
+	/* Collect Last.fm link status (if connected) & whether API credentials are set. */
+	const char *lf_key = getenv("LASTFM_API_KEY");
+	const char *lf_sec = getenv("LASTFM_API_SECRET");
+	int lastfm_available = (lf_key && lf_key[0] != '\0' && lf_sec && lf_sec[0] != '\0');
+	char lfm_json[512] = "null";
+	hw_app_pg_result lres;
+	if (fb_pg_exec(st->host,
+	               "SELECT \"accountId\", COALESCE(\"accessToken\", '') "
+	               "FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" = 'lastfm' LIMIT 1",
+	               1, ap, &lres) == 0 && lres.row_count > 0 && lres.rows[0].col_count >= 2) {
+		const char *lfm_user = lres.rows[0].cols[0] ? lres.rows[0].cols[0] : "";
+		const char *lfm_sk = lres.rows[0].cols[1] ? lres.rows[0].cols[1] : "";
+		if (lfm_user[0]) {
+			char eluser[128];
+			fb_json_escape(lfm_user, eluser, sizeof(eluser));
+			snprintf(lfm_json, sizeof(lfm_json),
+			         "{\"username\":\"%s\",\"image\":\"\",\"playcount\":0,"
+			         "\"url\":\"https://www.last.fm/user/%s\",\"needsReconnect\":%s}",
+			         eluser, eluser, lfm_sk[0] ? "false" : "true");
+		}
+	}
+	fb_pg_result_free(&lres);
+
+	/* Last.fm-only accounts have a reserved @lastfm.invalid placeholder email. */
+	size_t email_len = strlen(u.email);
+	const char *lf_suffix = "@lastfm.invalid";
+	size_t lf_suf_len = strlen(lf_suffix);
+	int placeholder_email = (email_len >= lf_suf_len &&
+	                         strcasecmp(u.email + email_len - lf_suf_len, lf_suffix) == 0);
+
 	char eid[128], ename[256], eemail[512], eimg[1024], euname[128];
 	fb_json_escape(u.id, eid, sizeof(eid));
 	fb_json_escape(u.name, ename, sizeof(ename));
-	fb_json_escape(u.email, eemail, sizeof(eemail));
+	if (placeholder_email) {
+		eemail[0] = '\0';
+	} else {
+		fb_json_escape(u.email, eemail, sizeof(eemail));
+	}
 	fb_json_escape(u.image, eimg, sizeof(eimg));
 	fb_json_escape(u.username, euname, sizeof(euname));
 
@@ -1280,7 +1331,7 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 	         "{\"user\":{\"id\":\"%s\",\"name\":\"%s\",\"email\":%s%s%s,"
 	         "\"image\":%s%s%s,\"emailVerified\":%s},"
 	         "\"hasPassword\":%s,\"providers\":%s,\"passkeys\":0,"
-	         "\"lastfm\":null,\"lastfmAvailable\":false,\"listenbrainz\":null,"
+	         "\"lastfm\":%s,\"lastfmAvailable\":%s,\"listenbrainz\":null,"
 	         "\"discordPresence\":null,\"discordActivity\":false,"
 	         "\"isAdmin\":%s,\"username\":%s%s%s,\"premium\":%s,"
 	         "\"premiumUntil\":null,\"hadPremium\":%s,"
@@ -1288,8 +1339,9 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 	         eid, ename,
 	         eemail[0] ? "\"" : "null", eemail[0] ? eemail : "", eemail[0] ? "\"" : "",
 	         eimg[0] ? "\"" : "null", eimg[0] ? eimg : "", eimg[0] ? "\"" : "",
-	         u.email_verified ? "true" : "false",
+	         (!placeholder_email && u.email_verified) ? "true" : "false",
 	         has_password ? "true" : "false", providers_json,
+	         lfm_json, lastfm_available ? "true" : "false",
 	         u.is_admin ? "true" : "false",
 	         euname[0] ? "\"" : "null", euname[0] ? euname : "", euname[0] ? "\"" : "",
 	         u.premium ? "true" : "false",
@@ -1626,6 +1678,9 @@ int fb_accounts_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_htt
 	    strcmp(path, "/api/auth/oauth/discord/unlink") == 0) {
 		return handle_oauth_discord_unlink(st, req, resp);
 	}
+
+	int oauth_rc = fb_oauth_providers_on_auth_http(st, req, resp);
+	if (oauth_rc != 0) return oauth_rc;
 
 	(void)fb_http_set_json(resp, 404, "{\"error\":\"Unknown auth endpoint\"}");
 	return 1;

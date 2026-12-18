@@ -75,6 +75,7 @@ add_library(fracital_bot_features SHARED
     src/module/discord_sync.c
     src/module/fracital_api.c
     src/module/fracital_account_data.c
+    src/module/oauth_providers.c
     src/module/feature_entry.c
 )
 
@@ -94,6 +95,7 @@ target_include_directories(fracital_bot_features
 target_link_libraries(fracital_bot_features
     PRIVATE
         OpenSSL::Crypto
+        CURL::libcurl
         Threads::Threads
 )
 

@@ -1265,11 +1265,17 @@ int main(void) {
 	const hw_app_header host_hdr[] = { { "Host", "fracit.al" } };
 	assert(do_http(mod, st, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1);
 	assert(resp.status == 200);
-	assert(strstr((const char *)resp.body, "\"social\":[]") != NULL);
+	assert(strstr((const char *)resp.body, "\"social\":[\"discord\"]") != NULL);
 	assert(strstr((const char *)resp.body, "\"passkeys\":false") != NULL);
 	assert(strstr((const char *)resp.body, "\"redirectOk\":true") != NULL);
 	assert(strstr((const char *)resp.body, "\"hub\":null") != NULL);
 	assert(strstr((const char *)resp.body, "\"authHost\":null") != NULL);
+	free_resp(&resp);
+	unsetenv("DISCORD_CLIENT_ID");
+	unsetenv("DISCORD_CLIENT_SECRET");
+	assert(do_http(mod, st, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"social\":[]") != NULL);
 	free_resp(&resp);
 
 	/* Authenticated GET /api/me with Fracital session cookie returns full SPA Me shape. */

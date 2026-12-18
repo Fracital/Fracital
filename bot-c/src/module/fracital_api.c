@@ -2593,13 +2593,40 @@ static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *r
 	extract_url_host(base, base_host, sizeof(base_host));
 	int redirect_ok = (!base || !base[0] || strcasecmp(base_host, req_host) == 0);
 
-	/*
-	 * Only advertise auth methods currently handled by bot-c so the SPA does not
-	 * display dead buttons that 404 (social OAuth, passkeys, Last.fm, Terbium,
-	 * and SMTP password reset are not ported to bot-c yet).
-	 */
+	/* Advertise third-party providers whose credentials are configured in env. */
 	const char *sealed_hdr = fb_http_get_header(req, "x-fracital-seal");
 	int sealed = (sealed_hdr && sealed_hdr[0] != '\0');
+
+	char social_json[128] = "[";
+	size_t spos = 1;
+	static const struct {
+		const char *name;
+		const char *id_env;
+		const char *sec_env;
+	} social_defs[] = {
+		{ "google",    "GOOGLE_CLIENT_ID",    "GOOGLE_CLIENT_SECRET" },
+		{ "discord",   "DISCORD_CLIENT_ID",   "DISCORD_CLIENT_SECRET" },
+		{ "github",    "GITHUB_CLIENT_ID",    "GITHUB_CLIENT_SECRET" },
+		{ "microsoft", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET" },
+	};
+	int first_social = 1;
+	for (size_t i = 0; i < sizeof(social_defs) / sizeof(social_defs[0]); i++) {
+		const char *cid = getenv(social_defs[i].id_env);
+		const char *csec = getenv(social_defs[i].sec_env);
+		if (cid && cid[0] && csec && csec[0]) {
+			spos += (size_t)snprintf(social_json + spos, sizeof(social_json) - spos,
+			                         "%s\"%s\"", first_social ? "" : ",", social_defs[i].name);
+			first_social = 0;
+		}
+	}
+	snprintf(social_json + spos, sizeof(social_json) - spos, "]");
+
+	const char *lf_key = getenv("LASTFM_API_KEY");
+	const char *lf_sec = getenv("LASTFM_API_SECRET");
+	int has_lastfm = (lf_key && lf_key[0] && lf_sec && lf_sec[0]);
+
+	const char *tb_url = getenv("TERBIUM_AUTH_URL");
+	int has_terbium = (tb_url && tb_url[0]);
 
 	char hub_origin[256];
 	const char *hub_raw = getenv("SIGNIN_HUB_URL");
@@ -2612,7 +2639,10 @@ static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *r
 	fb_strbuf sb;
 	sb_init(&sb, 512);
 	sb_appendf(&sb,
-	           "{\"social\":[],\"lastfm\":false,\"terbium\":false,\"passkeys\":false,\"mail\":false,\"redirectOk\":%s,\"hub\":",
+	           "{\"social\":%s,\"lastfm\":%s,\"terbium\":%s,\"passkeys\":false,\"mail\":false,\"redirectOk\":%s,\"hub\":",
+	           social_json,
+	           has_lastfm ? "true" : "false",
+	           has_terbium ? "true" : "false",
 	           redirect_ok ? "true" : "false");
 	if (sealed && hub_origin[0]) {
 		sb_append_json_str(&sb, hub_origin);
@@ -2957,6 +2987,9 @@ static int handle_me_promos_get(fb_mod_state *st, const hw_app_http_req *req, hw
 
 int fb_api_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
 	if (!st || !req || !req->path || !req->method || !resp) return 0;
+
+	int orc = fb_oauth_providers_on_me_http(st, req, resp);
+	if (orc != 0) return orc;
 
 	int arc = fb_account_data_on_http(st, req, resp);
 	if (arc != 0) return arc;

@@ -42,6 +42,15 @@ typedef struct fake_sess_row {
 	int64_t expires_at;
 } fake_sess_row;
 
+typedef struct fake_account_row {
+	int active;
+	char id[64];
+	char provider_id[32];
+	char account_id[128];
+	char user_id[64];
+	char access_token[256];
+} fake_account_row;
+
 typedef struct fake_redis_entry {
 	int active;
 	char key[256];
@@ -59,6 +68,7 @@ typedef struct fake_env {
 
 	fake_user_row users[16];
 	fake_sess_row sessions[16];
+	fake_account_row accounts[32];
 	fake_redis_entry redis[32];
 
 	char member_roles[8][64];
@@ -136,13 +146,14 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 	}
 
 	if (strstr(sql, "INSERT INTO \"user\"") != NULL) {
-		assert(nparams == 3);
+		assert(nparams >= 3);
 		for (size_t i = 0; i < 16; i++) {
 			if (!e->users[i].active) {
 				e->users[i].active = 1;
 				snprintf(e->users[i].id, sizeof(e->users[i].id), "%s", params[0]);
 				snprintf(e->users[i].name, sizeof(e->users[i].name), "%s", params[1]);
 				snprintf(e->users[i].email, sizeof(e->users[i].email), "%s", params[2]);
+				e->users[i].email_verified = (nparams >= 4 && params[3] && strcmp(params[3], "true") == 0) ? 1 : 0;
 				snprintf(e->users[i].role, sizeof(e->users[i].role), "user");
 				snprintf(e->users[i].plan, sizeof(e->users[i].plan), "free");
 				e->users[i].show_activity = 1;
@@ -152,11 +163,49 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 		return -1;
 	}
 
+	if (strstr(sql, "SELECT \"userId\" FROM \"account\" WHERE \"providerId\" = $1 AND \"accountId\" = $2") != NULL) {
+		assert(nparams == 2);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].provider_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].account_id, params[1]) == 0) {
+				const char *v[1] = { e->accounts[i].user_id };
+				pg_make_result(out, 1, 1, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+
+	if (strstr(sql, "SELECT id FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" = $2") != NULL) {
+		assert(nparams == 2);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].user_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].provider_id, params[1]) == 0) {
+				const char *v[1] = { e->accounts[i].id };
+				pg_make_result(out, 1, 1, v);
+				return 0;
+			}
+		}
+		return 0;
+	}
+
 	if (strstr(sql, "INSERT INTO \"account\"") != NULL && strstr(sql, "'credential'") != NULL) {
 		assert(nparams == 4);
 		fake_user_row *u = find_user_by_id(e, params[2]);
 		if (!u) return -1;
 		snprintf(u->pw_hash, sizeof(u->pw_hash), "%s", params[3]);
+		for (size_t i = 0; i < 32; i++) {
+			if (!e->accounts[i].active) {
+				e->accounts[i].active = 1;
+				snprintf(e->accounts[i].id, sizeof(e->accounts[i].id), "%s", params[0]);
+				snprintf(e->accounts[i].provider_id, sizeof(e->accounts[i].provider_id), "credential");
+				snprintf(e->accounts[i].account_id, sizeof(e->accounts[i].account_id), "%s", params[1]);
+				snprintf(e->accounts[i].user_id, sizeof(e->accounts[i].user_id), "%s", params[2]);
+				break;
+			}
+		}
 		return 0;
 	}
 
@@ -168,10 +217,50 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 		return 0;
 	}
 
+	if (strstr(sql, "INSERT INTO \"account\"") != NULL && nparams == 7) {
+		fake_user_row *u = find_user_by_id(e, params[3]);
+		if (!u) return -1;
+		if (strcmp(params[2], "discord") == 0) {
+			snprintf(u->discord_id, sizeof(u->discord_id), "%s", params[1]);
+		}
+		for (size_t i = 0; i < 32; i++) {
+			if (!e->accounts[i].active) {
+				e->accounts[i].active = 1;
+				snprintf(e->accounts[i].id, sizeof(e->accounts[i].id), "%s", params[0]);
+				snprintf(e->accounts[i].account_id, sizeof(e->accounts[i].account_id), "%s", params[1]);
+				snprintf(e->accounts[i].provider_id, sizeof(e->accounts[i].provider_id), "%s", params[2]);
+				snprintf(e->accounts[i].user_id, sizeof(e->accounts[i].user_id), "%s", params[3]);
+				snprintf(e->accounts[i].access_token, sizeof(e->accounts[i].access_token), "%s", params[4] ? params[4] : "");
+				return 0;
+			}
+		}
+		return -1;
+	}
+
 	if (strstr(sql, "UPDATE \"account\" SET \"accountId\"") != NULL) {
 		assert(nparams == 5);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active && strcmp(e->accounts[i].id, params[4]) == 0) {
+				snprintf(e->accounts[i].account_id, sizeof(e->accounts[i].account_id), "%s", params[0]);
+				snprintf(e->accounts[i].access_token, sizeof(e->accounts[i].access_token), "%s", params[1] ? params[1] : "");
+				return 0;
+			}
+		}
 		fake_user_row *u = find_user_by_id(e, params[4]);
 		if (u) snprintf(u->discord_id, sizeof(u->discord_id), "%s", params[0]);
+		return 0;
+	}
+
+	if (strstr(sql, "DELETE FROM \"account\"") != NULL && strstr(sql, "AND \"providerId\" = 'lastfm' AND \"accountId\" <> $2") != NULL) {
+		assert(nparams == 2);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].user_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].provider_id, "lastfm") == 0 &&
+			    strcmp(e->accounts[i].account_id, params[1]) != 0) {
+				e->accounts[i].active = 0;
+			}
+		}
 		return 0;
 	}
 
@@ -179,6 +268,62 @@ static int fake_pg_exec(void *impl, const char *sql, int nparams,
 		assert(nparams == 1);
 		fake_user_row *u = find_user_by_id(e, params[0]);
 		if (u) u->discord_id[0] = '\0';
+		return 0;
+	}
+
+	if (strstr(sql, "DELETE FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" = $2") != NULL) {
+		assert(nparams == 2);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].user_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].provider_id, params[1]) == 0) {
+				e->accounts[i].active = 0;
+			}
+		}
+		return 0;
+	}
+
+	if (strstr(sql, "SELECT COUNT(*) FROM \"account\" WHERE \"userId\" = $1 AND \"providerId\" <> $2") != NULL) {
+		assert(nparams == 2);
+		int cnt = 0;
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].user_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].provider_id, params[1]) != 0) {
+				cnt++;
+			}
+		}
+		char cbuf[16];
+		snprintf(cbuf, sizeof(cbuf), "%d", cnt);
+		const char *v[1] = { cbuf };
+		pg_make_result(out, 1, 1, v);
+		return 0;
+	}
+
+	if (strstr(sql, "SELECT DISTINCT \"providerId\" FROM \"account\" WHERE \"userId\" = $1") != NULL) {
+		assert(nparams == 1);
+		const char *vals[32];
+		size_t n = 0;
+		for (size_t i = 0; i < 32 && n < 32; i++) {
+			if (e->accounts[i].active && strcmp(e->accounts[i].user_id, params[0]) == 0) {
+				vals[n++] = e->accounts[i].provider_id;
+			}
+		}
+		if (n > 0) pg_make_result(out, n, 1, vals);
+		return 0;
+	}
+
+	if (strstr(sql, "SELECT \"accountId\", COALESCE(\"accessToken\", '') FROM \"account\"") != NULL) {
+		assert(nparams == 1);
+		for (size_t i = 0; i < 32; i++) {
+			if (e->accounts[i].active &&
+			    strcmp(e->accounts[i].user_id, params[0]) == 0 &&
+			    strcmp(e->accounts[i].provider_id, "lastfm") == 0) {
+				const char *v[2] = { e->accounts[i].account_id, e->accounts[i].access_token };
+				pg_make_result(out, 1, 2, v);
+				return 0;
+			}
+		}
 		return 0;
 	}
 
@@ -887,12 +1032,365 @@ static void test_http_accounts_and_presence(void) {
 	unsetenv("DISCORD_PREMIUM_ROLE_ID");
 }
 
+static int extract_named_set_cookie_pair(const hw_app_http_resp *resp, const char *cookie_name,
+                                         char *out, size_t cap) {
+	size_t nlen = strlen(cookie_name);
+	for (size_t i = 0; i < resp->extra_header_count; i++) {
+		const char *h = resp->extra_headers[i];
+		if (strncasecmp(h, "Set-Cookie:", 11) == 0) {
+			const char *v = h + 11;
+			while (*v == ' ') v++;
+			if (strncmp(v, cookie_name, nlen) == 0 && v[nlen] == '=') {
+				const char *semi = strchr(v, ';');
+				size_t len = semi ? (size_t)(semi - v) : strlen(v);
+				if (len < cap) {
+					memcpy(out, v, len);
+					out[len] = '\0';
+					return 1;
+				}
+			}
+		}
+	}
+	out[0] = '\0';
+	return 0;
+}
+
+static const char *resp_location(const hw_app_http_resp *resp) {
+	for (size_t i = 0; i < resp->extra_header_count; i++) {
+		const char *h = resp->extra_headers[i];
+		if (strncasecmp(h, "Location:", 9) == 0) {
+			const char *v = h + 9;
+			while (*v == ' ') v++;
+			return v;
+		}
+	}
+	return NULL;
+}
+
+static int fake_oauth_http(const char *method, const char *url,
+                           const char *const *headers, size_t header_count,
+                           const char *body, size_t body_len,
+                           int *status_out, char *resp_buf, size_t resp_cap) {
+	(void)headers;
+	(void)header_count;
+	(void)body_len;
+	if (strcasecmp(method, "POST") == 0 && strcmp(url, "https://oauth2.googleapis.com/token") == 0) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap,
+		         "{\"access_token\":\"gat-123\",\"refresh_token\":\"grt-1\",\"scope\":\"openid email profile\"}");
+		return 0;
+	}
+	if (strcasecmp(method, "GET") == 0 && strcmp(url, "https://openidconnect.googleapis.com/v1/userinfo") == 0) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap,
+		         "{\"sub\":\"goog-sub-999\",\"email\":\"guser@gmail.com\",\"email_verified\":true,\"name\":\"Google User\",\"picture\":\"https://lh3.googleusercontent.com/a/1\"}");
+		return 0;
+	}
+	if (strcasecmp(method, "POST") == 0 && strcmp(url, "https://github.com/login/oauth/access_token") == 0) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap, "{\"access_token\":\"ghat-456\",\"scope\":\"read:user user:email\"}");
+		return 0;
+	}
+	if (strcasecmp(method, "GET") == 0 && strcmp(url, "https://api.github.com/user") == 0) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap, "{\"id\":884422,\"login\":\"octokemi\",\"name\":\"Kemi\"}");
+		return 0;
+	}
+	if (strcasecmp(method, "GET") == 0 && strcmp(url, "https://api.github.com/user/emails") == 0) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap,
+		         "[{\"email\":\"secondary@example.com\",\"primary\":false,\"verified\":true},"
+		         "{\"email\":\"octokemi@github.local\",\"primary\":true,\"verified\":true}]");
+		return 0;
+	}
+	if (strcasecmp(method, "GET") == 0 && strstr(url, "ws.audioscrobbler.com/2.0/?method=auth.getSession") != NULL) {
+		assert(strstr(url, "api_sig=") != NULL);
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap, "{\"session\":{\"name\":\"snoot_lf\",\"key\":\"lf-sk-777\"}}");
+		return 0;
+	}
+	if (strcasecmp(method, "GET") == 0 && strstr(url, "ws.audioscrobbler.com/2.0/?method=user.getInfo") != NULL) {
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap,
+		         "{\"user\":{\"name\":\"snoot_lf\",\"realname\":\"Snoot LF\",\"playcount\":\"4200\","
+		         "\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/300x300/av.jpg\",\"size\":\"extralarge\"}]}}");
+		return 0;
+	}
+	if (strcasecmp(method, "POST") == 0 && strcmp(url, "https://auth.terbiumon.top/api/auth/sign-in/email") == 0) {
+		if (body && strstr(body, "\"wrong\"") != NULL) {
+			*status_out = 401;
+			snprintf(resp_buf, resp_cap, "{\"message\":\"Invalid credentials\"}");
+			return 0;
+		}
+		if (body && strstr(body, "\"guser@gmail.com\"") != NULL) {
+			*status_out = 200;
+			snprintf(resp_buf, resp_cap,
+			         "{\"user\":{\"id\":\"tb-conflict-1\",\"email\":\"guser@gmail.com\",\"name\":\"Conflict\",\"emailVerified\":true}}");
+			return 0;
+		}
+		*status_out = 200;
+		snprintf(resp_buf, resp_cap,
+		         "{\"user\":{\"id\":\"tb-user-1\",\"email\":\"terb@terbiumon.top\",\"name\":\"Terbium Kid\",\"emailVerified\":true}}");
+		return 0;
+	}
+	*status_out = 404;
+	snprintf(resp_buf, resp_cap, "{}");
+	return 0;
+}
+
+static void test_third_party_oauth_lastfm_and_terbium(void) {
+	setenv("BETTER_AUTH_SECRET", "oauth-test-secret", 1);
+	setenv("BETTER_AUTH_URL", "https://fracit.al", 1);
+	setenv("GOOGLE_CLIENT_ID", "g-cid", 1);
+	setenv("GOOGLE_CLIENT_SECRET", "g-csec", 1);
+	setenv("GITHUB_CLIENT_ID", "gh-cid", 1);
+	setenv("GITHUB_CLIENT_SECRET", "gh-csec", 1);
+	setenv("LASTFM_API_KEY", "lf-key", 1);
+	setenv("LASTFM_API_SECRET", "lf-secret", 1);
+	setenv("TERBIUM_AUTH_URL", "https://auth.terbiumon.top", 1);
+
+	fake_env env;
+	memset(&env, 0, sizeof(env));
+	env.now_ms = 5000000ULL;
+	env.wall_sec = 1797400000LL;
+
+	hw_app_pg_ops pg_ops = { .exec_params = fake_pg_exec };
+	hw_app_pg_pool pg = { .impl = &env, .ops = &pg_ops };
+	hw_app_redis_ops rd_ops = { .set = fake_redis_set, .get = fake_redis_get };
+	hw_app_redis rd = { .impl = &env, .ops = &rd_ops };
+	hw_app_host_ctx hw = {
+		.abi_version = HW_APP_ABI_VERSION,
+		.redis = &rd,
+		.pg = &pg,
+		.now_ms = fake_now_ms,
+		.wall_sec = fake_wall_sec,
+		.clock_ud = &env,
+	};
+	fb_host_api host = {
+		.abi_version = FRACITAL_BOT_ABI_VERSION,
+		.hw = &hw,
+		.host_ud = &env,
+	};
+
+	const fb_feature_module *mod = fracital_bot_feature_v1();
+	char err[128] = { 0 };
+	void *st = mod->init(&host, NULL, err, sizeof(err));
+	assert(st != NULL);
+	fb_oauth_set_http_client(fake_oauth_http);
+
+	hw_app_http_req req;
+	hw_app_http_resp resp;
+	memset(&resp, 0, sizeof(resp));
+
+	/* 1. Google social sign-in start -> callback (CSRF check then valid flow). */
+	const char *g_start = "{\"provider\":\"google\",\"callbackURL\":\"/api/me/oauth/done?status=ok\"}";
+	memset(&req, 0, sizeof(req));
+	req.method = "POST";
+	req.path = "/api/auth/sign-in/social";
+	req.host = "fracit.al";
+	req.body = (const uint8_t *)g_start;
+	req.body_len = strlen(g_start);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	char g_url[3072] = { 0 };
+	assert(fb_json_get_string((const char *)resp.body, "url", g_url, sizeof(g_url)) == 1);
+	assert(strstr(g_url, "accounts.google.com/o/oauth2/v2/auth") != NULL);
+	char *st_pos = strstr(g_url, "state=");
+	assert(st_pos != NULL);
+	char g_state[2048];
+	snprintf(g_state, sizeof(g_state), "%s", st_pos + 6);
+	char *amp = strchr(g_state, '&');
+	if (amp) *amp = '\0';
+	char oauth_ck[256] = { 0 };
+	assert(extract_named_set_cookie_pair(&resp, "fracital_oauth_state", oauth_ck, sizeof(oauth_ck)) == 1);
+	resp_cleanup(&resp);
+
+	/* Callback without CSRF cookie fails and redirects with state_mismatch. */
+	char g_cb_q[2304];
+	snprintf(g_cb_q, sizeof(g_cb_q), "code=gcode1&state=%s", g_state);
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/auth/callback/google";
+	req.query = g_cb_q;
+	req.host = "fracit.al";
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 302);
+	assert(strstr(resp_location(&resp), "state_mismatch") != NULL);
+	resp_cleanup(&resp);
+
+	/* Callback with CSRF cookie creates Google user & session cookie. */
+	hw_app_header g_ck_hdr[1] = { { "Cookie", oauth_ck } };
+	req.headers = g_ck_hdr;
+	req.header_count = 1;
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 302);
+	assert(strcmp(resp_location(&resp), "/api/me/oauth/done?status=ok") == 0);
+	char sess_ck[512] = { 0 };
+	assert(extract_named_set_cookie_pair(&resp, "better-auth.session_token", sess_ck, sizeof(sess_ck)) == 1);
+	resp_cleanup(&resp);
+
+	/* 2. Link GitHub onto the signed-in Google user (verifies /user/emails fallback + /api/me providers). */
+	const char *gh_link = "{\"provider\":\"github\",\"callbackURL\":\"/api/me/oauth/done?status=ok\"}";
+	hw_app_header sess_hdr[1] = { { "Cookie", sess_ck } };
+	memset(&req, 0, sizeof(req));
+	req.method = "POST";
+	req.path = "/api/auth/link-social";
+	req.host = "fracit.al";
+	req.headers = sess_hdr;
+	req.header_count = 1;
+	req.body = (const uint8_t *)gh_link;
+	req.body_len = strlen(gh_link);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	char gh_url[3072] = { 0 };
+	assert(fb_json_get_string((const char *)resp.body, "url", gh_url, sizeof(gh_url)) == 1);
+	st_pos = strstr(gh_url, "state=");
+	assert(st_pos != NULL);
+	char gh_state[2048];
+	snprintf(gh_state, sizeof(gh_state), "%s", st_pos + 6);
+	amp = strchr(gh_state, '&');
+	if (amp) *amp = '\0';
+	assert(extract_named_set_cookie_pair(&resp, "fracital_oauth_state", oauth_ck, sizeof(oauth_ck)) == 1);
+	resp_cleanup(&resp);
+
+	char both_ck[1024];
+	snprintf(both_ck, sizeof(both_ck), "%s; %s", sess_ck, oauth_ck);
+	hw_app_header both_hdr[1] = { { "Cookie", both_ck } };
+	char gh_cb_q[2304];
+	snprintf(gh_cb_q, sizeof(gh_cb_q), "code=ghcode&state=%s", gh_state);
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/auth/callback/github";
+	req.query = gh_cb_q;
+	req.host = "fracit.al";
+	req.headers = both_hdr;
+	req.header_count = 1;
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 302);
+	assert(strcmp(resp_location(&resp), "/api/me/oauth/done?status=ok") == 0);
+	resp_cleanup(&resp);
+
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/me";
+	req.headers = sess_hdr;
+	req.header_count = 1;
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"google\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"github\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"lastfmAvailable\":true") != NULL);
+	resp_cleanup(&resp);
+
+	/* 3. Last.fm URL -> callback/<nonce> creates @lastfm.invalid user & populates GET /api/me lastfm object. */
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/auth/lastfm/url";
+	req.query = "mode=signin";
+	req.host = "fracit.al";
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	char lf_cb[512] = { 0 }, lf_ck[256] = { 0 };
+	assert(fb_json_get_string((const char *)resp.body, "callback", lf_cb, sizeof(lf_cb)) == 1);
+	char *nonce_pos = strstr(lf_cb, "/api/auth/lastfm/callback/");
+	assert(nonce_pos != NULL);
+	const char *lf_nonce = nonce_pos + strlen("/api/auth/lastfm/callback/");
+	assert(extract_named_set_cookie_pair(&resp, "fracital_lastfm_state", lf_ck, sizeof(lf_ck)) == 1);
+	char lf_cb_path[128];
+	snprintf(lf_cb_path, sizeof(lf_cb_path), "/api/auth/lastfm/callback/%s", lf_nonce);
+	resp_cleanup(&resp);
+
+	hw_app_header lf_hdr[1] = { { "Cookie", lf_ck } };
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = lf_cb_path;
+	req.query = "token=lf_tok_1";
+	req.headers = lf_hdr;
+	req.header_count = 1;
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 302);
+	assert(strcmp(resp_location(&resp), "/api/me/lastfm/done?status=ok") == 0);
+	char lf_sess_ck[512] = { 0 };
+	assert(extract_named_set_cookie_pair(&resp, "better-auth.session_token", lf_sess_ck, sizeof(lf_sess_ck)) == 1);
+	resp_cleanup(&resp);
+
+	hw_app_header lf_sess_hdr[1] = { { "Cookie", lf_sess_ck } };
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/me";
+	req.headers = lf_sess_hdr;
+	req.header_count = 1;
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"email\":null") != NULL);
+	assert(strstr((const char *)resp.body, "\"username\":\"snoot_lf\"") != NULL);
+	resp_cleanup(&resp);
+
+	req.method = "POST";
+	req.path = "/api/me/lastfm/refresh";
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "\"playcount\":4200") != NULL);
+	resp_cleanup(&resp);
+
+	/* 4. Terbium sign-in (401 wrong pw, 409 email conflict, 200 new user). */
+	const char *tb_bad = "{\"email\":\"x@terbiumon.top\",\"password\":\"wrong\",\"mode\":\"signin\"}";
+	memset(&req, 0, sizeof(req));
+	req.method = "POST";
+	req.path = "/api/auth/terbium/sign-in";
+	req.body = (const uint8_t *)tb_bad;
+	req.body_len = strlen(tb_bad);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 401);
+	resp_cleanup(&resp);
+
+	const char *tb_conflict = "{\"email\":\"guser@gmail.com\",\"password\":\"goodpass\",\"mode\":\"signin\"}";
+	req.body = (const uint8_t *)tb_conflict;
+	req.body_len = strlen(tb_conflict);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 409);
+	resp_cleanup(&resp);
+
+	const char *tb_ok = "{\"email\":\"terb@terbiumon.top\",\"password\":\"goodpass\",\"mode\":\"signin\"}";
+	req.body = (const uint8_t *)tb_ok;
+	req.body_len = strlen(tb_ok);
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	char tb_sess_ck[512] = { 0 };
+	assert(extract_named_set_cookie_pair(&resp, "better-auth.session_token", tb_sess_ck, sizeof(tb_sess_ck)) == 1);
+	resp_cleanup(&resp);
+
+	/* 5. Done popup pages sanitize query parameters. */
+	memset(&req, 0, sizeof(req));
+	req.method = "GET";
+	req.path = "/api/me/oauth/done";
+	req.query = "status=error&message=%3Cscript%3Ex%3C%2Fscript%3E";
+	assert(mod->on_http(st, &req, &resp) == 1);
+	assert(resp.status == 200);
+	assert(strstr((const char *)resp.body, "<script>x</script>") == NULL);
+	assert(strstr((const char *)resp.body, "\\u003cscript\\u003e") != NULL);
+	resp_cleanup(&resp);
+
+	fb_oauth_set_http_client(NULL);
+	mod->destroy(st);
+	unsetenv("BETTER_AUTH_SECRET");
+	unsetenv("BETTER_AUTH_URL");
+	unsetenv("GOOGLE_CLIENT_ID");
+	unsetenv("GOOGLE_CLIENT_SECRET");
+	unsetenv("GITHUB_CLIENT_ID");
+	unsetenv("GITHUB_CLIENT_SECRET");
+	unsetenv("LASTFM_API_KEY");
+	unsetenv("LASTFM_API_SECRET");
+	unsetenv("TERBIUM_AUTH_URL");
+}
+
 int main(void) {
 	test_password_hashing();
 	test_sessions_and_cookies();
 	test_oauth_state_and_hmr();
 	test_role_sync_diff_and_rest();
 	test_http_accounts_and_presence();
+	test_third_party_oauth_lastfm_and_terbium();
 	printf("test_accounts_and_sync: ALL PASSED\n");
 	return 0;
 }

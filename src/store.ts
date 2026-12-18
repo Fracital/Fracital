@@ -948,6 +948,7 @@ export const useSettingsStore = create<{
 	layoutReady: boolean;
 	setSettings: (key: string, value: any) => void;
 	setManySettings: (entries: Record<string, any>) => void;
+	replaceSettings: (entries: Record<string, any>) => void;
 	getSettings: (key: string) => any;
 }>((set, get) => ({
 	settings: bootSettings(),
@@ -966,6 +967,10 @@ export const useSettingsStore = create<{
 				...state.settings,
 				...entries,
 			},
+		})),
+	replaceSettings: entries =>
+		set(() => ({
+			settings: { ...entries },
 		})),
 	getSettings: key => {
 		const settings = get().settings;

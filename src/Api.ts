@@ -1,5 +1,6 @@
 import { meFetch, refreshMe } from "./libs/auth";
 import { readSettingsFile, writeValidatedSettingsJson } from "./libs/settingsFile";
+import { applySyncedSettings } from "./libs/settingsSync";
 import { startStreak } from "./libs/streak";
 import { applySettingsDefaults } from "./libs/updater";
 import { startScrobbler } from "./libs/scrobbler";
@@ -8,7 +9,7 @@ import { startGamePresence } from "./libs/gamePresence";
 import { startSocialStatus } from "./libs/social";
 import { initRadio } from "./libs/radio";
 import { useSettingsStore } from "./store";
-import { getLogin, SettingsPath, ThemePath, wispURL, type COM } from "./types";
+import { getLogin, SettingsPath, ThemePath, type COM } from "./types";
 import { libcurl } from "libcurl.js";
 
 let libcurlWasmLoaded = false;
@@ -51,6 +52,42 @@ export const Api = async () => {
 	await filerReady();
 	const { getSettings, setSettings } = useSettingsStore.getState();
 	if (!window.loadLock) window.loadLock = false;
+	let syncGetInFlight: Promise<boolean> | null = null;
+	let settingsWatchAttached = false;
+	let lastSyncedJson: string | null = null;
+	let lastSyncedUserId: string | null = null;
+
+	const ensureSettingsWatcher = () => {
+		if (settingsWatchAttached) return;
+		settingsWatchAttached = true;
+		window.fr.fs.watch(SettingsPath, async (e: string, _f: string) => {
+			if (e !== "change" || window.fr.sync.syncing) return;
+			if ((await getLogin()) === null) return;
+			void window.fr.sync.set();
+		});
+	};
+
+	const runSyncGet = async (): Promise<boolean> => {
+		window.fr.sync.syncing = true;
+		try {
+			const settings = await meFetch<{ value: string | null }>("/api/me/settings");
+			ensureSettingsWatcher();
+			if (!settings.value) return false;
+			await writeValidatedSettingsJson(settings.value);
+			// Settings saved by an older version lack newer keys; add their defaults.
+			await applySettingsDefaults();
+			const parsed = await readSettingsFile();
+			if (!parsed) return false;
+			lastSyncedJson = JSON.stringify(parsed, null, 4);
+			await applySyncedSettings(parsed);
+			return true;
+		} catch {
+			return false;
+		} finally {
+			window.fr.sync.syncing = false;
+		}
+	};
+
 	window.fr = {
 		theme: {
 			getTheme: () => {
@@ -87,21 +124,13 @@ export const Api = async () => {
 		net: lazyNet,
 		sync: {
 			// Settings sync with the signed-in Fracital Account (stores the raw settings.json text).
-			get: async () => {
-				window.fr.sync.syncing = true;
-				try {
-					const settings = await meFetch<{ value: string | null }>("/api/me/settings");
-					if (!settings.value) return false;
-					const wrote = await writeValidatedSettingsJson(settings.value);
-					if (!wrote) return false;
-					// Settings saved by an older version lack newer keys; add their defaults.
-					await applySettingsDefaults();
-					return true;
-				} catch {
-					return false;
-				} finally {
-					window.fr.sync.syncing = false;
+			get: () => {
+				if (!syncGetInFlight) {
+					syncGetInFlight = runSyncGet().finally(() => {
+						syncGetInFlight = null;
+					});
 				}
+				return syncGetInFlight;
 			},
 			set: async () => {
 				window.fr.sync.syncing = true;
@@ -109,7 +138,9 @@ export const Api = async () => {
 					const parsed = await readSettingsFile();
 					if (!parsed) return;
 					const value = JSON.stringify(parsed, null, 4);
+					if (value === lastSyncedJson) return;
 					await meFetch("/api/me/settings", { method: "PUT", body: JSON.stringify({ value }) });
+					lastSyncedJson = value;
 				} catch (err) {
 					console.error("Settings sync failed:", err);
 				} finally {
@@ -129,14 +160,31 @@ export const Api = async () => {
 		startGamePresence();
 		startStreak();
 		initRadio();
+
+		window.addEventListener("account-upd", () => {
+			void (async () => {
+				const login = await getLogin();
+				if (!login?.id) {
+					lastSyncedUserId = null;
+					lastSyncedJson = null;
+					return;
+				}
+				ensureSettingsWatcher();
+				if (login.id !== lastSyncedUserId) {
+					lastSyncedUserId = login.id;
+					await window.fr.sync.get();
+				}
+			})();
+		});
+
 		void (async () => {
 			// Confirm the saved login still has a live session (clears it if it expired).
 			if ((await getLogin()) !== null) await refreshMe();
-			if ((await getLogin()) !== null) {
+			const login = await getLogin();
+			if (login !== null) {
+				if (login.id) lastSyncedUserId = login.id;
 				await window.fr.sync.get();
-				window.fr.fs.watch(SettingsPath, async (e: string, _f: string) => {
-					if (e === "change" && window.fr.sync.syncing === false) void window.fr.sync.set();
-				});
+				ensureSettingsWatcher();
 			}
 		})();
 	}
