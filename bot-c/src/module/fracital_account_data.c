@@ -2194,21 +2194,88 @@ int fb_account_data_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app
 	if (strcmp(path, "/api/me/discord/activity") == 0) {
 		fb_account_user user;
 		if (!ad_require_auth(st->host, req, resp, &user)) return 1;
-		if (strcasecmp(method, "GET") == 0) {
-			fb_http_set_json(resp, 200, "{\"available\":false,\"shown\":false,\"presence\":null}");
+		if (strcasecmp(method, "GET") != 0) {
+			fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 			return 1;
 		}
-		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		if (!fb_discord_bot_has_token()) {
+			fb_http_set_json(resp, 200, "{\"available\":false}");
+			return 1;
+		}
+		char discord_id[FB_ID_MAX] = { 0 };
+		if (!fb_discord_find_linked_id(st->host, user.id, discord_id, sizeof(discord_id))) {
+			fb_http_set_json(resp, 200, "{\"available\":true,\"connected\":false}");
+			return 1;
+		}
+		int show_activity = 1;
+		const char *p[1] = { user.id };
+		hw_app_pg_result pres;
+		if (fb_pg_exec(st->host,
+		               "SELECT show_activity FROM fracital_discord_presence WHERE user_id = $1 LIMIT 1",
+		               1, p, &pres) == 0 && pres.row_count > 0 && pres.rows[0].cols[0]) {
+			show_activity = ad_bool(pres.rows[0].cols[0]);
+		}
+		fb_pg_result_free(&pres);
+		if (!show_activity) {
+			fb_http_set_json(resp, 200, "{\"available\":true,\"connected\":true,\"disabled\":true}");
+			return 1;
+		}
+		const char *bot_state = fb_discord_bot_state_str();
+		if (strcmp(bot_state, "ready") != 0) {
+			char out[128];
+			snprintf(out, sizeof(out),
+			         "{\"available\":true,\"connected\":true,\"bot\":\"%s\"}",
+			         bot_state);
+			fb_http_set_json(resp, 200, out);
+			return 1;
+		}
+		char *pjson = malloc(16384);
+		if (!pjson) {
+			fb_http_set_json(resp, 500, "{\"error\":\"Out of memory\"}");
+			return 1;
+		}
+		int has_pres = fb_discord_bot_format_presence_json(discord_id, 1, pjson, 16384);
+		ad_sb sb;
+		ad_sb_init(&sb, has_pres ? 2048 : 128);
+		ad_sb_append(&sb, "{\"available\":true,\"connected\":true,\"bot\":\"ready\",\"presence\":");
+		ad_sb_append(&sb, has_pres ? pjson : "null");
+		ad_sb_append_n(&sb, "}", 1);
+		free(pjson);
+		fb_http_set_json(resp, sb.oom ? 500 : 200, sb.oom ? "{\"error\":\"Out of memory\"}" : sb.data);
+		ad_sb_free(&sb);
 		return 1;
 	}
 	if (strcmp(path, "/api/me/discord/activity/settings") == 0) {
 		fb_account_user user;
 		if (!ad_require_auth(st->host, req, resp, &user)) return 1;
-		if (strcasecmp(method, "PUT") == 0) {
-			fb_http_set_json(resp, 200, "{\"ok\":true}");
+		if (strcasecmp(method, "PUT") != 0) {
+			fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 			return 1;
 		}
-		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		char *body = ad_alloc_body(req, 4096, resp);
+		if (!body) return 1;
+		int enabled = fb_json_get_bool(body, "enabled", -1);
+		free(body);
+		if (enabled != 0 && enabled != 1) {
+			fb_http_set_json(resp, 400, "{\"error\":\"Invalid request\"}");
+			return 1;
+		}
+		const char *p[2] = { user.id, enabled ? "true" : "false" };
+		hw_app_pg_result res;
+		int rc = fb_pg_exec(st->host,
+		                    "INSERT INTO fracital_discord_presence (user_id, show_activity, updated_at) "
+		                    "VALUES ($1, $2::boolean, NOW()) "
+		                    "ON CONFLICT (user_id) DO UPDATE "
+		                    "SET show_activity = EXCLUDED.show_activity, updated_at = NOW()",
+		                    2, p, &res);
+		fb_pg_result_free(&res);
+		if (rc != 0) {
+			fb_http_set_json(resp, 500, "{\"error\":\"Database error\"}");
+			return 1;
+		}
+		char out[64];
+		snprintf(out, sizeof(out), "{\"ok\":true,\"enabled\":%s}", enabled ? "true" : "false");
+		fb_http_set_json(resp, 200, out);
 		return 1;
 	}
 

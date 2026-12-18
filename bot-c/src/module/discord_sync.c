@@ -137,9 +137,13 @@ static void copy_env_or(const char *env_name, const char *fallback, char *out, s
 void fb_role_sync_cfg_from_env(const fb_host_api *host, fb_role_sync_cfg *cfg) {
 	if (!cfg) return;
 	memset(cfg, 0, sizeof(*cfg));
-	const char *fallback_guild = (host && host->brands && host->brand_count > 0 && host->brands[0].guild_id)
-	                                 ? host->brands[0].guild_id
-	                                 : "";
+	const fb_brand_cfg *fb_brand = fb_find_brand_by_key(host, "fracital");
+	const char *fallback_guild = "";
+	if (fb_brand && fb_brand->guild_id && fb_brand->guild_id[0]) {
+		fallback_guild = fb_brand->guild_id;
+	} else if (host && host->brands && host->brand_count > 0 && host->brands[0].guild_id) {
+		fallback_guild = host->brands[0].guild_id;
+	}
 	copy_env_or("DISCORD_GUILD_ID", fallback_guild, cfg->guild_id, sizeof(cfg->guild_id));
 	copy_env_or("DISCORD_LINKED_ROLE_ID", "", cfg->linked_role_id, sizeof(cfg->linked_role_id));
 	copy_env_or("DISCORD_PREMIUM_ROLE_ID", "", cfg->premium_role_id, sizeof(cfg->premium_role_id));
@@ -503,7 +507,31 @@ static int handle_get_presence(fb_mod_state *st, const hw_app_http_req *req, hw_
 		fb_pg_result_free(&pres);
 	}
 
-	/* 1. Fast path: Redis presence cache. */
+	/* 1. Fast path: live Gateway bot state when Fracital#7490 is ready. */
+	if (fb_discord_bot_has_token() && strcmp(fb_discord_bot_state_str(), "ready") == 0) {
+		char *pjson = malloc(16384);
+		if (pjson) {
+			int ok = fb_discord_bot_format_presence_json(discord_id, 1, pjson, 16384);
+			if (ok) {
+				size_t jcap = strlen(pjson) + 256;
+				char *out = malloc(jcap);
+				if (out) {
+					snprintf(out, jcap,
+					         "{\"available\":true,\"connected\":true,\"discordId\":\"%s\","
+					         "\"inGuild\":true,\"presence\":%s}",
+					         discord_id, pjson);
+					(void)fb_http_add_header(resp, "X-Presence-Source: gateway");
+					(void)fb_http_set_json(resp, 200, out);
+					free(out);
+					free(pjson);
+					return 1;
+				}
+			}
+			free(pjson);
+		}
+	}
+
+	/* 2. Redis presence cache fallback. */
 	char cached[4096];
 	if (fb_discord_presence_get_cache(st->host, discord_id, cached, sizeof(cached))) {
 		(void)fb_http_add_header(resp, "X-Cache: HIT");
@@ -511,7 +539,7 @@ static int handle_get_presence(fb_mod_state *st, const hw_app_http_req *req, hw_
 		return 1;
 	}
 
-	/* 2. Cache miss: check guild membership/profile via Discord REST and cache result. */
+	/* 3. Cache miss: check guild membership/profile via Discord REST and cache result. */
 	fb_role_sync_cfg rcfg;
 	fb_role_sync_cfg_from_env(st->host, &rcfg);
 	char username[128] = { 0 }, avatar_url[256] = { 0 };

@@ -882,6 +882,7 @@ int main(void) {
 	setenv("LASTFM_API_KEY", "lfm_key_123", 1);
 	setenv("LASTFM_API_SECRET", "lfm_sec_123", 1);
 	setenv("DISCORD_BOT_TOKEN", "disc_bot_tok", 1);
+	setenv("FRACITAL_DISCORD_BOT_OFFLINE", "1", 1);
 
 	mock_env env;
 	memset(&env, 0, sizeof(env));

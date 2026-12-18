@@ -1058,6 +1058,32 @@ static int handle_profile_public_get(fb_mod_state *st, const hw_app_http_req *re
 		sb_append(&sb, ",\"links\":");
 		sb_append(&sb, raw_links);
 		sb_appendf(&sb, ",\"artistPages\":[],\"comments\":%s", comments_shown ? "true" : "false");
+		int discord_shown = (own || (!is_private && strstr(raw_hidden, "\"discord\"") == NULL)) ? 1 : 0;
+		if (discord_shown) {
+			char *djson = NULL;
+			if (fb_discord_bot_has_token() && strcmp(fb_discord_bot_state_str(), "ready") == 0) {
+				int show_activity = 1;
+				const char *dp[1] = { uid };
+				hw_app_pg_result dpres;
+				if (fb_pg_exec(st->host,
+				               "SELECT show_activity FROM fracital_discord_presence WHERE user_id = $1 LIMIT 1",
+				               1, dp, &dpres) == 0 && dpres.row_count > 0 && dpres.rows[0].cols[0]) {
+					show_activity = parse_pg_bool(pg_cell(&dpres, 0, 0));
+				}
+				fb_pg_result_free(&dpres);
+				char did[FB_ID_MAX] = { 0 };
+				if (show_activity && fb_discord_find_linked_id(st->host, uid, did, sizeof(did))) {
+					djson = malloc(16384);
+					if (djson && !fb_discord_bot_format_presence_json(did, 0, djson, 16384)) {
+						free(djson);
+						djson = NULL;
+					}
+				}
+			}
+			sb_append(&sb, ",\"discord\":");
+			sb_append(&sb, djson ? djson : "null");
+			free(djson);
+		}
 	}
 	sb_append_n(&sb, "}", 1);
 	fb_pg_result_free(&res);

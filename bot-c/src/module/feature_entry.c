@@ -990,6 +990,7 @@ static void *mod_init(const fb_host_api *host, const char *prev_state_json, char
 		restore_state_json(st, prev_state_json);
 	}
 	fb_music_init();
+	fb_discord_bot_init(host);
 	return st;
 }
 
@@ -1083,6 +1084,7 @@ static int mod_allow_domain(void *state, const char *domain) {
 static void mod_destroy(void *state) {
 	fb_mod_state *st = state;
 	if (!st) return;
+	fb_discord_bot_shutdown();
 	fb_music_shutdown();
 	pthread_mutex_destroy(&st->mu);
 	free(st);

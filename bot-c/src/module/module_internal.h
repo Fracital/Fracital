@@ -169,6 +169,17 @@ void fb_music_init(void);
 void fb_music_shutdown(void);
 int fb_legal_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 
+/* Discord presence/activity gateway bot (fracital_discord_bot.c). */
+void fb_discord_bot_init(const fb_host_api *host);
+void fb_discord_bot_shutdown(void);
+int fb_discord_bot_has_token(void);
+const char *fb_discord_bot_state_str(void);
+int fb_discord_bot_format_presence_json(const char *discord_user_id, int include_voice,
+                                        char *out, size_t out_cap);
+void fb_discord_bot_reset_for_test(void);
+void fb_discord_bot_set_state_for_test(const char *state_str);
+int fb_discord_bot_dispatch_json(const char *event_type, const char *data_json);
+
 /* Third-party OAuth2 (Google/Discord/GitHub/Microsoft), Last.fm, and Terbium (oauth_providers.c). */
 typedef int (*fb_oauth_http_fn)(const char *method, const char *url,
                                 const char *const *headers, size_t header_count,

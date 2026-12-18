@@ -82,6 +82,7 @@ add_library(fracital_bot_features SHARED
     src/module/fracital_music_catalog.c
     src/module/fracital_music_stream.c
     src/module/fracital_legal.c
+    src/module/fracital_discord_bot.c
     src/module/oauth_providers.c
     src/module/feature_entry.c
 )
@@ -101,6 +102,7 @@ target_include_directories(fracital_bot_features
 
 target_link_libraries(fracital_bot_features
     PRIVATE
+        OpenSSL::SSL
         OpenSSL::Crypto
         CURL::libcurl
         Threads::Threads
@@ -192,6 +194,7 @@ target_include_directories(test_accounts_and_sync PRIVATE
 )
 target_link_libraries(test_accounts_and_sync PRIVATE
     fracital_bot_features
+    OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
 )
@@ -208,6 +211,7 @@ target_include_directories(test_fracital_api PRIVATE
 )
 target_link_libraries(test_fracital_api PRIVATE
     fracital_bot_features
+    OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
 )
@@ -224,6 +228,7 @@ target_include_directories(test_browser_auth PRIVATE
 )
 target_link_libraries(test_browser_auth PRIVATE
     fracital_bot_features
+    OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
 )
@@ -240,6 +245,7 @@ target_include_directories(test_store_admin_social PRIVATE
 )
 target_link_libraries(test_store_admin_social PRIVATE
     fracital_bot_features
+    OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
 )
@@ -256,7 +262,25 @@ target_include_directories(test_music PRIVATE
 )
 target_link_libraries(test_music PRIVATE
     fracital_bot_features
+    OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
 )
 add_test(NAME test_music COMMAND test_music)
+
+add_executable(test_discord_bot
+    tests/test_discord_bot.c
+)
+target_compile_options(test_discord_bot PRIVATE ${FB_COMMON_CFLAGS})
+target_include_directories(test_discord_bot PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/module"
+    "${HOLYWISP_INCLUDE_DIR}"
+)
+target_link_libraries(test_discord_bot PRIVATE
+    fracital_bot_features
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    Threads::Threads
+)
+add_test(NAME test_discord_bot COMMAND test_discord_bot)
