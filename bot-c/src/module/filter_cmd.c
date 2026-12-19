@@ -19,9 +19,10 @@
 #define FB_DEFAULT_FILTER_API   "https://fracit.al/_holt/api/filter"
 #define FB_BULK_MAX_RESP        (64U * 1024U)
 #define FB_FILTER_VENDOR_COUNT  22U
-#define FB_STREAM_FLUSH_MS      750ULL
+#define FB_STREAM_FLUSH_MS      1200ULL
 #define FB_STREAM_MAX_FLUSH_MS  3200ULL
 #define FB_STREAM_DEADLINE_MS   4500ULL
+#define FB_STREAM_MAX_FLUSHES   2
 
 typedef struct fb_vendor_def {
 	const char *slug;
@@ -709,15 +710,8 @@ static int run_check_all_streaming(fb_mod_state *st,
 
 	const char *app_id = resolve_app_id();
 	const char *token = (ix && ix->token) ? ix->token : NULL;
-
-	/* Immediately stream the initial embed listing every configured filter individually. */
-	if (app_id && token && token[0]) {
-		char init_embed[4096];
-		if (build_all_embed_json(url, active_idx, active_count, slots, 0,
-		                         showms, expanded, init_embed, sizeof(init_embed))) {
-			patch_original_embed(st, app_id, token, init_embed);
-		}
-	}
+	int init_sent = 0;
+	int flush_count = 0;
 
 	CURLM *multi = curl_multi_init();
 	if (!multi) {
@@ -844,15 +838,27 @@ static int run_check_all_streaming(fb_mod_state *st,
 		if (now_ms - start_ms >= FB_STREAM_DEADLINE_MS) {
 			break;
 		}
-		if (dirty && app_id && token && token[0] &&
-		    done_count < active_count &&
-		    (now_ms - start_ms <= FB_STREAM_MAX_FLUSH_MS) &&
-		    (now_ms - last_flush_ms >= FB_STREAM_FLUSH_MS)) {
+		if (!init_sent && app_id && token && token[0] &&
+		    done_count < active_count && (now_ms - start_ms >= 150ULL)) {
+			char init_embed[4096];
+			if (build_all_embed_json(url, active_idx, active_count, slots, done_count, showms, expanded,
+			                         init_embed, sizeof(init_embed))) {
+				patch_original_embed(st, app_id, token, init_embed);
+			}
+			init_sent = 1;
+			last_flush_ms = now_ms;
+			dirty = 0;
+		} else if (dirty && app_id && token && token[0] &&
+		           done_count < active_count &&
+		           flush_count < FB_STREAM_MAX_FLUSHES &&
+		           (now_ms - start_ms <= FB_STREAM_MAX_FLUSH_MS) &&
+		           (now_ms - last_flush_ms >= FB_STREAM_FLUSH_MS)) {
 			char progress_embed[4096];
 			if (build_all_embed_json(url, active_idx, active_count, slots, done_count, showms, expanded,
 			                         progress_embed, sizeof(progress_embed))) {
 				patch_original_embed(st, app_id, token, progress_embed);
 			}
+			flush_count++;
 			last_flush_ms = now_ms;
 			dirty = 0;
 		}

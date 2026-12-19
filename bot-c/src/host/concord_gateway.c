@@ -59,6 +59,7 @@ struct fb_concord_gateway {
 	volatile int stop_requested;
 
 	pthread_mutex_t mu;
+	int async_workers;
 	fb_shard_worker *workers;
 	int worker_count;
 };
@@ -599,6 +600,31 @@ static int send_interaction_defer(fb_concord_gateway *gw,
 	return rc;
 }
 
+#define FB_MAX_ASYNC_IX_WORKERS 32
+
+static long parse_retry_after_ms(const char *json, long fallback_ms) {
+	if (!json) {
+		return fallback_ms;
+	}
+	const char *p = strstr(json, "\"retry_after\"");
+	if (!p) {
+		return fallback_ms;
+	}
+	p += 13;
+	while (*p && (*p == ' ' || *p == '\t' || *p == ':')) {
+		p++;
+	}
+	char *endp = NULL;
+	double sec = strtod(p, &endp);
+	if (endp == p || sec < 0.0) {
+		return fallback_ms;
+	}
+	long ms = (long)(sec * 1000.0) + 150L;
+	if (ms < 300L) ms = 300L;
+	if (ms > 4000L) ms = 4000L;
+	return ms;
+}
+
 static int patch_interaction_original(fb_concord_gateway *gw,
                                       const char *app_id,
                                       const fb_interaction *ix,
@@ -641,21 +667,180 @@ static int patch_interaction_original(fb_concord_gateway *gw,
 	int rc = -1;
 	if (pos > 0 && pos < 32 * 1024) {
 		char resp[512] = { 0 };
-		rc = fb_gateway_discord_rest(gw, "PATCH", path, body, resp, sizeof(resp));
-		if (rc != 0) {
-			gw_log(gw, 3, "interaction patch REST failed (rc=%d body=%.200s); retrying once after 1200ms",
-			       rc, resp);
-			struct timespec ts = { .tv_sec = 1, .tv_nsec = 200000000L };
-			nanosleep(&ts, NULL);
+		for (int attempt = 0; attempt < 4; attempt++) {
 			resp[0] = '\0';
 			rc = fb_gateway_discord_rest(gw, "PATCH", path, body, resp, sizeof(resp));
-			if (rc != 0) {
-				gw_log(gw, 3, "interaction patch REST retry failed (rc=%d body=%.200s)", rc, resp);
+			if (rc == 0) {
+				break;
 			}
+			if (attempt == 3) {
+				gw_log(gw, 3, "interaction patch REST failed after %d attempts (rc=%d body=%.200s)",
+				       attempt + 1, rc, resp);
+				break;
+			}
+			long delay_ms = parse_retry_after_ms(resp, 500L * (attempt + 1));
+			gw_log(gw, 3, "interaction patch REST failed (attempt=%d rc=%d body=%.160s); retrying in %ldms",
+			       attempt + 1, rc, resp, delay_ms);
+			struct timespec ts = { .tv_sec = delay_ms / 1000L, .tv_nsec = (delay_ms % 1000L) * 1000000L };
+			nanosleep(&ts, NULL);
 		}
 	}
 	free(body);
 	return rc;
+}
+
+typedef struct fb_async_ix_job {
+	fb_concord_gateway *gw;
+	char app_id[64];
+	char *interaction_id;
+	char *token;
+	char *guild_id;
+	char *channel_id;
+	char *user_id;
+	char *command_name;
+	char *subcommand;
+	char *custom_id;
+	char *focused_name;
+	char *focused_value;
+	char *role_strs[FB_MAX_ROLES];
+	const char *role_ptrs[FB_MAX_ROLES];
+	size_t role_count;
+	char *opt_names[FB_MAX_OPTIONS];
+	char *opt_vals[FB_MAX_OPTIONS];
+	char *opt_att_urls[FB_MAX_OPTIONS];
+	fb_option opts[FB_MAX_OPTIONS];
+	size_t opt_count;
+	fb_interaction ix;
+} fb_async_ix_job;
+
+static void async_ix_job_free(fb_async_ix_job *job) {
+	if (!job) return;
+	free(job->interaction_id);
+	free(job->token);
+	free(job->guild_id);
+	free(job->channel_id);
+	free(job->user_id);
+	free(job->command_name);
+	free(job->subcommand);
+	free(job->custom_id);
+	free(job->focused_name);
+	free(job->focused_value);
+	for (size_t i = 0; i < job->role_count; i++) free(job->role_strs[i]);
+	for (size_t i = 0; i < job->opt_count; i++) {
+		free(job->opt_names[i]);
+		free(job->opt_vals[i]);
+		free(job->opt_att_urls[i]);
+	}
+	free(job);
+}
+
+static char *dup_opt_str(const char *s) {
+	return s ? strdup(s) : NULL;
+}
+
+static void *async_ix_worker_main(void *arg) {
+	fb_async_ix_job *job = (fb_async_ix_job *)arg;
+	fb_concord_gateway *gw = job->gw;
+	fb_reply *reply = calloc(1, sizeof(*reply));
+	if (reply) {
+		int rc = fb_hmr_on_interaction(gw->hmr, &job->ix, reply);
+		if (rc > 0 || (rc == 0 && (reply->content[0] != '\0' || reply->embeds_json[0] != '\0' ||
+		                           reply->choices_json[0] != '\0' || reply->is_modal))) {
+			int send_rc = patch_interaction_original(gw, job->app_id, &job->ix, reply);
+			if (send_rc != 0) {
+				gw_log(gw, 3, "interaction reply failed (deferred=1 kind=%d cmd=%s custom_id=%s guild=%s)",
+				       (int)job->ix.kind,
+				       job->ix.command_name ? job->ix.command_name : "",
+				       job->ix.custom_id ? job->ix.custom_id : "",
+				       job->ix.guild_id ? job->ix.guild_id : "");
+			}
+		}
+		free(reply->attachment_data);
+		free(reply);
+	}
+	pthread_mutex_lock(&gw->mu);
+	if (gw->async_workers > 0) gw->async_workers--;
+	pthread_mutex_unlock(&gw->mu);
+	async_ix_job_free(job);
+	return NULL;
+}
+
+static int spawn_async_deferred_ix(fb_concord_gateway *gw, const char *app_id,
+                                   const fb_interaction *ix) {
+	pthread_mutex_lock(&gw->mu);
+	if (gw->stop_requested || gw->async_workers >= FB_MAX_ASYNC_IX_WORKERS) {
+		pthread_mutex_unlock(&gw->mu);
+		return -1;
+	}
+	gw->async_workers++;
+	pthread_mutex_unlock(&gw->mu);
+
+	fb_async_ix_job *job = calloc(1, sizeof(*job));
+	if (!job) {
+		pthread_mutex_lock(&gw->mu);
+		gw->async_workers--;
+		pthread_mutex_unlock(&gw->mu);
+		return -1;
+	}
+	job->gw = gw;
+	snprintf(job->app_id, sizeof(job->app_id), "%s", app_id ? app_id : "");
+	job->ix = *ix;
+	job->interaction_id = dup_opt_str(ix->interaction_id);
+	job->token = dup_opt_str(ix->token);
+	job->guild_id = dup_opt_str(ix->guild_id);
+	job->channel_id = dup_opt_str(ix->channel_id);
+	job->user_id = dup_opt_str(ix->user_id);
+	job->command_name = dup_opt_str(ix->command_name);
+	job->subcommand = dup_opt_str(ix->subcommand);
+	job->custom_id = dup_opt_str(ix->custom_id);
+	job->focused_name = dup_opt_str(ix->focused_name);
+	job->focused_value = dup_opt_str(ix->focused_value);
+
+	job->ix.interaction_id = job->interaction_id;
+	job->ix.token = job->token;
+	job->ix.guild_id = job->guild_id;
+	job->ix.channel_id = job->channel_id;
+	job->ix.user_id = job->user_id;
+	job->ix.command_name = job->command_name;
+	job->ix.subcommand = job->subcommand;
+	job->ix.custom_id = job->custom_id;
+	job->ix.focused_name = job->focused_name;
+	job->ix.focused_value = job->focused_value;
+
+	job->role_count = ix->role_count < FB_MAX_ROLES ? ix->role_count : FB_MAX_ROLES;
+	for (size_t i = 0; i < job->role_count; i++) {
+		job->role_strs[i] = dup_opt_str(ix->role_ids[i]);
+		job->role_ptrs[i] = job->role_strs[i];
+	}
+	job->ix.role_ids = job->role_ptrs;
+	job->ix.role_count = job->role_count;
+
+	job->opt_count = ix->option_count < FB_MAX_OPTIONS ? ix->option_count : FB_MAX_OPTIONS;
+	for (size_t i = 0; i < job->opt_count; i++) {
+		job->opt_names[i] = dup_opt_str(ix->options[i].name);
+		job->opt_vals[i] = dup_opt_str(ix->options[i].value);
+		job->opt_att_urls[i] = dup_opt_str(ix->options[i].attachment_url);
+		job->opts[i].name = job->opt_names[i];
+		job->opts[i].value = job->opt_vals[i];
+		job->opts[i].attachment_url = job->opt_att_urls[i];
+	}
+	job->ix.options = job->opts;
+	job->ix.option_count = job->opt_count;
+
+	pthread_t tid;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	int prc = pthread_create(&tid, &attr, async_ix_worker_main, job);
+	pthread_attr_destroy(&attr);
+	if (prc != 0) {
+		async_ix_job_free(job);
+		pthread_mutex_lock(&gw->mu);
+		gw->async_workers--;
+		pthread_mutex_unlock(&gw->mu);
+		return -1;
+	}
+	return 0;
 }
 
 static void on_concord_interaction(struct discord *client, const struct discord_interaction *ev) {
@@ -820,6 +1005,10 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 			       ix.custom_id ? ix.custom_id : "",
 			       ix.guild_id ? ix.guild_id : "");
 		}
+	}
+
+	if (deferred && spawn_async_deferred_ix(gw, app_id_buf, &ix) == 0) {
+		return;
 	}
 
 	fb_reply *reply = calloc(1, sizeof(*reply));
@@ -1150,6 +1339,15 @@ void fb_gateway_stop(fb_concord_gateway *gw) {
 		}
 	}
 #endif
+
+	for (int wait_i = 0; wait_i < 100; wait_i++) {
+		pthread_mutex_lock(&gw->mu);
+		int active = gw->async_workers;
+		pthread_mutex_unlock(&gw->mu);
+		if (active == 0) break;
+		struct timespec ts = { .tv_sec = 0, .tv_nsec = 50000000L };
+		nanosleep(&ts, NULL);
+	}
 
 	free(gw->workers);
 	gw->workers = NULL;
