@@ -626,18 +626,6 @@ static int build_all_embed_json(const char *url,
 	size_t dpos = 0;
 	desc[0] = '\0';
 
-	if (done_count >= active_count) {
-		const char *status_label = blocked_count > 0 ? "\xF0\x9F\x94\xB4 Blocked"
-		                         : (warn_count > 0 ? "\xF0\x9F\x9F\xA1 Caution" : "\xF0\x9F\x9F\xA2 Clean");
-		int n = snprintf(desc + dpos, sizeof(desc) - dpos,
-		                 "> **Status:** %s \xC2\xB7 **%zu/%zu blocked**\n\n**Filters**",
-		                 status_label, blocked_count, active_count);
-		if (n > 0 && dpos + (size_t)n < sizeof(desc)) dpos += (size_t)n;
-	} else {
-		int hdr = snprintf(desc + dpos, sizeof(desc) - dpos, "**Filters**");
-		if (hdr > 0 && dpos + (size_t)hdr < sizeof(desc)) dpos += (size_t)hdr;
-	}
-
 	for (size_t k = 0; k < active_count; k++) {
 		size_t i = active_idx[k];
 		append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
