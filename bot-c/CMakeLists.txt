@@ -84,6 +84,7 @@ add_library(fracital_bot_features SHARED
     src/module/fracital_legal.c
     src/module/fracital_discord_bot.c
     src/module/oauth_providers.c
+    src/module/filter_cmd.c
     src/module/feature_entry.c
 )
 

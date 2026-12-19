@@ -871,9 +871,19 @@ static int mod_export_state(void *state, char *buf, size_t cap) {
 	"{\"name\":\"Holy Unblocker\",\"value\":\"holy\"}," \
 	"{\"name\":\"Splash\",\"value\":\"splash\"}]"
 
+#define CHECK_OPTS_JSON \
+	"[{\"type\":3,\"name\":\"url\",\"description\":\"URL or domain to check\",\"required\":true,\"max_length\":512}," \
+	"{\"type\":5,\"name\":\"nocache\",\"description\":\"Bypass cache\"}," \
+	"{\"type\":5,\"name\":\"showms\",\"description\":\"Show probe latency in milliseconds\"}," \
+	"{\"type\":5,\"name\":\"expanded\",\"description\":\"Show expanded details\"}," \
+	"{\"type\":5,\"name\":\"hidden\",\"description\":\"Only show the result to you\"}]"
+
+#define CHECK_SUB(slug, desc) \
+	"{\"type\":1,\"name\":\"" slug "\",\"description\":\"" desc "\",\"options\":" CHECK_OPTS_JSON "}"
+
 static const char k_commands_manifest_json[] =
 	"["
-	"{\"name\":\"domain\",\"description\":\"Register, own, and bulk-manage your BYOD domains.\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"domain\",\"description\":\"Register, own, and bulk-manage your BYOD domains.\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":1,\"name\":\"add\",\"description\":\"Add one or many domains (leave domains/file empty for a paste box).\",\"options\":["
 	    "{\"type\":3,\"name\":\"domains\",\"description\":\"Domain(s) or 'domain site' pairs, separated by spaces/commas\",\"max_length\":4000},"
 	    "{\"type\":3,\"name\":\"site\",\"description\":\"Destination site (defaults to this server's site)\",\"choices\":" SITE_CHOICES_JSON "},"
@@ -910,12 +920,12 @@ static const char k_commands_manifest_json[] =
 	    "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of domains to transfer\"}"
 	  "]}"
 	"]},"
-	"{\"name\":\"links\",\"description\":\"Get links from the link dispenser.\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"links\",\"description\":\"Get links from the link dispenser.\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":1,\"name\":\"get\",\"description\":\"Get a new link (counts toward your monthly allowance).\"},"
 	  "{\"type\":1,\"name\":\"mine\",\"description\":\"Show the links you got this month and how many you have left.\"},"
 	  "{\"type\":1,\"name\":\"plans\",\"description\":\"See the monthly link allowance and how to get more.\"}"
 	"]},"
-	"{\"name\":\"linkadmin\",\"description\":\"Manage the link dispenser.\",\"default_member_permissions\":\"32\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"linkadmin\",\"description\":\"Manage the link dispenser.\",\"default_member_permissions\":\"32\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":1,\"name\":\"panel\",\"description\":\"Post the link dispenser panel in this channel.\"},"
 	  "{\"type\":1,\"name\":\"add\",\"description\":\"Add links to the pool (restores retired links; routes unrouted hosts).\",\"options\":["
 	    "{\"type\":3,\"name\":\"urls\",\"description\":\"One or more links, separated by spaces or commas\",\"required\":true,\"max_length\":4000}"
@@ -934,15 +944,15 @@ static const char k_commands_manifest_json[] =
 	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Why (logged)\",\"max_length\":200}"
 	  "]}"
 	"]},"
-	"{\"name\":\"verify\",\"description\":\"Interactively verify a user via OAuth and Turnstile.\",\"default_member_permissions\":\"268435456\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"verify\",\"description\":\"Interactively verify a user via OAuth and Turnstile.\",\"default_member_permissions\":\"268435456\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":6,\"name\":\"user\",\"description\":\"The user to verify.\",\"required\":true}"
 	"]},"
-	"{\"name\":\"manverify\",\"description\":\"Manually verify a user against a staff-supplied IP address.\",\"default_member_permissions\":\"268435456\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"manverify\",\"description\":\"Manually verify a user against a staff-supplied IP address.\",\"default_member_permissions\":\"268435456\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":6,\"name\":\"user\",\"description\":\"The user to verify.\",\"required\":true},"
 	  "{\"type\":3,\"name\":\"ip\",\"description\":\"The IP address to record.\",\"required\":true}"
 	"]},"
-	"{\"name\":\"panel\",\"description\":\"Send a verification panel button in this channel.\",\"default_member_permissions\":\"32\",\"contexts\":[0]},"
-	"{\"name\":\"mod\",\"description\":\"Server moderation commands.\",\"default_member_permissions\":\"32\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"panel\",\"description\":\"Send a verification panel button in this channel.\",\"default_member_permissions\":\"32\",\"integration_types\":[0],\"contexts\":[0]},"
+	"{\"name\":\"mod\",\"description\":\"Server moderation commands.\",\"default_member_permissions\":\"32\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
 	  "{\"type\":1,\"name\":\"kick\",\"description\":\"Kick a member from the server.\",\"options\":["
 	    "{\"type\":6,\"name\":\"user\",\"description\":\"Member to kick\",\"required\":true},"
 	    "{\"type\":3,\"name\":\"reason\",\"description\":\"Reason for kick\",\"max_length\":300}"
@@ -964,11 +974,48 @@ static const char k_commands_manifest_json[] =
 	    "{\"type\":4,\"name\":\"limit\",\"description\":\"Number of entries (1-25)\",\"min_value\":1,\"max_value\":25}"
 	  "]}"
 	"]},"
-	"{\"name\":\"account\",\"description\":\"Link your Fracital account and sync Discord roles.\",\"contexts\":[0],\"options\":["
+	"{\"name\":\"account\",\"description\":\"Link your Fracital account and sync Discord roles.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
 	  "{\"type\":1,\"name\":\"link\",\"description\":\"Get a link to connect your Discord account to Fracital.\"},"
 	  "{\"type\":1,\"name\":\"sync\",\"description\":\"Sync your Fracital Premium and linked Discord roles now.\"},"
 	  "{\"type\":1,\"name\":\"status\",\"description\":\"Check whether your Discord account is linked to Fracital.\"}"
-	"]}"
+	"]},"
+	"{\"name\":\"check\",\"description\":\"Check a URL against school web filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
+	  CHECK_SUB("all", "Check against all 22 supported filters") ","
+	  CHECK_SUB("goguardian", "Check against GoGuardian") ","
+	  CHECK_SUB("lightspeed", "Check against Lightspeed") ","
+	  CHECK_SUB("securly", "Check against Securly") ","
+	  CHECK_SUB("contentkeeper", "Check against ContentKeeper") ","
+	  CHECK_SUB("linewize", "Check against Linewize") ","
+	  CHECK_SUB("cisco", "Check against Cisco Umbrella") ","
+	  CHECK_SUB("iboss", "Check against iBoss") ","
+	  CHECK_SUB("fortiguard", "Check against FortiGuard") ","
+	  CHECK_SUB("lanschool", "Check against LanSchool") ","
+	  CHECK_SUB("palo", "Check against Palo Alto") ","
+	  CHECK_SUB("blocksi", "Check against Blocksi Web") ","
+	  CHECK_SUB("blocksiai", "Check against Blocksi AI") ","
+	  CHECK_SUB("aristotlek12", "Check against AristotleK12") ","
+	  CHECK_SUB("senso", "Check against Senso Cloud") ","
+	  CHECK_SUB("gaggle", "Check against Gaggle") ","
+	  CHECK_SUB("dnsfilter", "Check against DNSFilter") ","
+	  CHECK_SUB("symantec", "Check against Symantec") ","
+	  CHECK_SUB("smoothwall", "Check against Smoothwall") ","
+	  CHECK_SUB("sophos", "Check against Sophos") ","
+	  CHECK_SUB("deledao", "Check against Deledao") ","
+	  CHECK_SUB("drewcotech-horizon", "Check against DrewcoTech Horizon") ","
+	  CHECK_SUB("zscaler", "Check against Zscaler")
+	"]},"
+	"{\"name\":\"bulkcheck\",\"description\":\"Check multiple URLs across all 22 filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
+	  "{\"type\":3,\"name\":\"urls\",\"description\":\"Comma or newline separated URLs\",\"max_length\":4000},"
+	  "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of URLs, up to 25\"},"
+	  "{\"type\":5,\"name\":\"nocache\",\"description\":\"Bypass cache\"},"
+	  "{\"type\":5,\"name\":\"showms\",\"description\":\"Show probe latency in milliseconds\"},"
+	  "{\"type\":5,\"name\":\"expanded\",\"description\":\"Show expanded details\"},"
+	  "{\"type\":5,\"name\":\"hidden\",\"description\":\"Only show the result to you\"}"
+	"]},"
+	"{\"name\":\"help\",\"type\":1,\"description\":\"Show commands and usage for the Fracital filter checker.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
+	"{\"name\":\"invite\",\"type\":1,\"description\":\"Get install links and the public filter API spec.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
+	"{\"name\":\"credits\",\"type\":1,\"description\":\"Show credits and powered-by information.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
+	"{\"name\":\"Check URLs\",\"type\":3,\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true}"
 	"]";
 
 /* ---- Module lifecycle & dispatch ---- */
@@ -1013,6 +1060,12 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 		if (strcmp(ix->command_name, "panel") == 0) return fb_panel_on_command(st, ix, out_reply);
 		if (strcmp(ix->command_name, "mod") == 0) return fb_mod_on_command(st, ix, out_reply);
 		if (strcmp(ix->command_name, "account") == 0) return fb_account_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "check") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "bulkcheck") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "help") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "invite") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "credits") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "Check URLs") == 0) return fb_filter_on_command(st, ix, out_reply);
 		return 0;
 	}
 
@@ -1027,6 +1080,9 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 	if (ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id) {
 		if (strncmp(ix->custom_id, "domain:", 7) == 0) return fb_domain_on_component(st, ix, out_reply);
 		if (strncmp(ix->custom_id, "links:", 6) == 0) return fb_links_on_component(st, ix, out_reply);
+		if (strncmp(ix->custom_id, "bp:", 3) == 0 || strncmp(ix->custom_id, "bn:", 3) == 0) {
+			return fb_filter_on_component(st, ix, out_reply);
+		}
 		return 0;
 	}
 

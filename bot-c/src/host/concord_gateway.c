@@ -390,6 +390,272 @@ static void on_concord_ready(struct discord *client, const struct discord_ready 
 	}
 }
 
+static int ix_opt_is_true(const fb_interaction *ix, const char *name) {
+	if (!ix || !ix->options || !name) {
+		return 0;
+	}
+	for (size_t i = 0; i < ix->option_count; i++) {
+		const fb_option *o = &ix->options[i];
+		if (!o->name || strcmp(o->name, name) != 0 || !o->value) {
+			continue;
+		}
+		if (strcmp(o->value, "true") == 0 || strcmp(o->value, "1") == 0) {
+			return 1;
+		}
+		return 0;
+	}
+	return 0;
+}
+
+static int ix_should_defer_command(const fb_interaction *ix) {
+	return ix && ix->kind == FB_INTERACTION_COMMAND && ix->command_name &&
+	       (strcmp(ix->command_name, "check") == 0 ||
+	        strcmp(ix->command_name, "bulkcheck") == 0 ||
+	        strcmp(ix->command_name, "Check URLs") == 0);
+}
+
+static int json_unescape_str_field(const char *json, const char *key, char *out, size_t out_cap) {
+	if (!json || !key || !out || out_cap == 0) {
+		return 0;
+	}
+	char pat[128];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = json;
+	while ((p = strstr(p, pat)) != NULL) {
+		p += strlen(pat);
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != ':') {
+			continue;
+		}
+		p++;
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != '"') {
+			return 0;
+		}
+		p++;
+		size_t n = 0;
+		while (*p && *p != '"' && n + 1 < out_cap) {
+			if (*p == '\\' && p[1]) {
+				p++;
+				switch (*p) {
+				case 'n':  out[n++] = '\n'; break;
+				case 'r':  out[n++] = '\r'; break;
+				case 't':  out[n++] = '\t'; break;
+				case '"':  out[n++] = '"';  break;
+				case '\\': out[n++] = '\\'; break;
+				case '/':  out[n++] = '/';  break;
+				default:   out[n++] = *p;   break;
+				}
+				p++;
+			} else {
+				out[n++] = *p++;
+			}
+		}
+		out[n] = '\0';
+		return 1;
+	}
+	return 0;
+}
+
+static int json_extract_object_for_key(const char *json, const char *key, char *out, size_t out_cap) {
+	if (!json || !key || !key[0] || !out || out_cap < 3) {
+		return 0;
+	}
+	out[0] = '\0';
+	char pat[96];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = json;
+	while ((p = strstr(p, pat)) != NULL) {
+		p += strlen(pat);
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != ':') {
+			continue;
+		}
+		p++;
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != '{') {
+			return 0;
+		}
+		const char *start = p;
+		int depth = 0;
+		int in_str = 0;
+		int esc = 0;
+		for (; *p; p++) {
+			char c = *p;
+			if (in_str) {
+				if (esc) esc = 0;
+				else if (c == '\\') esc = 1;
+				else if (c == '"') in_str = 0;
+			} else {
+				if (c == '"') in_str = 1;
+				else if (c == '{') depth++;
+				else if (c == '}') {
+					depth--;
+					if (depth == 0) {
+						size_t len = (size_t)(p - start + 1);
+						if (len >= out_cap) {
+							return 0;
+						}
+						memcpy(out, start, len);
+						out[len] = '\0';
+						return 1;
+					}
+				}
+			}
+		}
+		return 0;
+	}
+	return 0;
+}
+
+static void extract_resolved_message_text(const char *msg_json, char *out, size_t out_cap) {
+	if (!msg_json || !out || out_cap == 0) {
+		return;
+	}
+	out[0] = '\0';
+	size_t pos = 0;
+
+	if (json_unescape_str_field(msg_json, "content", out, out_cap)) {
+		pos = strlen(out);
+	}
+
+	/* Also collect any embed URLs present in the resolved message JSON. */
+	const char *p = strstr(msg_json, "\"embeds\"");
+	if (!p) {
+		return;
+	}
+	while ((p = strstr(p, "\"url\"")) != NULL && pos + 2 < out_cap) {
+		p += 5;
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != ':') {
+			continue;
+		}
+		p++;
+		while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (*p != '"') {
+			continue;
+		}
+		p++;
+		if (strncmp(p, "http://", 7) != 0 && strncmp(p, "https://", 8) != 0) {
+			continue;
+		}
+		if (pos > 0 && pos + 1 < out_cap) {
+			out[pos++] = ' ';
+		}
+		while (*p && *p != '"' && pos + 1 < out_cap) {
+			if (*p == '\\' && p[1]) {
+				p++;
+			}
+			out[pos++] = *p++;
+		}
+		out[pos] = '\0';
+	}
+}
+
+static int ix_should_defer_component(const fb_interaction *ix) {
+	return ix && ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id &&
+	       (strncmp(ix->custom_id, "bp:", 3) == 0 ||
+	        strncmp(ix->custom_id, "bn:", 3) == 0);
+}
+
+static int send_interaction_defer(fb_concord_gateway *gw,
+                                  const fb_interaction *ix,
+                                  int defer_type,
+                                  int ephemeral) {
+	if (!gw || !ix || !ix->interaction_id || !ix->token) {
+		return -1;
+	}
+	if (gw->offline_mode) {
+		return 0;
+	}
+	char path[512];
+	snprintf(path, sizeof(path), "/interactions/%s/%s/callback", ix->interaction_id, ix->token);
+	char body[128];
+	if (defer_type == 5 && ephemeral) {
+		snprintf(body, sizeof(body), "{\"type\":5,\"data\":{\"flags\":64}}");
+	} else {
+		snprintf(body, sizeof(body), "{\"type\":%d}", defer_type);
+	}
+	char resp[512] = { 0 };
+	int rc = fb_gateway_discord_rest(gw, "POST", path, body, resp, sizeof(resp));
+	if (rc != 0) {
+		gw_log(gw, 3, "interaction defer REST failed (type=%d rc=%d body=%.200s)",
+		       defer_type, rc, resp);
+	}
+	return rc;
+}
+
+static int patch_interaction_original(fb_concord_gateway *gw,
+                                      const char *app_id,
+                                      const fb_interaction *ix,
+                                      const fb_reply *reply) {
+	if (!gw || !ix || !reply || !ix->token || !app_id || app_id[0] == '\0') {
+		if (gw) {
+			gw_log(gw, 3, "interaction patch skipped: missing app_id or token");
+		}
+		return -1;
+	}
+	if (gw->offline_mode) {
+		return 0;
+	}
+	char path[512];
+	snprintf(path, sizeof(path), "/webhooks/%s/%s/messages/@original", app_id, ix->token);
+
+	char *body = malloc(32 * 1024);
+	if (!body) {
+		return -1;
+	}
+
+	char esc_content[FB_REPLY_BUF_CAP * 2];
+	json_escape(reply->content, esc_content, sizeof(esc_content));
+
+	size_t pos = 0;
+	pos += (size_t)snprintf(body + pos, 32 * 1024 - pos,
+	                        "{\"content\":\"%s\"", esc_content);
+	if (pos < 32 * 1024 && reply->embeds_json[0] != '\0') {
+		pos += (size_t)snprintf(body + pos, 32 * 1024 - pos, ",\"embeds\":%s",
+		                        reply->embeds_json);
+	}
+	if (pos < 32 * 1024 && reply->components_json[0] != '\0') {
+		pos += (size_t)snprintf(body + pos, 32 * 1024 - pos, ",\"components\":%s",
+		                        reply->components_json);
+	}
+	if (pos < 32 * 1024) {
+		pos += (size_t)snprintf(body + pos, 32 * 1024 - pos, "}");
+	}
+
+	int rc = -1;
+	if (pos > 0 && pos < 32 * 1024) {
+		char resp[512] = { 0 };
+		rc = fb_gateway_discord_rest(gw, "PATCH", path, body, resp, sizeof(resp));
+		if (rc != 0) {
+			gw_log(gw, 3, "interaction patch REST failed (rc=%d body=%.200s); retrying once after 1200ms",
+			       rc, resp);
+			struct timespec ts = { .tv_sec = 1, .tv_nsec = 200000000L };
+			nanosleep(&ts, NULL);
+			resp[0] = '\0';
+			rc = fb_gateway_discord_rest(gw, "PATCH", path, body, resp, sizeof(resp));
+			if (rc != 0) {
+				gw_log(gw, 3, "interaction patch REST retry failed (rc=%d body=%.200s)", rc, resp);
+			}
+		}
+	}
+	free(body);
+	return rc;
+}
+
 static void on_concord_interaction(struct discord *client, const struct discord_interaction *ev) {
 	fb_shard_worker *w = (fb_shard_worker *)discord_get_data(client);
 	if (!w || !w->gw || !w->gw->hmr || !ev) {
@@ -458,6 +724,8 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 	fb_option opts[FB_MAX_OPTIONS];
 	memset(opts, 0, sizeof(opts));
 	size_t opt_count = 0;
+	char target_content[4096] = { 0 };
+	char file_url[1024] = { 0 };
 
 	if (ev->data) {
 		ix.command_name = ev->data->name;
@@ -479,8 +747,38 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 					ix.focused_name = o->name;
 					ix.focused_value = o->value;
 				}
+				if (o->name && strcmp(o->name, "file") == 0 && o->value && o->value[0] &&
+				    ev->data->resolved && ev->data->resolved->attachments) {
+					char att_obj[1536];
+					if (json_extract_object_for_key(ev->data->resolved->attachments,
+					                                o->value, att_obj, sizeof(att_obj)) &&
+					    json_unescape_str_field(att_obj, "url", file_url, sizeof(file_url))) {
+						opts[opt_count].attachment_url = file_url;
+					}
+				}
 				opt_count++;
 			}
+		}
+		if (file_url[0] && opt_count < FB_MAX_OPTIONS) {
+			opts[opt_count].name = "_file_url";
+			opts[opt_count].value = file_url;
+			opt_count++;
+		}
+		if (ev->data->type == 3 && ev->data->resolved && ev->data->resolved->messages &&
+		    opt_count < FB_MAX_OPTIONS) {
+			char target_id_buf[32] = { 0 };
+			char msg_obj[8192];
+			int got_msg = 0;
+			if (ev->data->target_id != 0) {
+				snprintf(target_id_buf, sizeof(target_id_buf), "%" PRIu64, ev->data->target_id);
+				got_msg = json_extract_object_for_key(ev->data->resolved->messages,
+				                                      target_id_buf, msg_obj, sizeof(msg_obj));
+			}
+			const char *src_json = got_msg ? msg_obj : ev->data->resolved->messages;
+			extract_resolved_message_text(src_json, target_content, sizeof(target_content));
+			opts[opt_count].name = "_target_content";
+			opts[opt_count].value = target_content;
+			opt_count++;
 		}
 		if (ev->data->values && ev->data->values->array) {
 			for (int i = 0; i < ev->data->values->size && opt_count < FB_MAX_OPTIONS; i++) {
@@ -493,6 +791,35 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 	ix.options = opts;
 	ix.option_count = opt_count;
 
+	char app_id_buf[64] = { 0 };
+	if (ev->application_id != 0) {
+		snprintf(app_id_buf, sizeof(app_id_buf), "%" PRIu64, ev->application_id);
+	} else {
+		pthread_mutex_lock(&gw->mu);
+		snprintf(app_id_buf, sizeof(app_id_buf), "%s", gw->app_id);
+		pthread_mutex_unlock(&gw->mu);
+	}
+
+	int deferred = 0;
+	if (ix_should_defer_command(&ix)) {
+		int ephemeral = ix_opt_is_true(&ix, "hidden");
+		if (send_interaction_defer(gw, &ix, 5, ephemeral) == 0) {
+			deferred = 1;
+		} else {
+			gw_log(gw, 3, "interaction defer failed (cmd=%s guild=%s); falling back to direct reply",
+			       ix.command_name ? ix.command_name : "",
+			       ix.guild_id ? ix.guild_id : "");
+		}
+	} else if (ix_should_defer_component(&ix)) {
+		if (send_interaction_defer(gw, &ix, 6, 0) == 0) {
+			deferred = 1;
+		} else {
+			gw_log(gw, 3, "interaction defer failed (custom_id=%s guild=%s); falling back to direct reply",
+			       ix.custom_id ? ix.custom_id : "",
+			       ix.guild_id ? ix.guild_id : "");
+		}
+	}
+
 	fb_reply *reply = calloc(1, sizeof(*reply));
 	if (!reply) {
 		return;
@@ -500,8 +827,11 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 	int rc = fb_hmr_on_interaction(gw->hmr, &ix, reply);
 	if (rc > 0 || (rc == 0 && (reply->content[0] != '\0' || reply->embeds_json[0] != '\0' ||
 	                           reply->choices_json[0] != '\0' || reply->is_modal))) {
-		if (fb_gateway_reply_interaction(gw, &ix, reply) != 0) {
-			gw_log(gw, 3, "interaction reply failed (kind=%d cmd=%s custom_id=%s guild=%s)",
+		int send_rc = deferred ? patch_interaction_original(gw, app_id_buf, &ix, reply)
+		                       : fb_gateway_reply_interaction(gw, &ix, reply);
+		if (send_rc != 0) {
+			gw_log(gw, 3, "interaction reply failed (deferred=%d kind=%d cmd=%s custom_id=%s guild=%s)",
+			       deferred,
 			       (int)ix.kind,
 			       ix.command_name ? ix.command_name : "",
 			       ix.custom_id ? ix.custom_id : "",
@@ -936,8 +1266,11 @@ int fb_gateway_reply_interaction(fb_concord_gateway *gw,
 
 	int rc = -1;
 	if (n > 0 && n < 32 * 1024) {
-		char resp[512];
+		char resp[512] = { 0 };
 		rc = fb_gateway_discord_rest(gw, "POST", path, body, resp, sizeof(resp));
+		if (rc != 0) {
+			gw_log(gw, 3, "interaction reply failed (rc=%d body=%.200s)", rc, resp);
+		}
 	}
 	free(body);
 	return rc;

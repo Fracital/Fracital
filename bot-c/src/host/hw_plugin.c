@@ -482,7 +482,9 @@ static void *plugin_init(const hw_app_host_ctx *host, char *err, size_t err_cap)
 	memset(&scfg, 0, sizeof(scfg));
 	scfg.cache_path = env_or("FRACITAL_BOT_CMD_CACHE", "/tmp/fracital-bot-commands.sha256");
 	scfg.app_id = app_id;
-	scfg.guild_id = env_or("DISCORD_GUILD_ID", NULL);
+	/* Global commands are required by Discord for integration_types:[0,1] / user installs. */
+	const char *guild_only = env_or("FRACITAL_BOT_GUILD_ONLY_SYNC", "0");
+	scfg.guild_id = (strcmp(guild_only, "1") == 0) ? env_or("DISCORD_GUILD_ID", NULL) : NULL;
 	scfg.cooldown_sec = FB_CMD_SYNC_DEFAULT_CD;
 	scfg.put_fn = plugin_cmd_sync_put;
 	scfg.put_ud = st;

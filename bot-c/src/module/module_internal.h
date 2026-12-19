@@ -18,8 +18,10 @@
 #define FB_MAX_CONFIRM_TOKENS  256
 #define FB_MAX_RATE_LIMITS     512
 #define FB_MAX_VERIFY_STATES   128
+#define FB_MAX_BULK_SESSIONS   64
 #define FB_ALLOW_CACHE_SLOTS   512
 #define FB_CONFIRM_TTL_MS      (5ULL * 60ULL * 1000ULL)
+#define FB_BULK_TTL_MS         (15ULL * 60ULL * 1000ULL)
 #define FB_VERIFY_TTL_MS       (2ULL * 60ULL * 1000ULL)
 #define FB_ALLOW_POS_TTL_MS    (30ULL * 1000ULL)
 #define FB_ALLOW_NEG_TTL_MS    (10ULL * 1000ULL)
@@ -60,6 +62,17 @@ typedef struct fb_allow_cache_slot {
 	uint64_t expires_ms;
 } fb_allow_cache_slot;
 
+typedef struct fb_bulk_session {
+	int active;
+	char token[24];
+	char urls[2048];
+	size_t page;
+	int nocache;
+	int showms;
+	int expanded;
+	uint64_t created_ms;
+} fb_bulk_session;
+
 typedef struct fb_mod_state {
 	const fb_host_api *host;
 	pthread_mutex_t mu;
@@ -68,6 +81,7 @@ typedef struct fb_mod_state {
 	fb_verify_slot verifies[FB_MAX_VERIFY_STATES];
 	fb_allow_cache_slot allow_cache[FB_ALLOW_CACHE_SLOTS];
 	fb_oauth_state_slot oauth_states[FB_MAX_OAUTH_STATES];
+	fb_bulk_session bulks[FB_MAX_BULK_SESSIONS];
 	int browser_auth_tables_ready;
 	uint64_t rng_state;
 } fb_mod_state;
@@ -118,6 +132,8 @@ int fb_verify_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 int fb_manverify_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_panel_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_mod_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
+int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
+int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_verify_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 int fb_verify_allow_domain(fb_mod_state *st, const char *domain);
 
