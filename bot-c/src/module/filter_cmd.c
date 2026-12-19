@@ -812,15 +812,18 @@ static int run_check_all_streaming(fb_mod_state *st,
 
 			if (s) {
 				if (msg->data.result == CURLE_OK && status == 200 && s->buf.data && s->buf.len > 0) {
-					if (!fb_json_get_string(s->buf.data, "verdict", s->verdict, sizeof(s->verdict)) ||
+					const char *res_obj = strstr(s->buf.data, "\"results\"");
+					if (res_obj) res_obj = strchr(res_obj, '{');
+					const char *parse_root = res_obj ? res_obj : s->buf.data;
+					if (!fb_json_get_string(parse_root, "verdict", s->verdict, sizeof(s->verdict)) ||
 					    !s->verdict[0]) {
 						snprintf(s->verdict, sizeof(s->verdict), "unknown");
 					}
-					(void)fb_json_get_string(s->buf.data, "category", s->category, sizeof(s->category));
-					(void)fb_json_get_string(s->buf.data, "source", s->source, sizeof(s->source));
-					s->cached = fb_json_get_bool(s->buf.data, "cached", 0);
+					(void)fb_json_get_string(parse_root, "category", s->category, sizeof(s->category));
+					(void)fb_json_get_string(parse_root, "source", s->source, sizeof(s->source));
+					s->cached = fb_json_get_bool(parse_root, "cached", 0);
 					unsigned ms = 0;
-					if (json_get_uint(s->buf.data, "elapsedMs", &ms)) {
+					if (json_get_uint(parse_root, "elapsedMs", &ms)) {
 						s->elapsed_ms = ms;
 						s->have_elapsed = 1;
 					}
