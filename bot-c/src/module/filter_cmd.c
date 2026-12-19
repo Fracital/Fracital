@@ -435,9 +435,30 @@ static void make_canonical_url(const char *url, char *out, size_t out_cap) {
 	}
 }
 
+static const char *unconfigured_reason(const char *slug) {
+	if (!slug) return NULL;
+	if (strcmp(slug, "iboss") == 0) return "Needs org key";
+	if (strcmp(slug, "lanschool") == 0) return "Needs host";
+	if (strcmp(slug, "smoothwall") == 0) return "Tenant policy";
+	if (strcmp(slug, "palo") == 0 || strcmp(slug, "zscaler") == 0) return "Portal gated";
+	if (strcmp(slug, "dnsfilter") == 0 || strcmp(slug, "contentkeeper") == 0 ||
+	    strcmp(slug, "gaggle") == 0 || strcmp(slug, "drewcotech-horizon") == 0) {
+		return "No public API";
+	}
+	return NULL;
+}
+
+static int slot_is_unconfigured(const fb_vendor_slot *s) {
+	if (strcmp(s->verdict, "unknown") != 0) return 0;
+	if (!s->category[0] || strcmp(s->category, "Unconfigured") == 0) return 1;
+	if (strcmp(s->source, "unconfigured") == 0) return 1;
+	return 0;
+}
+
 static void append_vendor_line(char *desc, size_t desc_cap, size_t *dpos,
-                               const char *display_name, const fb_vendor_slot *s,
+                               const fb_vendor_def *vdef, const fb_vendor_slot *s,
                                int showms, int expanded) {
+	const char *display_name = vdef->display_name;
 	if (*dpos > 0 && *dpos + 1 < desc_cap) {
 		desc[(*dpos)++] = '\n';
 	}
@@ -446,9 +467,22 @@ static void append_vendor_line(char *desc, size_t desc_cap, size_t *dpos,
 		n = snprintf(desc + *dpos, desc_cap - *dpos,
 		             "\xE2\x8F\xB3 `%-18s` Checking...", display_name);
 	} else {
-		const char *em = verdict_emoji(s->verdict);
-		const char *detail = s->category[0] ? s->category
-		                   : (strcmp(s->verdict, "unknown") == 0 ? "Unconfigured" : s->verdict);
+		int is_unconf = slot_is_unconfigured(s);
+		const char *em = (strcmp(s->verdict, "unknown") == 0 && !is_unconf)
+		                     ? "\xE2\x9E\x96" /* U+2796 heavy minus sign (live, unrated) */
+		                     : verdict_emoji(s->verdict);
+		const char *raw_detail = s->category[0] ? s->category
+		                       : (is_unconf ? "Unconfigured" : s->verdict);
+		char detail_buf[64];
+		const char *reason = (expanded && is_unconf)
+		                   ? unconfigured_reason(vdef->slug) : NULL;
+		if (reason) {
+			snprintf(detail_buf, sizeof(detail_buf), "Unconfigured (%s)", reason);
+		} else if (strlen(raw_detail) > 34U) {
+			snprintf(detail_buf, sizeof(detail_buf), "%.31s...", raw_detail);
+		} else {
+			snprintf(detail_buf, sizeof(detail_buf), "%.34s", raw_detail);
+		}
 		char suffix[128] = { 0 };
 		size_t spos = 0;
 		if (showms && s->have_elapsed) {
@@ -460,7 +494,7 @@ static void append_vendor_line(char *desc, size_t desc_cap, size_t *dpos,
 			               " \xC2\xB7 %s", s->source);
 		}
 		n = snprintf(desc + *dpos, desc_cap - *dpos,
-		             "%s `%-18s` %s%s", em, display_name, detail, suffix);
+		             "%s `%-18s` %s%s", em, display_name, detail_buf, suffix);
 	}
 	if (n > 0) {
 		size_t adv = (size_t)n;
@@ -490,7 +524,7 @@ static int build_all_embed_json(const char *url,
 		const fb_vendor_slot *s = &slots[i];
 		if (!s->done) continue;
 		if (s->cached) cached_count++;
-		if (strcmp(s->verdict, "unknown") == 0) {
+		if (slot_is_unconfigured(s)) {
 			unconf_count++;
 		} else {
 			live_count++;
@@ -513,16 +547,16 @@ static int build_all_embed_json(const char *url,
 		int hdr = snprintf(desc + dpos, sizeof(desc) - dpos, "**Live Filters**");
 		if (hdr > 0 && dpos + (size_t)hdr < sizeof(desc)) dpos += (size_t)hdr;
 		for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-			if (!slots[i].done || strcmp(slots[i].verdict, "unknown") != 0) {
-				append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+			if (!slots[i].done || !slot_is_unconfigured(&slots[i])) {
+				append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 			}
 		}
 		if (unconf_count > 0) {
 			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
 			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
 			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-				if (slots[i].done && strcmp(slots[i].verdict, "unknown") == 0) {
-					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				if (slots[i].done && slot_is_unconfigured(&slots[i])) {
+					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 				}
 			}
 		}
@@ -537,8 +571,8 @@ static int build_all_embed_json(const char *url,
 			int lh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Live Filters**");
 			if (lh > 0 && dpos + (size_t)lh < sizeof(desc)) dpos += (size_t)lh;
 			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-				if (strcmp(slots[i].verdict, "unknown") != 0) {
-					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				if (!slot_is_unconfigured(&slots[i])) {
+					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 				}
 			}
 		}
@@ -546,8 +580,8 @@ static int build_all_embed_json(const char *url,
 			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
 			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
 			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-				if (strcmp(slots[i].verdict, "unknown") == 0) {
-					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				if (slot_is_unconfigured(&slots[i])) {
+					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 				}
 			}
 		}
