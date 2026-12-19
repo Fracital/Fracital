@@ -881,6 +881,15 @@ static int mod_export_state(void *state, char *buf, size_t cap) {
 #define CHECK_SUB(slug, desc) \
 	"{\"type\":1,\"name\":\"" slug "\",\"description\":\"" desc "\",\"options\":" CHECK_OPTS_JSON "}"
 
+#define CHECK_VENDOR_SUB \
+	"{\"type\":1,\"name\":\"vendor\",\"description\":\"Check against any of 43 cataloged filters\",\"options\":[" \
+	"{\"type\":3,\"name\":\"filter\",\"description\":\"Filter vendor slug or name\",\"required\":true,\"autocomplete\":true,\"max_length\":32}," \
+	"{\"type\":3,\"name\":\"url\",\"description\":\"URL or domain to check\",\"required\":true,\"max_length\":512}," \
+	"{\"type\":5,\"name\":\"nocache\",\"description\":\"Bypass cache\"}," \
+	"{\"type\":5,\"name\":\"showms\",\"description\":\"Show probe latency in milliseconds\"}," \
+	"{\"type\":5,\"name\":\"expanded\",\"description\":\"Show expanded details\"}," \
+	"{\"type\":5,\"name\":\"hidden\",\"description\":\"Only show the result to you\"}]}"
+
 static const char k_commands_manifest_json[] =
 	"["
 	"{\"name\":\"domain\",\"description\":\"Register, own, and bulk-manage your BYOD domains.\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
@@ -981,32 +990,34 @@ static const char k_commands_manifest_json[] =
 	  "{\"type\":1,\"name\":\"sync\",\"description\":\"Sync your Fracital Premium and linked Discord roles now.\"},"
 	  "{\"type\":1,\"name\":\"status\",\"description\":\"Check whether your Discord account is linked to Fracital.\"}"
 	"]},"
-	"{\"name\":\"check\",\"description\":\"Check a URL against school web filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
-	  CHECK_SUB("all", "Check against all 22 supported filters") ","
+	"{\"name\":\"check\",\"description\":\"Check a URL against school and DNS web filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
+	  CHECK_SUB("all", "Check against all 43 filters") ","
+	  CHECK_VENDOR_SUB ","
 	  CHECK_SUB("goguardian", "Check against GoGuardian") ","
 	  CHECK_SUB("lightspeed", "Check against Lightspeed") ","
 	  CHECK_SUB("securly", "Check against Securly") ","
-	  CHECK_SUB("contentkeeper", "Check against ContentKeeper") ","
 	  CHECK_SUB("linewize", "Check against Linewize") ","
 	  CHECK_SUB("cisco", "Check against Cisco Umbrella") ","
 	  CHECK_SUB("iboss", "Check against iBoss") ","
 	  CHECK_SUB("fortiguard", "Check against FortiGuard") ","
 	  CHECK_SUB("lanschool", "Check against LanSchool") ","
-	  CHECK_SUB("palo", "Check against Palo Alto") ","
 	  CHECK_SUB("blocksi", "Check against Blocksi Web") ","
 	  CHECK_SUB("blocksiai", "Check against Blocksi AI") ","
 	  CHECK_SUB("aristotlek12", "Check against AristotleK12") ","
 	  CHECK_SUB("senso", "Check against Senso Cloud") ","
-	  CHECK_SUB("gaggle", "Check against Gaggle") ","
-	  CHECK_SUB("dnsfilter", "Check against DNSFilter") ","
 	  CHECK_SUB("symantec", "Check against Symantec") ","
-	  CHECK_SUB("smoothwall", "Check against Smoothwall") ","
 	  CHECK_SUB("sophos", "Check against Sophos") ","
 	  CHECK_SUB("deledao", "Check against Deledao") ","
-	  CHECK_SUB("drewcotech-horizon", "Check against DrewcoTech Horizon") ","
-	  CHECK_SUB("zscaler", "Check against Zscaler")
+	  CHECK_SUB("cloudflare", "Check against Cloudflare Families") ","
+	  CHECK_SUB("cleanbrowsing", "Check against CleanBrowsing") ","
+	  CHECK_SUB("adguard", "Check against AdGuard Family") ","
+	  CHECK_SUB("quad9", "Check against Quad9 Security") ","
+	  CHECK_SUB("controld", "Check against Control D Family") ","
+	  CHECK_SUB("ultradns", "Check against UltraDNS Family") ","
+	  CHECK_SUB("cira", "Check against CIRA Canadian Shield") ","
+	  CHECK_SUB("safesurfer", "Check against Safe Surfer DNS")
 	"]},"
-	"{\"name\":\"bulkcheck\",\"description\":\"Check multiple URLs across all 22 filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
+	"{\"name\":\"bulkcheck\",\"description\":\"Check multiple URLs across all 43 filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
 	  "{\"type\":3,\"name\":\"urls\",\"description\":\"Comma or newline separated URLs\",\"max_length\":4000},"
 	  "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of URLs, up to 25\"},"
 	  "{\"type\":5,\"name\":\"nocache\",\"description\":\"Bypass cache\"},"
@@ -1074,6 +1085,7 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 	if (ix->kind == FB_INTERACTION_AUTOCOMPLETE && ix->command_name) {
 		if (strcmp(ix->command_name, "domain") == 0) return fb_domain_on_autocomplete(st, ix, out_reply);
 		if (strcmp(ix->command_name, "linkadmin") == 0) return fb_linkadmin_on_autocomplete(st, ix, out_reply);
+		if (strcmp(ix->command_name, "check") == 0) return fb_filter_on_autocomplete(st, ix, out_reply);
 		out_reply->is_autocomplete = 1;
 		snprintf(out_reply->choices_json, sizeof(out_reply->choices_json), "[]");
 		return 1;

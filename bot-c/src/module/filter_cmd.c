@@ -18,7 +18,7 @@
 
 #define FB_DEFAULT_FILTER_API   "https://fracit.al/_holt/api/filter"
 #define FB_BULK_MAX_RESP        (64U * 1024U)
-#define FB_FILTER_VENDOR_COUNT  22U
+#define FB_FILTER_VENDOR_COUNT  43U
 #define FB_STREAM_FLUSH_MS      1200ULL
 #define FB_STREAM_MAX_FLUSH_MS  3200ULL
 #define FB_STREAM_DEADLINE_MS   4500ULL
@@ -51,7 +51,28 @@ static const fb_vendor_def k_vendors[FB_FILTER_VENDOR_COUNT] = {
 	{ "sophos",             "Sophos" },
 	{ "deledao",            "Deledao" },
 	{ "drewcotech-horizon", "DrewcoTech Horizon" },
-	{ "zscaler",            "Zscaler" }
+	{ "zscaler",            "Zscaler" },
+	{ "cloudflare",         "Cloudflare Families" },
+	{ "cleanbrowsing",      "CleanBrowsing" },
+	{ "adguard",            "AdGuard Family" },
+	{ "quad9",              "Quad9 Security" },
+	{ "controld",           "Control D Family" },
+	{ "ultradns",           "UltraDNS Family" },
+	{ "hapara",             "Hapara" },
+	{ "prisma",             "Prisma Browser" },
+	{ "dyknow",             "Dyknow Cloud" },
+	{ "classlink",          "ClassLink" },
+	{ "gopherbuddy",        "Gopher Buddy" },
+	{ "impero",             "Impero" },
+	{ "imtlazarus",         "IMTLazarus" },
+	{ "interclass",         "InterCLASS" },
+	{ "loilo",              "LoiLo" },
+	{ "mobileguardian",     "Mobile Guardian" },
+	{ "netsupport",         "NetSupport" },
+	{ "cira",               "CIRA Canadian Shield" },
+	{ "yandex",             "Yandex Family DNS" },
+	{ "safesurfer",         "Safe Surfer DNS" },
+	{ "dnsforfamily",       "DNS for Family" }
 };
 
 typedef struct fb_curl_buf {
@@ -512,7 +533,9 @@ static int is_default_configured_slug(const char *slug) {
 	static const char *const k_live[] = {
 		"goguardian", "lightspeed", "securly", "linewize", "cisco",
 		"iboss", "fortiguard", "lanschool", "blocksi", "blocksiai",
-		"aristotlek12", "senso", "symantec", "sophos", "deledao"
+		"aristotlek12", "senso", "symantec", "sophos", "deledao",
+		"cloudflare", "cleanbrowsing", "adguard", "quad9", "controld",
+		"ultradns", "cira", "yandex", "safesurfer", "dnsforfamily"
 	};
 	for (size_t i = 0; i < sizeof(k_live) / sizeof(k_live[0]); i++) {
 		if (strcmp(slug, k_live[i]) == 0) return 1;
@@ -603,32 +626,33 @@ static size_t load_configured_vendors(fb_mod_state *st, size_t *idx_out, size_t 
 }
 
 static int build_all_embed_json(const char *url,
-                                const size_t *active_idx,
-                                size_t active_count,
+                                const size_t *display_idx,
+                                size_t display_count,
                                 const fb_vendor_slot *slots,
-                                size_t done_count,
+                                size_t live_done,
+                                size_t live_total,
                                 int showms,
                                 int expanded,
                                 char *out,
                                 size_t out_cap) {
 	size_t blocked_count = 0;
 	size_t warn_count = 0;
-	size_t cached_count = 0;
+	size_t cached_live = 0;
 
-	for (size_t k = 0; k < active_count; k++) {
-		const fb_vendor_slot *s = &slots[active_idx[k]];
+	for (size_t k = 0; k < display_count; k++) {
+		const fb_vendor_slot *s = &slots[display_idx[k]];
 		if (!s->done) continue;
-		if (s->cached) cached_count++;
+		if (k < live_total && s->cached) cached_live++;
 		if (strcmp(s->verdict, "block") == 0) blocked_count++;
 		else if (strcmp(s->verdict, "warn") == 0) warn_count++;
 	}
 
-	char desc[3072];
+	char desc[3300];
 	size_t dpos = 0;
 	desc[0] = '\0';
 
-	for (size_t k = 0; k < active_count; k++) {
-		size_t i = active_idx[k];
+	for (size_t k = 0; k < display_count; k++) {
+		size_t i = display_idx[k];
 		append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 	}
 	desc[dpos] = '\0';
@@ -637,7 +661,7 @@ static int build_all_embed_json(const char *url,
 	char canonical[512];
 	char esc_host[512];
 	char esc_canon[640];
-	char esc_desc[3840];
+	char esc_desc[3600];
 	char footer[160];
 	extract_display_host(url, host, sizeof(host));
 	make_canonical_url(url, canonical, sizeof(canonical));
@@ -646,18 +670,18 @@ static int build_all_embed_json(const char *url,
 	fb_json_escape(desc, esc_desc, sizeof(esc_desc));
 
 	unsigned color;
-	if (done_count < active_count) {
+	if (live_done < live_total) {
 		color = 5793266U; /* Blurple 0x5865F2 */
 		snprintf(footer, sizeof(footer), "Checking %zu/%zu \xC2\xB7 %zu blocked",
-		         done_count, active_count, blocked_count);
+		         live_done, live_total, blocked_count);
 	} else {
 		if (blocked_count > 0) color = 15548997U;      /* Red 0xED4245 */
 		else if (warn_count > 0) color = 16705372U;    /* Yellow 0xFEE75C */
 		else color = 5763719U;                         /* Green 0x57F287 */
 		snprintf(footer, sizeof(footer),
-		         "%sFilters use default settings \xC2\xB7 %zu/%zu blocked",
-		         (cached_count == active_count && active_count > 0) ? "Cached \xC2\xB7 " : "",
-		         blocked_count, active_count);
+		         "%sFilters use default settings \xC2\xB7 %zu/%zu blocked (%zu live)",
+		         (cached_live == live_total && live_total > 0) ? "Cached \xC2\xB7 " : "",
+		         blocked_count, display_count, live_total);
 	}
 
 	int w = snprintf(out, out_cap,
@@ -707,6 +731,25 @@ static int run_check_all_streaming(fb_mod_state *st,
 
 	size_t active_idx[FB_FILTER_VENDOR_COUNT];
 	size_t active_count = load_configured_vendors(st, active_idx, FB_FILTER_VENDOR_COUNT);
+
+	uint8_t is_live[FB_FILTER_VENDOR_COUNT] = { 0 };
+	size_t display_idx[FB_FILTER_VENDOR_COUNT];
+	size_t display_count = 0;
+	for (size_t k = 0; k < active_count; k++) {
+		size_t idx = active_idx[k];
+		if (idx < FB_FILTER_VENDOR_COUNT && !is_live[idx]) {
+			is_live[idx] = 1;
+			display_idx[display_count++] = idx;
+		}
+	}
+	for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
+		if (!is_live[i]) {
+			slots[i].done = 1;
+			snprintf(slots[i].verdict, sizeof(slots[i].verdict), "unknown");
+			snprintf(slots[i].category, sizeof(slots[i].category), "Unconfigured");
+			display_idx[display_count++] = i;
+		}
+	}
 
 	const char *app_id = resolve_app_id();
 	const char *token = (ix && ix->token) ? ix->token : NULL;
@@ -841,8 +884,8 @@ static int run_check_all_streaming(fb_mod_state *st,
 		if (!init_sent && app_id && token && token[0] &&
 		    done_count < active_count && (now_ms - start_ms >= 150ULL)) {
 			char init_embed[4096];
-			if (build_all_embed_json(url, active_idx, active_count, slots, done_count, showms, expanded,
-			                         init_embed, sizeof(init_embed))) {
+			if (build_all_embed_json(url, display_idx, display_count, slots, done_count, active_count,
+			                         showms, expanded, init_embed, sizeof(init_embed))) {
 				patch_original_embed(st, app_id, token, init_embed);
 			}
 			init_sent = 1;
@@ -854,8 +897,8 @@ static int run_check_all_streaming(fb_mod_state *st,
 		           (now_ms - start_ms <= FB_STREAM_MAX_FLUSH_MS) &&
 		           (now_ms - last_flush_ms >= FB_STREAM_FLUSH_MS)) {
 			char progress_embed[4096];
-			if (build_all_embed_json(url, active_idx, active_count, slots, done_count, showms, expanded,
-			                         progress_embed, sizeof(progress_embed))) {
+			if (build_all_embed_json(url, display_idx, display_count, slots, done_count, active_count,
+			                         showms, expanded, progress_embed, sizeof(progress_embed))) {
 				patch_original_embed(st, app_id, token, progress_embed);
 			}
 			flush_count++;
@@ -889,8 +932,8 @@ static int run_check_all_streaming(fb_mod_state *st,
 	curl_slist_free_all(resolve_list);
 	curl_multi_cleanup(multi);
 
-	if (!build_all_embed_json(url, active_idx, active_count, slots, active_count, showms, expanded,
-	                          reply->embeds_json, sizeof(reply->embeds_json))) {
+	if (!build_all_embed_json(url, display_idx, display_count, slots, active_count, active_count,
+	                          showms, expanded, reply->embeds_json, sizeof(reply->embeds_json))) {
 		fb_reply_ephemeral(reply, "Failed to format filter results.");
 	} else {
 		reply->ephemeral = hidden ? 1 : 0;
@@ -1133,9 +1176,9 @@ static int handle_help_command(fb_reply *reply) {
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
 	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
 	                 "\"title\":\"Command Guide\",\"color\":5793266,"
-	                 "\"description\":\"Check URLs and domains against 22 school web filters from any server or DM.\","
+	                 "\"description\":\"Check URLs and domains against 43 school and DNS web filters (25 live) from any server or DM.\","
 	                 "\"fields\":["
-	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor or all 22 filters with live streaming updates.\",\"inline\":false},"
+	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor, all 25 live filters with streaming updates, or `/check vendor <filter> <url>` for all 43.\",\"inline\":false},"
 	                 "{\"name\":\"/bulkcheck [urls] [file]\",\"value\":\"Check up to 25 URLs from text or a `.txt`/`.csv` upload with paging.\",\"inline\":false},"
 	                 "{\"name\":\"Apps \xE2\x86\x92 Check URLs\",\"value\":\"Right-click any message to scan up to 5 URLs inside it.\",\"inline\":true},"
 	                 "{\"name\":\"/status\",\"value\":\"Show engine health, live vendors, extensions, and limits.\",\"inline\":true},"
@@ -1336,6 +1379,14 @@ int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 			return 1;
 		}
 		const char *vendor = (ix->subcommand && ix->subcommand[0]) ? ix->subcommand : "all";
+		if (strcmp(vendor, "vendor") == 0) {
+			const char *f = fb_opt_str(ix, "filter");
+			if (!f || !f[0]) {
+				fb_reply_ephemeral(reply, "Please select a filter vendor.");
+				return 1;
+			}
+			vendor = f;
+		}
 		int nocache = fb_opt_bool(ix, "nocache", 0);
 		int showms = fb_opt_bool(ix, "showms", 0);
 		int expanded = fb_opt_bool(ix, "expanded", 0);
@@ -1471,4 +1522,54 @@ int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply 
 	}
 	reply->is_update = 1;
 	return run_bulk_request(urls, page, token, nocache, showms, expanded, reply);
+}
+
+static int ci_contains(const char *haystack, const char *needle) {
+	if (!needle || !needle[0]) return 1;
+	if (!haystack) return 0;
+	size_t nlen = strlen(needle);
+	for (const char *p = haystack; *p; p++) {
+		size_t k = 0;
+		while (k < nlen && p[k] &&
+		       tolower((unsigned char)p[k]) == tolower((unsigned char)needle[k])) {
+			k++;
+		}
+		if (k == nlen) return 1;
+	}
+	return 0;
+}
+
+int fb_filter_on_autocomplete(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply) {
+	(void)st;
+	if (!reply) return 0;
+	reply->is_autocomplete = 1;
+	const char *q = (ix && ix->focused_value) ? ix->focused_value : "";
+
+	size_t pos = 0;
+	size_t emitted = 0;
+	char *out = reply->choices_json;
+	size_t cap = sizeof(reply->choices_json);
+	if (cap < 4) return 0;
+	out[pos++] = '[';
+	out[pos] = '\0';
+
+	for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT && emitted < 25; i++) {
+		if (!ci_contains(k_vendors[i].slug, q) &&
+		    !ci_contains(k_vendors[i].display_name, q)) {
+			continue;
+		}
+		char esc_name[128];
+		char esc_slug[128];
+		fb_json_escape(k_vendors[i].display_name, esc_name, sizeof(esc_name));
+		fb_json_escape(k_vendors[i].slug, esc_slug, sizeof(esc_slug));
+		int n = snprintf(out + pos, cap - pos - 2,
+		                 "%s{\"name\":\"%s\",\"value\":\"%s\"}",
+		                 emitted ? "," : "", esc_name, esc_slug);
+		if (n < 0 || (size_t)n >= cap - pos - 2) break;
+		pos += (size_t)n;
+		emitted++;
+	}
+	out[pos++] = ']';
+	out[pos] = '\0';
+	return 1;
 }

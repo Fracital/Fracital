@@ -133,6 +133,7 @@ int fb_manverify_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply
 int fb_panel_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_mod_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
+int fb_filter_on_autocomplete(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply);
 int fb_verify_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 int fb_verify_allow_domain(fb_mod_state *st, const char *domain);
