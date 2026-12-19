@@ -41,6 +41,16 @@ static size_t links_curl_write_cb(void *ptr, size_t size, size_t nmemb, void *us
 	return total;
 }
 
+static int urls_equal_ignoring_trailing_slash(const char *a, const char *b) {
+	if (!a || !b) return 0;
+	size_t la = strlen(a);
+	size_t lb = strlen(b);
+	while (la > 0 && a[la - 1] == '/') la--;
+	while (lb > 0 && b[lb - 1] == '/') lb--;
+	if (la != lb) return 0;
+	return strncmp(a, b, la) == 0;
+}
+
 static int sanitize_filter_vendor(const char *raw, char *out, size_t cap) {
 	if (!raw || !raw[0] || !out || cap < 2) return 0;
 	size_t pos = 0;
@@ -442,7 +452,7 @@ static void handle_links_get(fb_mod_state *st, const fb_brand_cfg *brand,
 		if (hrc == 0 && best_url[0]) {
 			for (size_t i = 0; i < cres.row_count; i++) {
 				if (cres.rows[i].col_count >= 2 && cres.rows[i].cols[1] &&
-				    strcmp(cres.rows[i].cols[1], best_url) == 0) {
+				    urls_equal_ignoring_trailing_slash(cres.rows[i].cols[1], best_url)) {
 					picked_idx = i;
 					break;
 				}
@@ -1237,9 +1247,19 @@ int fb_links_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_r
 
 	hw_app_pg_result res;
 	if (pg_exec(st->host,
-	            "SELECT url FROM link_dispenser_link "
-	            "WHERE brand = 'fracital' AND retired_at IS NULL "
-	            "ORDER BY id DESC LIMIT 50",
+	            "SELECT url FROM ("
+	            "  SELECT url, 0 AS prio, id AS sort_key"
+	            "  FROM link_dispenser_link"
+	            "  WHERE brand = 'fracital' AND retired_at IS NULL"
+	            "  UNION ALL"
+	            "  SELECT 'https://' || domain AS url, 1 AS prio, 0 AS sort_key"
+	            "  FROM link_route"
+	            "  WHERE site = 'fracital' AND (owner_id IS NULL OR owner_id = '')"
+	            "    AND domain NOT IN ('fracit.al', 'fracital.xyz')"
+	            ") t "
+	            "GROUP BY url "
+	            "ORDER BY MIN(prio), MAX(sort_key) DESC, url "
+	            "LIMIT 50",
 	            0, NULL, &res) != 0) {
 		fb_pg_result_free(&res);
 		fb_http_set_json(resp, 200, "{\"urls\":[]}");
