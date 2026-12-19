@@ -184,6 +184,7 @@ int fb_music_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_r
 void fb_music_init(void);
 void fb_music_shutdown(void);
 int fb_legal_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
+int fb_links_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp);
 
 /* Discord presence/activity gateway bot (fracital_discord_bot.c). */
 void fb_discord_bot_init(const fb_host_api *host);

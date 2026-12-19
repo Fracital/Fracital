@@ -44,6 +44,7 @@ import {
 	type ProxyEngine,
 } from "../types";
 import { useHolyAttr } from "../libs/holy-attr";
+import { findUnblockedLinks, type HoltUnblockedResponse, useHoltGuardStore } from "../libs/holtGuard";
 import { useEngineVersions } from "../libs/proxyEngines";
 import { currentSearchEngine, SEARCH_ENGINE_SETTING, SEARCH_ENGINES } from "../libs/searchEngines";
 
@@ -104,6 +105,7 @@ const SETTINGS_NAV: SettingsNavCategory[] = [
 		sections: [
 			{ id: "proxy-engine", label: "Proxy Engine", sectionId: "network" },
 			{ id: "search-engine", label: "Search Engine", sectionId: "network" },
+			{ id: "unblocked-links", label: "Unblocked Links", sectionId: "network" },
 		],
 	},
 	{
@@ -335,6 +337,7 @@ const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
 		navSectionId: "quick-player",
 	},
 ];
+import { HolyDynamic, HolyRich } from "../components/common/HolyRich";
 import { HolyText } from "../components/common/HolyText";
 import { isMotionSetting, MOTION_SETTING } from "../libs/motion";
 
@@ -618,6 +621,113 @@ const CollapsedNavButton = ({ label, active, onClick, children }: { label: strin
 		</button>
 	);
 };
+
+function UnblockedLinksCard({ dark, highlighted }: { dark: boolean; highlighted: boolean }) {
+	const vendors = useHoltGuardStore(state => state.vendors);
+	const guardStatus = useHoltGuardStore(state => state.status);
+	const [loading, setLoading] = useState(false);
+	const [result, setResult] = useState<HoltUnblockedResponse | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+	const { ref: copyBtnRef, placeholder: copyBtnAttrs } = useHolyAttr({ "aria-label": "Copy link" });
+
+	const handleFind = async () => {
+		setLoading(true);
+		setError(null);
+		try {
+			const res = await findUnblockedLinks({ maxResults: 10 });
+			if (!res) {
+				setError("Could not reach the link checker right now.");
+				return;
+			}
+			setResult(res);
+		} catch {
+			setError("Could not reach the link checker right now.");
+		} finally {
+			setLoading(false);
+		}
+	};
+
+	const handleCopy = async (url: string) => {
+		try {
+			await navigator.clipboard.writeText(url);
+			setCopiedUrl(url);
+			window.setTimeout(() => setCopiedUrl(prev => (prev === url ? null : prev)), 1500);
+		} catch {
+			// Clipboard API may be unavailable in restricted contexts.
+		}
+	};
+
+	const unblockedList = (result?.unblocked ?? []).map(item => (typeof item === "string" ? item : item.url)).filter(Boolean);
+	const vendorLabel = vendors.length > 0 ? vendors.join(", ") : guardStatus === "checking" ? "Checking..." : "None detected";
+
+	return (
+		<div data-settings-section="unblocked-links" data-setting-item="unblocked-links" className={`max-w-4xl rounded-xl scroll-mt-4 transition-[background-color,box-shadow] duration-500 ${highlighted ? "bg-(--accent)/12 inset-shadow-[0_0_0_1.5px_var(--accent)]" : ""}`}>
+			<SettingsCard dark={dark} className="p-4 flex flex-col gap-3">
+				<div className="flex flex-wrap items-start justify-between gap-3">
+					<div>
+						<HolyText as="h2" className="text-[15px] font-semibold text-(--text-primary)" text="Unblocked Links" />
+						<HolyRich as="p" className="mt-0.5 text-xs text-(--text-secondary)">
+							Detected filter: <HolyDynamic>{vendorLabel}</HolyDynamic>
+						</HolyRich>
+					</div>
+					<button type="button" disabled={loading} onClick={() => void handleFind()} className="px-3.5 py-2 rounded-lg text-xs font-bold bg-(--accent) text-white hover:brightness-110 cursor-pointer disabled:opacity-60 disabled:cursor-wait duration-150">
+						<HolyText text={loading ? "Checking..." : "Find unblocked links"} />
+					</button>
+				</div>
+				{error && <HolyText as="p" className="text-xs text-red-400" text={error} />}
+				{result && unblockedList.length === 0 && !error && <HolyText as="p" className="text-xs text-(--text-secondary)" text={result.totalCandidates === 0 ? "No candidate links are in the pool right now." : "No unblocked links were found for your detected filter."} />}
+				{unblockedList.length > 0 && (
+					<div className="flex flex-col gap-2">
+						{result?.bestUrl && (
+							<div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 ${dark ? "bg-(--accent)/12 inset-shadow-[0_0_0_1px_var(--accent)]" : "bg-(--accent)/10 inset-shadow-[0_0_0_1px_var(--accent)]"}`}>
+								<div className="min-w-0 flex-1">
+									<HolyText as="div" className="text-[11px] font-semibold text-(--accent)" text="Best match" />
+									<div className="truncate text-xs font-medium text-(--text-primary)">{result.bestUrl}</div>
+								</div>
+								<div className="flex items-center gap-1.5">
+									<button
+										ref={copyBtnRef}
+										{...copyBtnAttrs}
+										type="button"
+										onClick={() => void handleCopy(result.bestUrl!)}
+										className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer duration-150 ${dark ? "bg-[#ffffff14] hover:bg-[#ffffff22] text-(--text-primary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-primary)"}`}
+									>
+										<HolyText text={copiedUrl === result.bestUrl ? "Copied" : "Copy"} />
+									</button>
+									<a href={result.bestUrl} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-md text-xs font-semibold bg-(--accent) text-white hover:brightness-110 duration-150">
+										<HolyText text="Open" />
+									</a>
+								</div>
+							</div>
+						)}
+						<div className="flex flex-col gap-1.5">
+							{unblockedList
+								.filter(url => url !== result?.bestUrl)
+								.map(url => (
+									<div key={url} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${dark ? "bg-[#ffffff08]" : "bg-[#00000008]"}`}>
+										<span className="min-w-0 truncate text-xs text-(--text-primary)">{url}</span>
+										<div className="flex shrink-0 items-center gap-1.5">
+											<button
+												type="button"
+												onClick={() => void handleCopy(url)}
+												className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer duration-150 ${dark ? "bg-[#ffffff12] hover:bg-[#ffffff20] text-(--text-secondary)" : "bg-[#00000010] hover:bg-[#0000001a] text-(--text-secondary)"}`}
+											>
+												<HolyText text={copiedUrl === url ? "Copied" : "Copy"} />
+											</button>
+											<a href={url} target="_blank" rel="noopener noreferrer" className="px-2 py-0.5 rounded text-[11px] font-medium text-(--accent) hover:underline">
+												<HolyText text="Open" />
+											</a>
+										</div>
+									</div>
+								))}
+						</div>
+					</div>
+				)}
+			</SettingsCard>
+		</div>
+	);
+}
 
 const Settings = ({ className }: SettingsProps) => {
 	const setSettings = useSettingsStore(state => state.setSettings);
@@ -1145,6 +1255,7 @@ const Settings = ({ className }: SettingsProps) => {
 							/>
 						</SettingsCard>
 					</div>
+					<UnblockedLinksCard dark={dark} highlighted={highlightedItem === "unblocked-links"} />
 				</SettingsSection>
 			</div>
 		),

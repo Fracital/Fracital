@@ -8,11 +8,184 @@
 #include "module_internal.h"
 
 #include <ctype.h>
+#include <curl/curl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
+
+typedef struct links_curl_buf {
+	char *data;
+	size_t len;
+	size_t cap;
+} links_curl_buf;
+
+static size_t links_curl_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata) {
+	size_t total = size * nmemb;
+	links_curl_buf *buf = userdata;
+	if (!buf || total == 0) return total;
+	if (buf->len + total + 1 > 65536) return 0;
+	if (buf->len + total + 1 > buf->cap) {
+		size_t next = buf->cap ? buf->cap * 2 : 4096;
+		while (next < buf->len + total + 1) next *= 2;
+		char *tmp = realloc(buf->data, next);
+		if (!tmp) return 0;
+		buf->data = tmp;
+		buf->cap = next;
+	}
+	memcpy(buf->data + buf->len, ptr, total);
+	buf->len += total;
+	buf->data[buf->len] = '\0';
+	return total;
+}
+
+static int sanitize_filter_vendor(const char *raw, char *out, size_t cap) {
+	if (!raw || !raw[0] || !out || cap < 2) return 0;
+	size_t pos = 0;
+	for (const char *p = raw; *p && pos + 1 < cap; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+		if (isalnum(c) || c == '_' || c == '-') {
+			out[pos++] = (char)tolower(c);
+		} else {
+			return 0;
+		}
+	}
+	if (pos == 0 || pos > 31) return 0;
+	out[pos] = '\0';
+	return 1;
+}
+
+static int json_extract_int_field(const char *json, const char *key, int *out) {
+	if (!json || !key || !out) return 0;
+	char needle[64];
+	snprintf(needle, sizeof(needle), "\"%s\"", key);
+	const char *p = strstr(json, needle);
+	if (!p) return 0;
+	p += strlen(needle);
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+	if (*p != ':') return 0;
+	p++;
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+	if (!isdigit((unsigned char)*p) && *p != '-') return 0;
+	*out = atoi(p);
+	return 1;
+}
+
+static int json_extract_string_field(const char *json, const char *key, char *out, size_t cap) {
+	if (!json || !key || !out || cap < 2) return 0;
+	char needle[64];
+	snprintf(needle, sizeof(needle), "\"%s\"", key);
+	const char *p = strstr(json, needle);
+	if (!p) return 0;
+	p += strlen(needle);
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+	if (*p != ':') return 0;
+	p++;
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+	if (*p != '"') return 0;
+	p++;
+	size_t pos = 0;
+	while (*p && *p != '"' && pos + 1 < cap) {
+		if (*p == '\\' && p[1]) {
+			p++;
+			if (*p == 'n') out[pos++] = '\n';
+			else if (*p == 'r') out[pos++] = '\r';
+			else if (*p == 't') out[pos++] = '\t';
+			else out[pos++] = *p;
+		} else {
+			out[pos++] = *p;
+		}
+		p++;
+	}
+	out[pos] = '\0';
+	return 1;
+}
+
+static int post_holt_unblocked(const char *vendor, const char *const *urls, size_t url_count,
+                               char *best_url_out, size_t best_cap, int *unblocked_count_out) {
+	if (best_url_out && best_cap > 0) best_url_out[0] = '\0';
+	if (unblocked_count_out) *unblocked_count_out = 0;
+	if (!vendor || !vendor[0] || !urls || url_count == 0) return -1;
+
+	const char *env_base = getenv("HOLT_FILTER_API_URL");
+	int use_loopback = (!env_base || !env_base[0]);
+	char api_url[512];
+	const char *path = "/_holt/api/filter/unblocked";
+	if (use_loopback) {
+		snprintf(api_url, sizeof(api_url), "https://fracit.al%s", path);
+	} else {
+		const char *prefix = strstr(env_base, "/_holt/");
+		if (prefix) {
+			size_t plen = (size_t)(prefix - env_base);
+			if (plen >= sizeof(api_url) - strlen(path) - 1) return -1;
+			memcpy(api_url, env_base, plen);
+			snprintf(api_url + plen, sizeof(api_url) - plen, "%s", path);
+		} else {
+			snprintf(api_url, sizeof(api_url), "%s%s", env_base, path);
+		}
+	}
+
+	char esc_vendor[64];
+	fb_json_escape(vendor, esc_vendor, sizeof(esc_vendor));
+	char body[16384];
+	size_t bpos = (size_t)snprintf(body, sizeof(body), "{\"vendors\":[\"%s\"],\"urls\":[", esc_vendor);
+	for (size_t i = 0; i < url_count && bpos + 600 < sizeof(body); i++) {
+		if (!urls[i] || !urls[i][0]) continue;
+		char esc_u[560];
+		fb_json_escape(urls[i], esc_u, sizeof(esc_u));
+		bpos += (size_t)snprintf(body + bpos, sizeof(body) - bpos, "%s\"%s\"", i ? "," : "", esc_u);
+	}
+	if (bpos + 32 >= sizeof(body)) return -1;
+	bpos += (size_t)snprintf(body + bpos, sizeof(body) - bpos, "],\"maxResults\":10}");
+
+	CURL *curl = curl_easy_init();
+	if (!curl) return -1;
+
+	links_curl_buf buf = { 0 };
+	struct curl_slist *hdrs = NULL;
+	struct curl_slist *resolve_list = NULL;
+	hdrs = curl_slist_append(hdrs, "Content-Type: application/json");
+	hdrs = curl_slist_append(hdrs, "Accept: application/json");
+	curl_easy_setopt(curl, CURLOPT_URL, api_url);
+	if (use_loopback) {
+		resolve_list = curl_slist_append(resolve_list, "fracit.al:443:127.0.0.1");
+		curl_easy_setopt(curl, CURLOPT_RESOLVE, resolve_list);
+		curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+	}
+	curl_easy_setopt(curl, CURLOPT_POST, 1L);
+	curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+	curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)bpos);
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, links_curl_write_cb);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 2L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 3000L);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+
+	CURLcode res = curl_easy_perform(curl);
+	long status = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	curl_slist_free_all(hdrs);
+	if (resolve_list) curl_slist_free_all(resolve_list);
+	curl_easy_cleanup(curl);
+
+	if (res != CURLE_OK || status != 200 || !buf.data || buf.len == 0) {
+		free(buf.data);
+		return -1;
+	}
+
+	int unblocked_count = 0;
+	int got_count = json_extract_int_field(buf.data, "unblockedCount", &unblocked_count);
+	if (unblocked_count_out) *unblocked_count_out = unblocked_count;
+	if (best_url_out && best_cap > 0) {
+		(void)json_extract_string_field(buf.data, "bestUrl", best_url_out, best_cap);
+	}
+	free(buf.data);
+	return got_count ? 0 : -1;
+}
 
 #define FB_REPORTS_TO_RETIRE 3
 #define FB_MAX_CREDIT        20
@@ -209,55 +382,148 @@ static void handle_links_get(fb_mod_state *st, const fb_brand_cfg *brand,
 		return;
 	}
 
-	/* Atomic advisory lock + pick least-used active link + insert grant. */
-	const char *p[2] = { brand->key, ix->user_id };
-	hw_app_pg_result res;
-	int rc = pg_exec(st->host,
-	                 "WITH _lock AS (SELECT pg_advisory_xact_lock(hashtext('link-dispenser:' || $1 || ':d:' || $2))), "
-	                 "picked AS ("
-	                 "  SELECT l.id, l.url FROM link_dispenser_link l "
-	                 "  WHERE l.brand = $1 AND l.retired_at IS NULL "
-	                 "    AND NOT EXISTS (SELECT 1 FROM link_dispenser_grant g WHERE g.link_id = l.id AND g.brand = $1 AND g.discord_id = $2) "
-	                 "  ORDER BY (SELECT COUNT(*) FROM link_dispenser_grant r WHERE r.link_id = l.id AND r.granted_at > NOW() - INTERVAL '30 days'), random() "
-	                 "  LIMIT 1"
-	                 "), ins AS ("
-	                 "  INSERT INTO link_dispenser_grant (link_id, brand, discord_id, user_id, plan) "
-	                 "  SELECT id, $1, $2, NULL, 'free' FROM picked RETURNING link_id"
-	                 ") "
-	                 "SELECT picked.id, picked.url FROM picked JOIN ins ON ins.link_id = picked.id",
-	                 2, p, &res);
-	if (rc != 0) {
-		fb_pg_result_free(&res);
-		snprintf(reply->content, sizeof(reply->content), "Database error dispensing link. Try again.");
-		return;
-	}
-	if (res.row_count == 0 || res.rows[0].col_count < 2 || !res.rows[0].cols[0] || !res.rows[0].cols[1]) {
-		fb_pg_result_free(&res);
-		if (unlimited) {
-			snprintf(reply->content, sizeof(reply->content),
-			         "No new %s links are available right now, so nothing was taken from your allowance (unlimited access, %d drawn this month). Staff add links regularly. Try again later.",
-			         brand->name, used);
-		} else {
-			snprintf(reply->content, sizeof(reply->content),
-			         "No new %s links are available right now, so nothing was taken from your allowance (%d of %d left this month). Staff add links regularly. Try again later.",
-			         brand->name, left, limit);
-		}
-		return;
-	}
+	char filter_vendor[32] = { 0 };
+	const char *raw_filter = fb_opt_str(ix, "filter");
+	int has_filter = sanitize_filter_vendor(raw_filter, filter_vendor, sizeof(filter_vendor));
+	char filter_note[128] = { 0 };
 
-	char link_id[32], url[512];
-	snprintf(link_id, sizeof(link_id), "%s", res.rows[0].cols[0]);
-	snprintf(url, sizeof(url), "%s", res.rows[0].cols[1]);
-	fb_pg_result_free(&res);
+	char link_id[32] = { 0 };
+	char url[512] = { 0 };
+
+	if (has_filter) {
+		const char *cp[2] = { brand->key, ix->user_id };
+		hw_app_pg_result cres;
+		int crc = pg_exec(st->host,
+		                  "SELECT l.id, l.url FROM link_dispenser_link l "
+		                  "WHERE l.brand = $1 AND l.retired_at IS NULL "
+		                  "  AND NOT EXISTS (SELECT 1 FROM link_dispenser_grant g WHERE g.link_id = l.id AND g.brand = $1 AND g.discord_id = $2) "
+		                  "ORDER BY (SELECT COUNT(*) FROM link_dispenser_grant r WHERE r.link_id = l.id AND r.granted_at > NOW() - INTERVAL '30 days'), random() "
+		                  "LIMIT 30",
+		                  2, cp, &cres);
+		if (crc != 0) {
+			fb_pg_result_free(&cres);
+			snprintf(reply->content, sizeof(reply->content), "Database error dispensing link. Try again.");
+			return;
+		}
+		if (cres.row_count == 0) {
+			fb_pg_result_free(&cres);
+			if (unlimited) {
+				snprintf(reply->content, sizeof(reply->content),
+				         "No new %s links are available right now, so nothing was taken from your allowance (unlimited access, %d drawn this month). Staff add links regularly. Try again later.",
+				         brand->name, used);
+			} else {
+				snprintf(reply->content, sizeof(reply->content),
+				         "No new %s links are available right now, so nothing was taken from your allowance (%d of %d left this month). Staff add links regularly. Try again later.",
+				         brand->name, left, limit);
+			}
+			return;
+		}
+
+		const char *cand_urls[30];
+		size_t cand_count = 0;
+		for (size_t i = 0; i < cres.row_count && cand_count < 30; i++) {
+			if (cres.rows[i].col_count >= 2 && cres.rows[i].cols[0] && cres.rows[i].cols[1]) {
+				cand_urls[cand_count++] = cres.rows[i].cols[1];
+			}
+		}
+
+		char best_url[512] = { 0 };
+		int unblocked_count = 0;
+		int hrc = post_holt_unblocked(filter_vendor, cand_urls, cand_count, best_url, sizeof(best_url), &unblocked_count);
+		if (hrc == 0 && unblocked_count == 0) {
+			fb_pg_result_free(&cres);
+			snprintf(reply->content, sizeof(reply->content),
+			         "No active %s links are currently unblocked for **%s**, so nothing was taken from your allowance. Try again later.",
+			         brand->name, filter_vendor);
+			return;
+		}
+
+		size_t picked_idx = 0;
+		if (hrc == 0 && best_url[0]) {
+			for (size_t i = 0; i < cres.row_count; i++) {
+				if (cres.rows[i].col_count >= 2 && cres.rows[i].cols[1] &&
+				    strcmp(cres.rows[i].cols[1], best_url) == 0) {
+					picked_idx = i;
+					break;
+				}
+			}
+			snprintf(filter_note, sizeof(filter_note), "\nVerified unblocked for **%s**.", filter_vendor);
+		} else {
+			snprintf(filter_note, sizeof(filter_note), "\nLive check for **%s** was temporarily unavailable; picked normally.", filter_vendor);
+		}
+
+		if (cres.rows[picked_idx].col_count < 2 || !cres.rows[picked_idx].cols[0] || !cres.rows[picked_idx].cols[1]) {
+			fb_pg_result_free(&cres);
+			snprintf(reply->content, sizeof(reply->content), "Database error dispensing link. Try again.");
+			return;
+		}
+		snprintf(link_id, sizeof(link_id), "%s", cres.rows[picked_idx].cols[0]);
+		snprintf(url, sizeof(url), "%s", cres.rows[picked_idx].cols[1]);
+		fb_pg_result_free(&cres);
+
+		const char *gp[3] = { link_id, brand->key, ix->user_id };
+		hw_app_pg_result gres;
+		int grc = pg_exec(st->host,
+		                  "WITH _lock AS (SELECT pg_advisory_xact_lock(hashtext('link-dispenser:' || $2 || ':d:' || $3))) "
+		                  "INSERT INTO link_dispenser_grant (link_id, brand, discord_id, user_id, plan) "
+		                  "VALUES ($1::bigint, $2, $3, NULL, 'free') RETURNING link_id",
+		                  3, gp, &gres);
+		int ok = (grc == 0 && gres.row_count > 0);
+		fb_pg_result_free(&gres);
+		if (!ok) {
+			snprintf(reply->content, sizeof(reply->content), "Database error dispensing link. Try again.");
+			return;
+		}
+	} else {
+		/* Atomic advisory lock + pick least-used active link + insert grant. */
+		const char *p[2] = { brand->key, ix->user_id };
+		hw_app_pg_result res;
+		int rc = pg_exec(st->host,
+		                 "WITH _lock AS (SELECT pg_advisory_xact_lock(hashtext('link-dispenser:' || $1 || ':d:' || $2))), "
+		                 "picked AS ("
+		                 "  SELECT l.id, l.url FROM link_dispenser_link l "
+		                 "  WHERE l.brand = $1 AND l.retired_at IS NULL "
+		                 "    AND NOT EXISTS (SELECT 1 FROM link_dispenser_grant g WHERE g.link_id = l.id AND g.brand = $1 AND g.discord_id = $2) "
+		                 "  ORDER BY (SELECT COUNT(*) FROM link_dispenser_grant r WHERE r.link_id = l.id AND r.granted_at > NOW() - INTERVAL '30 days'), random() "
+		                 "  LIMIT 1"
+		                 "), ins AS ("
+		                 "  INSERT INTO link_dispenser_grant (link_id, brand, discord_id, user_id, plan) "
+		                 "  SELECT id, $1, $2, NULL, 'free' FROM picked RETURNING link_id"
+		                 ") "
+		                 "SELECT picked.id, picked.url FROM picked JOIN ins ON ins.link_id = picked.id",
+		                 2, p, &res);
+		if (rc != 0) {
+			fb_pg_result_free(&res);
+			snprintf(reply->content, sizeof(reply->content), "Database error dispensing link. Try again.");
+			return;
+		}
+		if (res.row_count == 0 || res.rows[0].col_count < 2 || !res.rows[0].cols[0] || !res.rows[0].cols[1]) {
+			fb_pg_result_free(&res);
+			if (unlimited) {
+				snprintf(reply->content, sizeof(reply->content),
+				         "No new %s links are available right now, so nothing was taken from your allowance (unlimited access, %d drawn this month). Staff add links regularly. Try again later.",
+				         brand->name, used);
+			} else {
+				snprintf(reply->content, sizeof(reply->content),
+				         "No new %s links are available right now, so nothing was taken from your allowance (%d of %d left this month). Staff add links regularly. Try again later.",
+				         brand->name, left, limit);
+			}
+			return;
+		}
+
+		snprintf(link_id, sizeof(link_id), "%s", res.rows[0].cols[0]);
+		snprintf(url, sizeof(url), "%s", res.rows[0].cols[1]);
+		fb_pg_result_free(&res);
+	}
 
 	int new_used = used + 1;
 	int new_left = left > 0 ? left - 1 : 0;
 
-	char desc[1024], field_val[256], nudge[256];
+	char desc[1280], field_val[256], nudge[256];
 	snprintf(desc, sizeof(desc),
-	         "**%s**\n\nOpen it, then press **Ctrl+E** (**Cmd+E** on a Mac) to get into %s. It remembers you after that.\n"
+	         "**%s**%s\n\nOpen it, then press **Ctrl+E** (**Cmd+E** on a Mac) to get into %s. It remembers you after that.\n"
 	         "This link was picked for you and won't be handed to you again. Keep it to yourself so it lasts longer. Blocked where you are? Press **Report blocked**.",
-	         url, brand->name);
+	         url, filter_note, brand->name);
 	if (unlimited) {
 		snprintf(field_val, sizeof(field_val), "Unlimited access (%d drawn this month).", new_used);
 	} else {
@@ -958,5 +1224,40 @@ int fb_linkadmin_on_autocomplete(fb_mod_state *st, const fb_interaction *ix, fb_
 	}
 	snprintf(reply->choices_json + pos, sizeof(reply->choices_json) - pos, "]");
 	fb_pg_result_free(&res);
+	return 1;
+}
+
+int fb_links_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!st || !req || !resp || !req->path) return 0;
+	if (strcmp(req->path, "/api/links/pool") != 0) return 0;
+	if (req->method && strcasecmp(req->method, "GET") != 0) {
+		fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
+		return 1;
+	}
+
+	hw_app_pg_result res;
+	if (pg_exec(st->host,
+	            "SELECT url FROM link_dispenser_link "
+	            "WHERE brand = 'fracital' AND retired_at IS NULL "
+	            "ORDER BY id DESC LIMIT 50",
+	            0, NULL, &res) != 0) {
+		fb_pg_result_free(&res);
+		fb_http_set_json(resp, 200, "{\"urls\":[]}");
+		return 1;
+	}
+
+	char json[32768];
+	size_t pos = (size_t)snprintf(json, sizeof(json), "{\"urls\":[");
+	size_t written = 0;
+	for (size_t i = 0; i < res.row_count && pos + 600 < sizeof(json); i++) {
+		if (res.rows[i].col_count < 1 || !res.rows[i].cols[0] || !res.rows[i].cols[0][0]) continue;
+		char esc[560];
+		fb_json_escape(res.rows[i].cols[0], esc, sizeof(esc));
+		pos += (size_t)snprintf(json + pos, sizeof(json) - pos, "%s\"%s\"", written ? "," : "", esc);
+		written++;
+	}
+	snprintf(json + pos, sizeof(json) - pos, "]}");
+	fb_pg_result_free(&res);
+	fb_http_set_json(resp, 200, json);
 	return 1;
 }

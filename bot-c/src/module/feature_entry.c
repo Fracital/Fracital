@@ -921,7 +921,9 @@ static const char k_commands_manifest_json[] =
 	  "]}"
 	"]},"
 	"{\"name\":\"links\",\"description\":\"Get links from the link dispenser.\",\"integration_types\":[0],\"contexts\":[0],\"options\":["
-	  "{\"type\":1,\"name\":\"get\",\"description\":\"Get a new link (counts toward your monthly allowance).\"},"
+	  "{\"type\":1,\"name\":\"get\",\"description\":\"Get a new link (counts toward your monthly allowance).\",\"options\":["
+	    "{\"type\":3,\"name\":\"filter\",\"description\":\"Optional school filter to verify the link is unblocked for (e.g. goguardian, securly, lightspeed)\",\"max_length\":32}"
+	  "]},"
 	  "{\"type\":1,\"name\":\"mine\",\"description\":\"Show the links you got this month and how many you have left.\"},"
 	  "{\"type\":1,\"name\":\"plans\",\"description\":\"See the monthly link allowance and how to get more.\"}"
 	"]},"
@@ -1121,6 +1123,8 @@ static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp
 	rc = fb_verify_on_http(st, req, resp);
 	if (rc != 0) return rc;
 	rc = fb_legal_on_http(st, req, resp);
+	if (rc != 0) return rc;
+	rc = fb_links_on_http(st, req, resp);
 	if (rc != 0) return rc;
 	/* Never let unhandled /api/ requests fall through to vite-spa index.html. */
 	if (req->path &&

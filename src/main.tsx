@@ -45,6 +45,7 @@ function mount() {
 	// React mounts the shell before any proxy/ad code enters the VM.
 	const scheduleProbe = () => {
 		void import("./libs/analytics").then(m => m.scheduleAnalyticsProbe()).catch(() => undefined);
+		void import("./libs/holtGuard").then(m => m.scheduleHoltClientGuard()).catch(() => undefined);
 		try {
 			if (localStorage.getItem("fr:premium") === "1") return;
 		} catch {
