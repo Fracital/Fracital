@@ -544,43 +544,25 @@ static int build_all_embed_json(const char *url,
 		                 blocked_count > 0 ? " \xC2\xB7 blocked found" : "");
 		if (n > 0 && dpos + (size_t)n < sizeof(desc)) dpos += (size_t)n;
 		if (dpos + 2 < sizeof(desc)) { desc[dpos++] = '\n'; desc[dpos++] = '\n'; }
-		int hdr = snprintf(desc + dpos, sizeof(desc) - dpos, "**Live Filters**");
+		int hdr = snprintf(desc + dpos, sizeof(desc) - dpos, "**Filters**");
 		if (hdr > 0 && dpos + (size_t)hdr < sizeof(desc)) dpos += (size_t)hdr;
 		for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
 			if (!slots[i].done || !slot_is_unconfigured(&slots[i])) {
 				append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 			}
 		}
-		if (unconf_count > 0) {
-			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
-			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
-			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-				if (slots[i].done && slot_is_unconfigured(&slots[i])) {
-					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
-				}
-			}
-		}
 	} else {
 		const char *status_label = blocked_count > 0 ? "\xF0\x9F\x94\xB4 Blocked"
 		                         : (warn_count > 0 ? "\xF0\x9F\x9F\xA1 Caution" : "\xF0\x9F\x9F\xA2 Clean");
 		int n = snprintf(desc + dpos, sizeof(desc) - dpos,
-		                 "> **Status:** %s \xC2\xB7 **%zu/%zu blocked** (%zu live, %zu unconfigured)",
-		                 status_label, blocked_count, live_count, live_count, unconf_count);
+		                 "> **Status:** %s \xC2\xB7 **%zu/%zu blocked**",
+		                 status_label, blocked_count, live_count);
 		if (n > 0 && dpos + (size_t)n < sizeof(desc)) dpos += (size_t)n;
 		if (live_count > 0) {
-			int lh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Live Filters**");
+			int lh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Filters**");
 			if (lh > 0 && dpos + (size_t)lh < sizeof(desc)) dpos += (size_t)lh;
 			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
 				if (!slot_is_unconfigured(&slots[i])) {
-					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
-				}
-			}
-		}
-		if (unconf_count > 0) {
-			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
-			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
-			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
-				if (slot_is_unconfigured(&slots[i])) {
 					append_vendor_line(desc, sizeof(desc), &dpos, &k_vendors[i], &slots[i], showms, expanded);
 				}
 			}
@@ -615,9 +597,9 @@ static int build_all_embed_json(const char *url,
 		else if (warn_count > 0) color = 16705372U;    /* Yellow 0xFEE75C */
 		else color = 5763719U;                         /* Green 0x57F287 */
 		snprintf(footer, sizeof(footer),
-		         "%sFilters use default settings \xC2\xB7 %zu/%u blocked",
-		         (cached_count == FB_FILTER_VENDOR_COUNT) ? "Cached \xC2\xB7 " : "",
-		         blocked_count, (unsigned)FB_FILTER_VENDOR_COUNT);
+		         "%sFilters use default settings \xC2\xB7 %zu/%zu blocked",
+		         (cached_count == live_count && live_count > 0) ? "Cached \xC2\xB7 " : "",
+		         blocked_count, live_count);
 	}
 
 	int w = snprintf(out, out_cap,
