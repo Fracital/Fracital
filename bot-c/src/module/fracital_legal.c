@@ -638,7 +638,7 @@ static void render_markdown_html(lg_sb *sb, const char *md) {
 		size_t h_off = 0;
 		int h_lvl = md_heading_level(line, len, &h_off);
 		if (h_lvl > 0) {
-			char open_tag[8], close_tag[8];
+			char open_tag[16], close_tag[16];
 			snprintf(open_tag, sizeof(open_tag), "<h%d>", h_lvl);
 			snprintf(close_tag, sizeof(close_tag), "</h%d>\n", h_lvl);
 			lg_sb_append(sb, open_tag);

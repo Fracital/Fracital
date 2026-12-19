@@ -669,7 +669,7 @@ static int resolve_or_create_oauth_user(fb_mod_state *st, const char *provider,
 		}
 		fb_pg_result_free(&eres);
 	} else {
-		snprintf(email_lc, sizeof(email_lc), "%s.%s@oauth.invalid", prof->account_id, provider);
+		snprintf(email_lc, sizeof(email_lc), "%.120s.%.32s@oauth.invalid", prof->account_id, provider);
 	}
 
 	char new_uid[FB_ID_MAX];

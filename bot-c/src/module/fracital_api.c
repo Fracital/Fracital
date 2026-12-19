@@ -880,7 +880,7 @@ static int normalize_links_array(const char *raw, char *out, size_t out_cap) {
 	const char *p = api_skip_ws(raw);
 	if (!p || *p != '[') return 0;
 	p = api_skip_ws(p + 1);
-	char seen[6][224];
+	char seen[6][256];
 	size_t count = 0;
 
 	fb_strbuf sb;
@@ -904,7 +904,7 @@ static int normalize_links_array(const char *raw, char *out, size_t out_cap) {
 				sb_free(&sb);
 				return 0;
 			}
-			char normalized[224];
+			char normalized[256];
 			if (strncasecmp(val, "https://", 8) == 0) {
 				snprintf(normalized, sizeof(normalized), "%s", val);
 			} else if (strstr(val, "://") != NULL || strncasecmp(val, "javascript:", 11) == 0 ||

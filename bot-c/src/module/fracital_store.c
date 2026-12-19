@@ -997,7 +997,7 @@ static int parse_and_build_theme_palette(const char *palette_json, st_sb *out_pa
 		*err_out = "Invalid theme palette brightness";
 		return -1;
 	}
-	snprintf(brightness_out, 8, "%s", bright);
+	snprintf(brightness_out, 8, "%s", strcmp(bright, "dark") == 0 ? "dark" : "light");
 
 	st_sb_append_n(out_pal, "{", 1);
 	for (size_t i = 0; i < 8; i++) {

@@ -1422,7 +1422,7 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 
 	int is_admin = fb_accounts_is_admin(&u);
 
-	char out[4096];
+	char out[8192];
 	snprintf(out, sizeof(out),
 	         "{\"user\":{\"id\":\"%s\",\"name\":\"%s\",\"email\":%s%s%s,"
 	         "\"image\":%s%s%s,\"emailVerified\":%s},"

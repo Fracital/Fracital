@@ -411,7 +411,15 @@ static int ix_should_defer_command(const fb_interaction *ix) {
 	return ix && ix->kind == FB_INTERACTION_COMMAND && ix->command_name &&
 	       (strcmp(ix->command_name, "check") == 0 ||
 	        strcmp(ix->command_name, "bulkcheck") == 0 ||
-	        strcmp(ix->command_name, "Check URLs") == 0);
+	        strcmp(ix->command_name, "Check URLs") == 0 ||
+	        strcmp(ix->command_name, "status") == 0);
+}
+
+static int ix_should_defer_component(const fb_interaction *ix) {
+	return ix && ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id &&
+	       (strncmp(ix->custom_id, "bp:", 3) == 0 ||
+	        strncmp(ix->custom_id, "bn:", 3) == 0 ||
+	        strncmp(ix->custom_id, "rc:", 3) == 0);
 }
 
 static int json_unescape_str_field(const char *json, const char *key, char *out, size_t out_cap) {
@@ -562,12 +570,6 @@ static void extract_resolved_message_text(const char *msg_json, char *out, size_
 		}
 		out[pos] = '\0';
 	}
-}
-
-static int ix_should_defer_component(const fb_interaction *ix) {
-	return ix && ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id &&
-	       (strncmp(ix->custom_id, "bp:", 3) == 0 ||
-	        strncmp(ix->custom_id, "bn:", 3) == 0);
 }
 
 static int send_interaction_defer(fb_concord_gateway *gw,

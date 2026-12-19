@@ -1014,7 +1014,7 @@ static const char k_commands_manifest_json[] =
 	"]},"
 	"{\"name\":\"help\",\"type\":1,\"description\":\"Show commands and usage for the Fracital filter checker.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
 	"{\"name\":\"invite\",\"type\":1,\"description\":\"Get install links and the public filter API spec.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
-	"{\"name\":\"credits\",\"type\":1,\"description\":\"Show credits and powered-by information.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
+	"{\"name\":\"status\",\"type\":1,\"description\":\"Show Holt filter engine status, live probes, and loaded extensions\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true},"
 	"{\"name\":\"Check URLs\",\"type\":3,\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true}"
 	"]";
 
@@ -1064,7 +1064,7 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 		if (strcmp(ix->command_name, "bulkcheck") == 0) return fb_filter_on_command(st, ix, out_reply);
 		if (strcmp(ix->command_name, "help") == 0) return fb_filter_on_command(st, ix, out_reply);
 		if (strcmp(ix->command_name, "invite") == 0) return fb_filter_on_command(st, ix, out_reply);
-		if (strcmp(ix->command_name, "credits") == 0) return fb_filter_on_command(st, ix, out_reply);
+		if (strcmp(ix->command_name, "status") == 0) return fb_filter_on_command(st, ix, out_reply);
 		if (strcmp(ix->command_name, "Check URLs") == 0) return fb_filter_on_command(st, ix, out_reply);
 		return 0;
 	}
@@ -1080,7 +1080,8 @@ static int mod_on_interaction(void *state, const fb_interaction *ix, fb_reply *o
 	if (ix->kind == FB_INTERACTION_COMPONENT && ix->custom_id) {
 		if (strncmp(ix->custom_id, "domain:", 7) == 0) return fb_domain_on_component(st, ix, out_reply);
 		if (strncmp(ix->custom_id, "links:", 6) == 0) return fb_links_on_component(st, ix, out_reply);
-		if (strncmp(ix->custom_id, "bp:", 3) == 0 || strncmp(ix->custom_id, "bn:", 3) == 0) {
+		if (strncmp(ix->custom_id, "bp:", 3) == 0 || strncmp(ix->custom_id, "bn:", 3) == 0 ||
+		    strncmp(ix->custom_id, "rc:", 3) == 0) {
 			return fb_filter_on_component(st, ix, out_reply);
 		}
 		return 0;

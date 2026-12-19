@@ -412,6 +412,67 @@ static const char *verdict_emoji(const char *verdict) {
 	return "\xE2\x9A\xAA";                                             /* U+26AA */
 }
 
+static void extract_display_host(const char *url, char *out, size_t out_cap) {
+	if (!url || !out || out_cap == 0) {
+		return;
+	}
+	const char *p = url;
+	if (strncmp(p, "https://", 8) == 0) p += 8;
+	else if (strncmp(p, "http://", 7) == 0) p += 7;
+	size_t n = 0;
+	while (*p && *p != '/' && *p != '?' && *p != '#' && n + 1 < out_cap) {
+		out[n++] = *p++;
+	}
+	out[n] = '\0';
+}
+
+static void make_canonical_url(const char *url, char *out, size_t out_cap) {
+	if (!url || !out || out_cap == 0) return;
+	if (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0) {
+		snprintf(out, out_cap, "%s", url);
+	} else {
+		snprintf(out, out_cap, "https://%s", url);
+	}
+}
+
+static void append_vendor_line(char *desc, size_t desc_cap, size_t *dpos,
+                               const char *display_name, const fb_vendor_slot *s,
+                               int showms, int expanded) {
+	if (*dpos > 0 && *dpos + 1 < desc_cap) {
+		desc[(*dpos)++] = '\n';
+	}
+	int n = 0;
+	if (!s->done) {
+		n = snprintf(desc + *dpos, desc_cap - *dpos,
+		             "\xE2\x8F\xB3 `%-18s` Checking...", display_name);
+	} else {
+		const char *em = verdict_emoji(s->verdict);
+		const char *detail = s->category[0] ? s->category
+		                   : (strcmp(s->verdict, "unknown") == 0 ? "Unconfigured" : s->verdict);
+		char suffix[128] = { 0 };
+		size_t spos = 0;
+		if (showms && s->have_elapsed) {
+			spos += (size_t)snprintf(suffix + spos, sizeof(suffix) - spos,
+			                         " \xC2\xB7 %ums", s->elapsed_ms);
+		}
+		if (expanded && s->source[0] && spos < sizeof(suffix)) {
+			(void)snprintf(suffix + spos, sizeof(suffix) - spos,
+			               " \xC2\xB7 %s", s->source);
+		}
+		n = snprintf(desc + *dpos, desc_cap - *dpos,
+		             "%s `%-18s` %s%s", em, display_name, detail, suffix);
+	}
+	if (n > 0) {
+		size_t adv = (size_t)n;
+		if (*dpos + adv >= desc_cap) {
+			*dpos = desc_cap - 1;
+		} else {
+			*dpos += adv;
+		}
+	}
+	desc[*dpos] = '\0';
+}
+
 static int build_all_embed_json(const char *url,
                                 const fb_vendor_slot *slots,
                                 size_t done_count,
@@ -419,58 +480,90 @@ static int build_all_embed_json(const char *url,
                                 int expanded,
                                 char *out,
                                 size_t out_cap) {
-	char desc[3072];
-	size_t dpos = 0;
 	size_t blocked_count = 0;
 	size_t warn_count = 0;
 	size_t cached_count = 0;
+	size_t live_count = 0;
+	size_t unconf_count = 0;
 
 	for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
 		const fb_vendor_slot *s = &slots[i];
-		const char *dn = k_vendors[i].display_name;
-		if (dpos > 0 && dpos + 1 < sizeof(desc)) {
-			desc[dpos++] = '\n';
-		}
-		int n = 0;
-		if (!s->done) {
-			n = snprintf(desc + dpos, sizeof(desc) - dpos,
-			             "\xE2\x8F\xB3 **%s**: Checking...", dn);
+		if (!s->done) continue;
+		if (s->cached) cached_count++;
+		if (strcmp(s->verdict, "unknown") == 0) {
+			unconf_count++;
 		} else {
-			if (s->cached) cached_count++;
+			live_count++;
 			if (strcmp(s->verdict, "block") == 0) blocked_count++;
 			else if (strcmp(s->verdict, "warn") == 0) warn_count++;
-
-			const char *em = verdict_emoji(s->verdict);
-			const char *detail = s->category[0] ? s->category
-			                   : (strcmp(s->verdict, "unknown") == 0 ? "Unconfigured" : s->verdict);
-			char suffix[96] = { 0 };
-			size_t spos = 0;
-			if (showms && s->have_elapsed) {
-				spos += (size_t)snprintf(suffix + spos, sizeof(suffix) - spos,
-				                         " (%ums)", s->elapsed_ms);
-			}
-			if (expanded && s->source[0] && spos < sizeof(suffix)) {
-				(void)snprintf(suffix + spos, sizeof(suffix) - spos,
-				               " [%s]", s->source);
-			}
-			n = snprintf(desc + dpos, sizeof(desc) - dpos,
-			             "%s **%s**: %s%s", em, dn, detail, suffix);
 		}
-		if (n > 0) {
-			size_t adv = (size_t)n;
-			if (dpos + adv >= sizeof(desc)) {
-				dpos = sizeof(desc) - 1;
-				break;
+	}
+
+	char desc[3072];
+	size_t dpos = 0;
+	desc[0] = '\0';
+
+	if (done_count < FB_FILTER_VENDOR_COUNT) {
+		int n = snprintf(desc + dpos, sizeof(desc) - dpos,
+		                 "> \xE2\x8F\xB3 **Scanning...** %zu/%u%s",
+		                 done_count, (unsigned)FB_FILTER_VENDOR_COUNT,
+		                 blocked_count > 0 ? " \xC2\xB7 blocked found" : "");
+		if (n > 0 && dpos + (size_t)n < sizeof(desc)) dpos += (size_t)n;
+		if (dpos + 2 < sizeof(desc)) { desc[dpos++] = '\n'; desc[dpos++] = '\n'; }
+		int hdr = snprintf(desc + dpos, sizeof(desc) - dpos, "**Live Filters**");
+		if (hdr > 0 && dpos + (size_t)hdr < sizeof(desc)) dpos += (size_t)hdr;
+		for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
+			if (!slots[i].done || strcmp(slots[i].verdict, "unknown") != 0) {
+				append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
 			}
-			dpos += adv;
+		}
+		if (unconf_count > 0) {
+			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
+			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
+			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
+				if (slots[i].done && strcmp(slots[i].verdict, "unknown") == 0) {
+					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				}
+			}
+		}
+	} else {
+		const char *status_label = blocked_count > 0 ? "\xF0\x9F\x94\xB4 Blocked"
+		                         : (warn_count > 0 ? "\xF0\x9F\x9F\xA1 Caution" : "\xF0\x9F\x9F\xA2 Clean");
+		int n = snprintf(desc + dpos, sizeof(desc) - dpos,
+		                 "> **Status:** %s \xC2\xB7 **%zu/%zu blocked** (%zu live, %zu unconfigured)",
+		                 status_label, blocked_count, live_count, live_count, unconf_count);
+		if (n > 0 && dpos + (size_t)n < sizeof(desc)) dpos += (size_t)n;
+		if (live_count > 0) {
+			int lh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Live Filters**");
+			if (lh > 0 && dpos + (size_t)lh < sizeof(desc)) dpos += (size_t)lh;
+			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
+				if (strcmp(slots[i].verdict, "unknown") != 0) {
+					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				}
+			}
+		}
+		if (unconf_count > 0) {
+			int uh = snprintf(desc + dpos, sizeof(desc) - dpos, "\n\n**Unconfigured**");
+			if (uh > 0 && dpos + (size_t)uh < sizeof(desc)) dpos += (size_t)uh;
+			for (size_t i = 0; i < FB_FILTER_VENDOR_COUNT; i++) {
+				if (strcmp(slots[i].verdict, "unknown") == 0) {
+					append_vendor_line(desc, sizeof(desc), &dpos, k_vendors[i].display_name, &slots[i], showms, expanded);
+				}
+			}
 		}
 	}
 	desc[dpos] = '\0';
 
-	char esc_title[512];
+	char host[256];
+	char canonical[512];
+	char esc_host[512];
+	char esc_canon[640];
 	char esc_desc[3840];
 	char footer[160];
-	fb_json_escape(url, esc_title, sizeof(esc_title));
+	extract_display_host(url, host, sizeof(host));
+	make_canonical_url(url, canonical, sizeof(canonical));
+	fb_json_escape(host[0] ? host : url, esc_host, sizeof(esc_host));
+	fb_json_escape(canonical, esc_canon, sizeof(esc_canon));
 	fb_json_escape(desc, esc_desc, sizeof(esc_desc));
 
 	unsigned color;
@@ -494,11 +587,12 @@ static int build_all_embed_json(const char *url,
 	}
 
 	int w = snprintf(out, out_cap,
-	                 "[{\"title\":\"%s\",\"description\":\"%s\",\"color\":%u,"
+	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
+	                 "\"title\":\"%s\",\"url\":\"%s\",\"description\":\"%s\",\"color\":%u,"
 	                 "\"fields\":[{\"name\":\"Public API\",\"value\":"
-	                 "\"```sh\\ncurl \\\"https://fracit.al/_holt/api/filter/check?url=%s&vendor=all\\\"\\n```\"}],"
+	                 "\"```sh\\ncurl \\\"https://fracit.al/_holt/api/filter/check?url=%s\\\"\\n```\"}],"
 	                 "\"footer\":{\"text\":\"%s\"}}]",
-	                 esc_title, esc_desc, color, esc_title, footer);
+	                 esc_host, esc_canon, esc_desc, color, esc_host, footer);
 	return (w > 0 && (size_t)w < out_cap) ? 1 : 0;
 }
 
@@ -712,6 +806,18 @@ static int run_check_all_streaming(fb_mod_state *st,
 		fb_reply_ephemeral(reply, "Failed to format filter results.");
 	} else {
 		reply->ephemeral = hidden ? 1 : 0;
+		char host[96];
+		char esc_cid[128];
+		extract_display_host(url, host, sizeof(host));
+		fb_json_escape(host[0] ? host : url, esc_cid, sizeof(esc_cid));
+		(void)snprintf(reply->components_json, sizeof(reply->components_json),
+		               "[{\"type\":1,\"components\":["
+		               "{\"type\":2,\"style\":2,\"custom_id\":\"rc:%s\",\"label\":\"Recheck\","
+		               "\"emoji\":{\"name\":\"\xF0\x9F\x94\x84\"}},"
+		               "{\"type\":2,\"style\":5,\"label\":\"API Docs\","
+		               "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
+		               "]}]",
+		               esc_cid);
 	}
 
 	free(slots);
@@ -880,42 +986,160 @@ static size_t split_file_urls_csv(const char *text, char *csv_out, size_t csv_ca
 	return count;
 }
 
+static int get_holt_json(const char *path, char *resp_out, size_t resp_cap, long *status_out) {
+	const char *env_base = getenv("HOLT_FILTER_API_URL");
+	int use_loopback = (!env_base || !env_base[0]);
+	char url[512];
+	if (use_loopback) {
+		snprintf(url, sizeof(url), "https://fracit.al%s", path);
+	} else {
+		const char *prefix = strstr(env_base, "/_holt/");
+		if (prefix) {
+			size_t plen = (size_t)(prefix - env_base);
+			if (plen >= sizeof(url) - strlen(path) - 1) return -1;
+			memcpy(url, env_base, plen);
+			snprintf(url + plen, sizeof(url) - plen, "%s", path);
+		} else {
+			snprintf(url, sizeof(url), "%s%s", env_base, path);
+		}
+	}
+
+	CURL *curl = curl_easy_init();
+	if (!curl) return -1;
+
+	fb_curl_buf buf = { 0 };
+	struct curl_slist *hdrs = NULL;
+	struct curl_slist *resolve_list = NULL;
+	hdrs = curl_slist_append(hdrs, "Accept: application/json");
+	curl_easy_setopt(curl, CURLOPT_URL, url);
+	if (use_loopback) {
+		resolve_list = curl_slist_append(resolve_list, "fracit.al:443:127.0.0.1");
+		curl_easy_setopt(curl, CURLOPT_RESOLVE, resolve_list);
+		curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+	}
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_cb);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 2L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 2500L);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+
+	CURLcode res = curl_easy_perform(curl);
+	long status = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	curl_slist_free_all(hdrs);
+	curl_slist_free_all(resolve_list);
+	curl_easy_cleanup(curl);
+
+	if (status_out) *status_out = status;
+	if (res != CURLE_OK || !buf.data || buf.len == 0 || buf.len >= resp_cap) {
+		free(buf.data);
+		return -1;
+	}
+	memcpy(resp_out, buf.data, buf.len + 1);
+	free(buf.data);
+	return 0;
+}
+
 static int handle_help_command(fb_reply *reply) {
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
-	                 "[{\"title\":\"Fracital Filter Checker\",\"color\":5793266,"
-	                 "\"description\":"
-	                 "\"Check URLs and domains against 22 school web filters from any server or DM.\\n\\n"
-	                 "**Commands**\\n"
-	                 "\xE2\x80\xA2 `/check <vendor|all> <url>` Check one URL across one or all 22 filters (streams live updates).\\n"
-	                 "\xE2\x80\xA2 `/bulkcheck [urls] [file]` Check up to 25 URLs from text or an uploaded `.txt`/`.csv` file with paging.\\n"
-	                 "\xE2\x80\xA2 **Apps \xE2\x86\x92 Check URLs** Right-click any message to scan up to 5 URLs inside it.\\n"
-	                 "\xE2\x80\xA2 `/help` Show this command guide.\\n"
-	                 "\xE2\x80\xA2 `/invite` Get user/server install links and the OpenAPI spec.\\n"
-	                 "\xE2\x80\xA2 `/credits` Show credits and powered-by details.\","
-	                 "\"footer\":{\"text\":\"Flags: nocache, showms, expanded, hidden\"}}]");
+	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
+	                 "\"title\":\"Command Guide\",\"color\":5793266,"
+	                 "\"description\":\"Check URLs and domains against 22 school web filters from any server or DM.\","
+	                 "\"fields\":["
+	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor or all 22 filters with live streaming updates.\",\"inline\":false},"
+	                 "{\"name\":\"/bulkcheck [urls] [file]\",\"value\":\"Check up to 25 URLs from text or a `.txt`/`.csv` upload with paging.\",\"inline\":false},"
+	                 "{\"name\":\"Apps \xE2\x86\x92 Check URLs\",\"value\":\"Right-click any message to scan up to 5 URLs inside it.\",\"inline\":true},"
+	                 "{\"name\":\"/status\",\"value\":\"Show engine health, live vendors, extensions, and limits.\",\"inline\":true},"
+	                 "{\"name\":\"/invite\",\"value\":\"Get user/server install links and the OpenAPI spec.\",\"inline\":true},"
+	                 "{\"name\":\"Options\",\"value\":\"`nocache` bypass cache \xC2\xB7 `showms` show latency \xC2\xB7 `expanded` show probe source \xC2\xB7 `hidden` ephemeral reply\",\"inline\":false}"
+	                 "],\"footer\":{\"text\":\"App ID " FB_APP_ID "\"}}]");
+	(void)snprintf(reply->components_json, sizeof(reply->components_json),
+	               "[{\"type\":1,\"components\":["
+	               "{\"type\":2,\"style\":5,\"label\":\"Add to My Apps\","
+	               "\"url\":\"https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=1&scope=applications.commands\"},"
+	               "{\"type\":2,\"style\":5,\"label\":\"Add to Server\","
+	               "\"url\":\"https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=0&scope=bot%%20applications.commands\"},"
+	               "{\"type\":2,\"style\":5,\"label\":\"OpenAPI Spec\","
+	               "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
+	               "]}]");
 	return (w > 0 && (size_t)w < sizeof(reply->embeds_json)) ? 1 : 0;
 }
 
 static int handle_invite_command(fb_reply *reply) {
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
-	                 "[{\"title\":\"Install Fracital Filter Checker\",\"color\":5793266,"
-	                 "\"description\":"
-	                 "\"\xE2\x80\xA2 **[Add to My Apps (User Install)](https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=1&scope=applications.commands)**\\n"
-	                 "\xE2\x80\xA2 **[Invite to a Server](https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=0&scope=bot%%20applications.commands)**\\n"
-	                 "\xE2\x80\xA2 **[Public Filter API (OpenAPI)](https://fracit.al/_holt/api/filter/openapi.json)**\","
-	                 "\"footer\":{\"text\":\"App ID " FB_APP_ID "\"}}]");
+	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
+	                 "\"title\":\"Install & API Links\",\"color\":5793266,"
+	                 "\"description\":\"Use the buttons below to install the bot on your account, add it to a server, or inspect the public API spec.\","
+	                 "\"fields\":["
+	                 "{\"name\":\"User Install\",\"value\":\"Use `/check`, `/bulkcheck`, `/status`, and `Check URLs` in any server or DM.\",\"inline\":true},"
+	                 "{\"name\":\"Server Install\",\"value\":\"Add the bot to a server for shared commands and moderation tools.\",\"inline\":true},"
+	                 "{\"name\":\"Public REST API\",\"value\":\"Zero-key JSON & Discord embed endpoints documented via OpenAPI.\",\"inline\":false}"
+	                 "],\"footer\":{\"text\":\"App ID " FB_APP_ID "\"}}]");
+	(void)snprintf(reply->components_json, sizeof(reply->components_json),
+	               "[{\"type\":1,\"components\":["
+	               "{\"type\":2,\"style\":5,\"label\":\"Add to My Apps\","
+	               "\"url\":\"https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=1&scope=applications.commands\"},"
+	               "{\"type\":2,\"style\":5,\"label\":\"Add to Server\","
+	               "\"url\":\"https://discord.com/oauth2/authorize?client_id=" FB_APP_ID "&integration_type=0&scope=bot%%20applications.commands\"},"
+	               "{\"type\":2,\"style\":5,\"label\":\"OpenAPI Spec\","
+	               "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
+	               "]}]");
 	return (w > 0 && (size_t)w < sizeof(reply->embeds_json)) ? 1 : 0;
 }
 
-static int handle_credits_command(fb_reply *reply) {
+static int handle_status_command(fb_mod_state *st, fb_reply *reply) {
+	char health_resp[1024] = { 0 };
+	char vendors_resp[8192] = { 0 };
+	char ext_resp[4096] = { 0 };
+	long h_status = 0, v_status = 0, e_status = 0;
+
+	uint64_t t0 = fb_now_ms(st->host);
+	int h_rc = get_holt_json("/_holt/health", health_resp, sizeof(health_resp), &h_status);
+	uint64_t h_ms = fb_now_ms(st->host) - t0;
+
+	int v_rc = get_holt_json("/_holt/api/filter/vendors", vendors_resp, sizeof(vendors_resp), &v_status);
+	int e_rc = get_holt_json("/_holt/api/filter/extensions", ext_resp, sizeof(ext_resp), &e_status);
+
+	int healthy = (h_rc == 0 && h_status == 200);
+	unsigned vendor_count = FB_FILTER_VENDOR_COUNT;
+	if (v_rc == 0 && v_status == 200) {
+		(void)json_get_uint(vendors_resp, "count", &vendor_count);
+	}
+	unsigned ext_count = 0;
+	int have_ext = (e_rc == 0 && e_status == 200 && json_get_uint(ext_resp, "count", &ext_count));
+
+	char ext_val[128];
+	if (have_ext) {
+		snprintf(ext_val, sizeof(ext_val), "`%u` loaded", ext_count);
+	} else if (e_rc == 0) {
+		snprintf(ext_val, sizeof(ext_val), "HTTP %ld", e_status);
+	} else {
+		snprintf(ext_val, sizeof(ext_val), "Unavailable");
+	}
+
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
-	                 "[{\"title\":\"Credits\",\"color\":5763719,"
-	                 "\"description\":"
-	                 "\"Built by **Fracital** on the **Holt** C11 filter engine and **fracital-botd** (Concord + holyWisp).\\n\\n"
-	                 "\xE2\x80\xA2 22 supported school web filter vendors\\n"
-	                 "\xE2\x80\xA2 Public REST API: https://fracit.al/_holt/api/filter/openapi.json\\n"
-	                 "\xE2\x80\xA2 Zero cookies, zero CAPTCHA bypass, WARP-routed outbound probes.\","
-	                 "\"footer\":{\"text\":\"https://fracit.al\"}}]");
+	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
+	                 "\"title\":\"Engine Status\",\"color\":%u,"
+	                 "\"description\":\"> **Health:** %s \xC2\xB7 %llums loopback\","
+	                 "\"fields\":["
+	                 "{\"name\":\"Engine\",\"value\":\"%s (HTTP %ld)\",\"inline\":true},"
+	                 "{\"name\":\"Vendors\",\"value\":\"`%u` cataloged\",\"inline\":true},"
+	                 "{\"name\":\"Extensions\",\"value\":\"%s\",\"inline\":true},"
+	                 "{\"name\":\"Rate Limits\",\"value\":\"Std: `300/min` (burst `120`)\\nUncached: `120/min` (burst `40`)\",\"inline\":false}"
+	                 "],\"footer\":{\"text\":\"https://fracit.al/_holt/api/filter\"}}]",
+	                 healthy ? 5763719U : 15548997U,
+	                 healthy ? "\xF0\x9F\x9F\xA2 Operational" : "\xF0\x9F\x94\xB4 Degraded",
+	                 (unsigned long long)h_ms,
+	                 healthy ? "Online" : "Offline",
+	                 h_status,
+	                 vendor_count,
+	                 ext_val);
+	(void)snprintf(reply->components_json, sizeof(reply->components_json),
+	               "[{\"type\":1,\"components\":["
+	               "{\"type\":2,\"style\":5,\"label\":\"API Docs\","
+	               "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
+	               "]}]");
 	return (w > 0 && (size_t)w < sizeof(reply->embeds_json)) ? 1 : 0;
 }
 
@@ -928,8 +1152,8 @@ int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 	if (strcmp(ix->command_name, "invite") == 0) {
 		return handle_invite_command(reply);
 	}
-	if (strcmp(ix->command_name, "credits") == 0) {
-		return handle_credits_command(reply);
+	if (strcmp(ix->command_name, "status") == 0) {
+		return handle_status_command(st, reply);
 	}
 	if (strcmp(ix->command_name, "Check URLs") == 0) {
 		const char *content = fb_opt_str(ix, "_target_content");
@@ -1069,6 +1293,15 @@ int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 
 int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply) {
 	if (!st || !ix || !reply || !ix->custom_id) return 0;
+	if (strncmp(ix->custom_id, "rc:", 3) == 0) {
+		const char *host = ix->custom_id + 3;
+		if (!host[0]) {
+			fb_reply_ephemeral(reply, "Missing target host to recheck.");
+			return 1;
+		}
+		reply->is_update = 1;
+		return run_check_all_streaming(st, ix, host, 1, 0, 0, 0, reply);
+	}
 	int delta = 0;
 	const char *token = NULL;
 	if (strncmp(ix->custom_id, "bp:", 3) == 0) {
