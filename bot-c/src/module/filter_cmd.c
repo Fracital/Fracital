@@ -1088,10 +1088,47 @@ static int handle_invite_command(fb_reply *reply) {
 	return (w > 0 && (size_t)w < sizeof(reply->embeds_json)) ? 1 : 0;
 }
 
+static size_t extract_ext_names(const char *json, char *out, size_t out_cap) {
+	if (!json || !out || out_cap < 2) return 0;
+	out[0] = '\0';
+	const char *p = strstr(json, "\"extensions\"");
+	if (p) p += 12;
+	else p = json;
+	size_t count = 0;
+	size_t pos = 0;
+	while ((p = strstr(p, "\"name\"")) != NULL) {
+		p += 6;
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (*p != ':') continue;
+		p++;
+		while (*p && isspace((unsigned char)*p)) p++;
+		if (*p != '"') continue;
+		p++;
+		char name[96];
+		size_t n = 0;
+		while (*p && *p != '"' && n + 1 < sizeof(name)) {
+			if (*p == '\\' && p[1]) p++;
+			name[n++] = *p++;
+		}
+		name[n] = '\0';
+		if (n == 0) continue;
+		if (pos > 0 && pos + 2 + n >= out_cap) break;
+		if (pos > 0) {
+			out[pos++] = ',';
+			out[pos++] = ' ';
+		}
+		memcpy(out + pos, name, n);
+		pos += n;
+		out[pos] = '\0';
+		count++;
+	}
+	return count;
+}
+
 static int handle_status_command(fb_mod_state *st, fb_reply *reply) {
 	char health_resp[1024] = { 0 };
-	char vendors_resp[8192] = { 0 };
-	char ext_resp[4096] = { 0 };
+	char vendors_resp[16384] = { 0 };
+	char ext_resp[8192] = { 0 };
 	long h_status = 0, v_status = 0, e_status = 0;
 
 	uint64_t t0 = fb_now_ms(st->host);
@@ -1103,20 +1140,40 @@ static int handle_status_command(fb_mod_state *st, fb_reply *reply) {
 
 	int healthy = (h_rc == 0 && h_status == 200);
 	unsigned vendor_count = FB_FILTER_VENDOR_COUNT;
+	unsigned configured_count = 0;
+	int have_configured = 0;
 	if (v_rc == 0 && v_status == 200) {
 		(void)json_get_uint(vendors_resp, "count", &vendor_count);
+		have_configured = json_get_uint(vendors_resp, "configuredCount", &configured_count);
 	}
+	char vendor_val[96];
+	if (have_configured) {
+		snprintf(vendor_val, sizeof(vendor_val), "`%u` total \xC2\xB7 `%u` live",
+		         vendor_count, configured_count);
+	} else {
+		snprintf(vendor_val, sizeof(vendor_val), "`%u` cataloged", vendor_count);
+	}
+
 	unsigned ext_count = 0;
 	int have_ext = (e_rc == 0 && e_status == 200 && json_get_uint(ext_resp, "count", &ext_count));
-
-	char ext_val[128];
+	char ext_names[512] = { 0 };
+	size_t ext_name_count = 0;
 	if (have_ext) {
+		ext_name_count = extract_ext_names(ext_resp, ext_names, sizeof(ext_names));
+	}
+
+	char ext_val[640];
+	char esc_ext_val[768];
+	if (have_ext && ext_name_count > 0) {
+		snprintf(ext_val, sizeof(ext_val), "`%u` loaded: %s", ext_count, ext_names);
+	} else if (have_ext) {
 		snprintf(ext_val, sizeof(ext_val), "`%u` loaded", ext_count);
 	} else if (e_rc == 0) {
 		snprintf(ext_val, sizeof(ext_val), "HTTP %ld", e_status);
 	} else {
 		snprintf(ext_val, sizeof(ext_val), "Unavailable");
 	}
+	fb_json_escape(ext_val, esc_ext_val, sizeof(esc_ext_val));
 
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
 	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
@@ -1124,8 +1181,8 @@ static int handle_status_command(fb_mod_state *st, fb_reply *reply) {
 	                 "\"description\":\"> **Health:** %s \xC2\xB7 %llums loopback\","
 	                 "\"fields\":["
 	                 "{\"name\":\"Engine\",\"value\":\"%s (HTTP %ld)\",\"inline\":true},"
-	                 "{\"name\":\"Vendors\",\"value\":\"`%u` cataloged\",\"inline\":true},"
-	                 "{\"name\":\"Extensions\",\"value\":\"%s\",\"inline\":true},"
+	                 "{\"name\":\"Vendors\",\"value\":\"%s\",\"inline\":true},"
+	                 "{\"name\":\"Extensions\",\"value\":\"%s\",\"inline\":%s},"
 	                 "{\"name\":\"Rate Limits\",\"value\":\"Std: `300/min` (burst `120`)\\nUncached: `120/min` (burst `40`)\",\"inline\":false}"
 	                 "],\"footer\":{\"text\":\"https://fracit.al/_holt/api/filter\"}}]",
 	                 healthy ? 5763719U : 15548997U,
@@ -1133,8 +1190,9 @@ static int handle_status_command(fb_mod_state *st, fb_reply *reply) {
 	                 (unsigned long long)h_ms,
 	                 healthy ? "Online" : "Offline",
 	                 h_status,
-	                 vendor_count,
-	                 ext_val);
+	                 vendor_val,
+	                 esc_ext_val,
+	                 (ext_name_count > 0) ? "false" : "true");
 	(void)snprintf(reply->components_json, sizeof(reply->components_json),
 	               "[{\"type\":1,\"components\":["
 	               "{\"type\":2,\"style\":5,\"label\":\"API Docs\","
