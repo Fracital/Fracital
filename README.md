@@ -9,7 +9,31 @@ The NEW age of Fracital
 - Sleek Design
 - Modern & Fast
 
-## Quickstart: host it on a Debian server
+## Quickstart with holyWisp (recommended)
+
+Install the unified `holywisp` CLI (Linux, macOS, Windows). It checks for updates automatically before launching (`HOLYWISP_NO_AUTO_UPDATE=1` disables it):
+
+```sh
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/Fracital/holyWisp/master/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Fracital/holyWisp/master/install.ps1 | iex
+```
+
+Clone, install, build, and run under `holywisp`:
+
+```sh
+git clone https://github.com/Fracital/Fracital.git
+cd Fracital
+holywisp install
+cp .env.example .env
+holywisp run build
+```
+
+## Quickstart: host it on a Debian server (legacy npm)
 
 You need a Debian 12 or 13 server with a public IP, and a domain whose DNS
 `A` record points at that IP. Open ports 22, 80 and 443 in the server's
