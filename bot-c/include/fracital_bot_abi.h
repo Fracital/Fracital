@@ -77,8 +77,9 @@ typedef struct fb_reply {
 	char modal_title[128];
 	char modal_label[128];
 	char modal_placeholder[256];
-	char components_json[4096];
-	char embeds_json[4096];
+	/* 43 filter vendor rows overflow a 4096 byte embed buffer. */
+	char components_json[8192];
+	char embeds_json[8192];
 	char choices_json[4096];
 	char attachment_name[128];
 	uint8_t *attachment_data;

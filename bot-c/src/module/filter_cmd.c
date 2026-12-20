@@ -431,6 +431,9 @@ static const char *verdict_emoji(const char *verdict) {
 	if (strcmp(verdict, "allow") == 0) return "\xE2\x9C\x85";         /* U+2705 */
 	if (strcmp(verdict, "warn") == 0)  return "\xE2\x9A\xA0\xEF\xB8\x8F"; /* U+26A0 U+FE0F */
 	if (strcmp(verdict, "block") == 0) return "\xE2\x9D\x8C";         /* U+274C */
+	/* A probe that failed is not the same as a probe that returned no rating, so it
+	 * gets its own glyph instead of sharing the unknown fallback. */
+	if (strcmp(verdict, "error") == 0) return "\xE2\x8A\x98";        /* U+2298 */
 	return "\xE2\x9A\xAA";                                             /* U+26AA */
 }
 
@@ -461,11 +464,18 @@ static const char *unconfigured_reason(const char *slug) {
 	if (!slug) return NULL;
 	if (strcmp(slug, "iboss") == 0) return "Needs org key";
 	if (strcmp(slug, "lanschool") == 0) return "Needs host";
-	if (strcmp(slug, "smoothwall") == 0) return "Tenant policy";
 	if (strcmp(slug, "palo") == 0 || strcmp(slug, "zscaler") == 0) return "Portal gated";
-	if (strcmp(slug, "dnsfilter") == 0 || strcmp(slug, "contentkeeper") == 0 ||
-	    strcmp(slug, "gaggle") == 0 || strcmp(slug, "drewcotech-horizon") == 0) {
-		return "No public API";
+	if (strcmp(slug, "dnsfilter") == 0) return "Needs API key";
+	if (strcmp(slug, "drewcotech-horizon") == 0) return "No public API";
+	if (strcmp(slug, "prisma") == 0 || strcmp(slug, "gopherbuddy") == 0 ||
+	    strcmp(slug, "imtlazarus") == 0 || strcmp(slug, "interclass") == 0 ||
+	    strcmp(slug, "mobileguardian") == 0) {
+		return "Tenant gated";
+	}
+	if (strcmp(slug, "hapara") == 0 || strcmp(slug, "dyknow") == 0 ||
+	    strcmp(slug, "classlink") == 0 || strcmp(slug, "impero") == 0 ||
+	    strcmp(slug, "netsupport") == 0) {
+		return "Local policy only";
 	}
 	return NULL;
 }
@@ -487,7 +497,7 @@ static void append_vendor_line(char *desc, size_t desc_cap, size_t *dpos,
 	int n = 0;
 	if (!s->done) {
 		n = snprintf(desc + *dpos, desc_cap - *dpos,
-		             "\xE2\x8F\xB3 `%-18s` Checking...", display_name);
+		             "\xE2\x8F\xB3 `%-18s` Pending", display_name);
 	} else {
 		int is_unconf = slot_is_unconfigured(s);
 		const char *em = (strcmp(s->verdict, "unknown") == 0 && !is_unconf)
@@ -637,6 +647,7 @@ static int build_all_embed_json(const char *url,
                                 size_t out_cap) {
 	size_t blocked_count = 0;
 	size_t warn_count = 0;
+	size_t error_count = 0;
 	size_t cached_live = 0;
 
 	for (size_t k = 0; k < display_count; k++) {
@@ -645,9 +656,11 @@ static int build_all_embed_json(const char *url,
 		if (k < live_total && s->cached) cached_live++;
 		if (strcmp(s->verdict, "block") == 0) blocked_count++;
 		else if (strcmp(s->verdict, "warn") == 0) warn_count++;
+		else if (strcmp(s->verdict, "error") == 0) error_count++;
 	}
 
-	char desc[3300];
+	/* 43 vendor rows at about 60 bytes a row overflow a 3300 byte description. */
+	char desc[8192];
 	size_t dpos = 0;
 	desc[0] = '\0';
 
@@ -661,7 +674,7 @@ static int build_all_embed_json(const char *url,
 	char canonical[512];
 	char esc_host[512];
 	char esc_canon[640];
-	char esc_desc[3600];
+	char esc_desc[9000];
 	char footer[160];
 	extract_display_host(url, host, sizeof(host));
 	make_canonical_url(url, canonical, sizeof(canonical));
@@ -669,19 +682,26 @@ static int build_all_embed_json(const char *url,
 	fb_json_escape(canonical, esc_canon, sizeof(esc_canon));
 	fb_json_escape(desc, esc_desc, sizeof(esc_desc));
 
+	char err_part[32];
+	err_part[0] = '\0';
+	if (error_count > 0) {
+		snprintf(err_part, sizeof(err_part), " \xC2\xB7 %zu error%s",
+		         error_count, error_count == 1 ? "" : "s");
+	}
 	unsigned color;
 	if (live_done < live_total) {
 		color = 5793266U; /* Blurple 0x5865F2 */
-		snprintf(footer, sizeof(footer), "Checking %zu/%zu \xC2\xB7 %zu blocked",
-		         live_done, live_total, blocked_count);
+		snprintf(footer, sizeof(footer), "Checking %zu/%zu \xC2\xB7 %zu blocked%s",
+		         live_done, live_total, blocked_count, err_part);
 	} else {
 		if (blocked_count > 0) color = 15548997U;      /* Red 0xED4245 */
 		else if (warn_count > 0) color = 16705372U;    /* Yellow 0xFEE75C */
+		else if (error_count > 0) color = 15844367U;    /* Grey 0xF1F1F1 */
 		else color = 5763719U;                         /* Green 0x57F287 */
 		snprintf(footer, sizeof(footer),
-		         "%sFilters use default settings \xC2\xB7 %zu/%zu blocked (%zu live)",
+		         "%sFilters use default settings \xC2\xB7 %zu/%zu blocked (%zu live)%s",
 		         (cached_live == live_total && live_total > 0) ? "Cached \xC2\xB7 " : "",
-		         blocked_count, display_count, live_total);
+		         blocked_count, display_count, live_total, err_part);
 	}
 
 	int w = snprintf(out, out_cap,
@@ -702,7 +722,7 @@ static void patch_original_embed(fb_mod_state *st, const char *app_id, const cha
 	}
 	char path[512];
 	snprintf(path, sizeof(path), "/webhooks/%s/%s/messages/@original", app_id, token);
-	char body[4608];
+	char body[8704];
 	int n = snprintf(body, sizeof(body), "{\"embeds\":%s}", embeds_json);
 	if (n <= 0 || (size_t)n >= sizeof(body)) return;
 	char resp[512] = { 0 };
@@ -807,8 +827,8 @@ static int run_check_all_streaming(fb_mod_state *st,
 		curl_easy_setopt(easy, CURLOPT_HTTPHEADER, hdrs);
 		curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
 		curl_easy_setopt(easy, CURLOPT_WRITEDATA, &s->buf);
-		curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 2L);
-		curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, 3500L);
+		curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 4L);
+		curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, 8000L);
 		curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
 		curl_easy_setopt(easy, CURLOPT_PRIVATE, s);
 
@@ -883,7 +903,7 @@ static int run_check_all_streaming(fb_mod_state *st,
 		}
 		if (!init_sent && app_id && token && token[0] &&
 		    done_count < active_count && (now_ms - start_ms >= 150ULL)) {
-			char init_embed[4096];
+			char init_embed[8192];
 			if (build_all_embed_json(url, display_idx, display_count, slots, done_count, active_count,
 			                         showms, expanded, init_embed, sizeof(init_embed))) {
 				patch_original_embed(st, app_id, token, init_embed);
@@ -896,7 +916,7 @@ static int run_check_all_streaming(fb_mod_state *st,
 		           flush_count < FB_STREAM_MAX_FLUSHES &&
 		           (now_ms - start_ms <= FB_STREAM_MAX_FLUSH_MS) &&
 		           (now_ms - last_flush_ms >= FB_STREAM_FLUSH_MS)) {
-			char progress_embed[4096];
+			char progress_embed[8192];
 			if (build_all_embed_json(url, display_idx, display_count, slots, done_count, active_count,
 			                         showms, expanded, progress_embed, sizeof(progress_embed))) {
 				patch_original_embed(st, app_id, token, progress_embed);
