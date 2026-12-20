@@ -708,9 +708,11 @@ static int build_all_embed_json(const char *url,
 	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
 	                 "\"title\":\"%s\",\"url\":\"%s\",\"description\":\"%s\",\"color\":%u,"
 	                 "\"fields\":[{\"name\":\"Public API\",\"value\":"
-	                 "\"```sh\\ncurl \\\"https://fracit.al/_holt/api/filter/check?url=%s\\\"\\n```\"}],"
+	                 "\"```sh\\ncurl \\\"https://fracit.al/_holt/api/filter/check?url=%s\\\"\\n```\"},"
+	                 "{\"name\":\"AI Agent Prompt\",\"value\":"
+	                 "\"```\\nInstall the holt MCP from github.com/Fracital/holt and pull up results for %s\\n```\"}],"
 	                 "\"footer\":{\"text\":\"%s\"}}]",
-	                 esc_host, esc_canon, esc_desc, color, esc_host, footer);
+	                 esc_host, esc_canon, esc_desc, color, esc_host, esc_host, footer);
 	return (w > 0 && (size_t)w < out_cap) ? 1 : 0;
 }
 
@@ -1196,14 +1198,15 @@ static int handle_help_command(fb_reply *reply) {
 	int w = snprintf(reply->embeds_json, sizeof(reply->embeds_json),
 	                 "[{\"author\":{\"name\":\"Holt Filter Check\"},"
 	                 "\"title\":\"Command Guide\",\"color\":5793266,"
-	                 "\"description\":\"Check URLs and domains against 43 school and DNS web filters (25 live) from any server or DM.\","
+	                 "\"description\":\"Check URLs and domains against 43 school and DNS web filters (29 live) from any server or DM.\","
 	                 "\"fields\":["
-	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor, all 25 live filters with streaming updates, or `/check vendor <filter> <url>` for all 43.\",\"inline\":false},"
+	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor, all 29 live filters with streaming updates, or `/check vendor <filter> <url>` for all 43.\",\"inline\":false},"
 	                 "{\"name\":\"/bulkcheck [urls] [file]\",\"value\":\"Check up to 25 URLs from text or a `.txt`/`.csv` upload with paging.\",\"inline\":false},"
 	                 "{\"name\":\"Apps \xE2\x86\x92 Check URLs\",\"value\":\"Right-click any message to scan up to 5 URLs inside it.\",\"inline\":true},"
 	                 "{\"name\":\"/status\",\"value\":\"Show engine health, live vendors, extensions, and limits.\",\"inline\":true},"
 	                 "{\"name\":\"/invite\",\"value\":\"Get user/server install links and the OpenAPI spec.\",\"inline\":true},"
-	                 "{\"name\":\"Options\",\"value\":\"`nocache` bypass cache \xC2\xB7 `showms` show latency \xC2\xB7 `expanded` show probe source \xC2\xB7 `hidden` ephemeral reply\",\"inline\":false}"
+	                 "{\"name\":\"Options\",\"value\":\"`nocache` bypass cache \xC2\xB7 `showms` show latency \xC2\xB7 `expanded` show probe source \xC2\xB7 `hidden` ephemeral reply\",\"inline\":false},"
+	                 "{\"name\":\"AI Agent / MCP\",\"value\":\"```\\nInstall the holt MCP from github.com/Fracital/holt and pull up results for x.com\\n```\",\"inline\":false}"
 	                 "],\"footer\":{\"text\":\"App ID " FB_APP_ID "\"}}]");
 	(void)snprintf(reply->components_json, sizeof(reply->components_json),
 	               "[{\"type\":1,\"components\":["
@@ -1225,7 +1228,8 @@ static int handle_invite_command(fb_reply *reply) {
 	                 "\"fields\":["
 	                 "{\"name\":\"User Install\",\"value\":\"Use `/check`, `/bulkcheck`, `/status`, and `Check URLs` in any server or DM.\",\"inline\":true},"
 	                 "{\"name\":\"Server Install\",\"value\":\"Add the bot to a server for shared commands and moderation tools.\",\"inline\":true},"
-	                 "{\"name\":\"Public REST API\",\"value\":\"Zero-key JSON & Discord embed endpoints documented via OpenAPI.\",\"inline\":false}"
+	                 "{\"name\":\"Public REST API\",\"value\":\"Zero-key JSON & Discord embed endpoints documented via OpenAPI.\",\"inline\":false},"
+	                 "{\"name\":\"AI Agent / MCP\",\"value\":\"```\\nInstall the holt MCP from github.com/Fracital/holt and pull up results for x.com\\n```\",\"inline\":false}"
 	                 "],\"footer\":{\"text\":\"App ID " FB_APP_ID "\"}}]");
 	(void)snprintf(reply->components_json, sizeof(reply->components_json),
 	               "[{\"type\":1,\"components\":["
