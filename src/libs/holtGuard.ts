@@ -182,12 +182,7 @@ export function scheduleHoltClientGuard(): void {
 			const gateRes = await fetch(GATE_URL, { credentials: "same-origin", cache: "no-store" });
 			if (gateRes.ok) {
 				gateData = (await gateRes.json()) as HoltGateResponse;
-				if (
-					gateData?.decision === "cover" ||
-					gateData?.action === "cover" ||
-					gateData?.status === "cover" ||
-					gateData?.decoy === true
-				) {
+				if (gateData?.decision === "cover" || gateData?.action === "cover" || gateData?.status === "cover" || gateData?.decoy === true) {
 					useHoltGuardStore.setState({ status: "cover", decoyRecommended: true, lastCheckedAt: Date.now() });
 					window.location.replace(COVER_URL);
 					return;
