@@ -24,6 +24,7 @@ const LOCAL_SITE_ICONS: Record<string, string> = {
 	"google.com": "/google.svg",
 	"krunk.io": "/krunker.png",
 	"pages.eli.gift": "/flying-gorilla.png",
+	"roblox.fracit.al": "/roblox.svg",
 	"estro.help": "/estrogen.png",
 };
 

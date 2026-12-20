@@ -61,6 +61,7 @@ const CATALOG: readonly CatalogSite[] = [
 	{ host: "ign.com", url: "https://www.ign.com", title: "IGN", tagline: "Games, movies & wikis", category: "games", color: "#bf1313", tags: ["gaming", "reviews", "news", "film"], related: ["pcgamer.com", "howlongtobeat.com", "fandom.com"] },
 	{ host: "minecraft.wiki", url: "https://minecraft.wiki", title: "Minecraft Wiki", tagline: "Crafting, mobs & updates", category: "games", color: "#52a535", tags: ["gaming", "wiki", "sandbox"], related: ["fandom.com", "roblox.com", "wikipedia.org"] },
 	{ host: "krunk.io", url: "https://krunk.io", title: "Krunker", tagline: "Fast-paced browser FPS", category: "games", color: "#ffd95c", tags: ["browser-games", "fps", "competitive"], related: ["poki.com", "crazygames.com", "tetr.io"] },
+	{ host: "roblox.fracit.al", url: "https://roblox.fracit.al", title: "Roblox", tagline: "Browser Roblox portal & 51k-game archive", category: "games", color: "#12141a", tags: ["browser-games", "gaming", "sandbox", "arcade"], related: ["krunk.io", "poki.com", "crazygames.com", "itch.io"], starter: true },
 
 	// Music & Audio
 	{ host: "soundcloud.com", url: "https://soundcloud.com", title: "SoundCloud", tagline: "Independent tracks & mixes", category: "music", color: "#ff5500", tags: ["music", "audio", "discovery", "indie"], related: ["bandcamp.com", "mixcloud.com", "last.fm", "spotify.com"] },

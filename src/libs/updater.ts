@@ -40,6 +40,7 @@ export const DEFAULT_QUICK_LINKS = [
 	{ title: "Krunker", icon: "/krunker.png", color: "#ffd95c", href: "https://krunk.io" },
 	{ title: "Eaglercraft", icon: "/eaglercraft.png", color: "#111111", href: "https://eaglercraft.com/" },
 	{ title: "Flying Gorilla", icon: "/flying-gorilla.png", color: "#1B7F3B", href: "https://pages.eli.gift/fg/" },
+	{ title: "Roblox", icon: "/roblox.svg", color: "#12141a", href: "https://roblox.fracit.al" },
 	{ title: "estrogen", icon: "/estrogen.png", color: "#33b5e5", href: "https://estro.help/" },
 	{ title: "Fracital Music", icon: "/fm.svg", color: "#FFE1F0", href: "about:music" },
 	{ title: "Games", icon: "playicon", color: "#9a5ae7", href: "about:games" },
@@ -405,6 +406,17 @@ const MIGRATIONS: MigrationStep[] = [
 			return Boolean(saved && !saved.some(s => s.href === "https://eaglercraft.com/"));
 		},
 		run: () => addDefaultLinks(["Eaglercraft"]),
+	},
+	{
+		id: "quicklinks-roblox",
+		breaking: false,
+		title: "Roblox Quick Link",
+		summary: "Adds the Roblox portal shortcut to your home quick links.",
+		check: () => {
+			const saved = readQuickLinks();
+			return Boolean(saved && !saved.some(s => s.href === "https://roblox.fracit.al" || s.href === "https://roblox.fracit.al/"));
+		},
+		run: () => addDefaultLinks(["Roblox"]),
 	},
 ];
 
