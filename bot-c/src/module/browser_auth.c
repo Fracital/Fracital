@@ -857,11 +857,11 @@ static int handle_browser_auth_page(const hw_app_http_req *req, hw_app_http_resp
 	ba_append(&b,
 		" &middot; Fracital</title><style>"
 		":root{color-scheme:dark;--bg:#121116;--card:#1b1a22;--surface:#25232f;--border:#ffffff1a;--text:#f5f4f8;--muted:#a4a0b5;--accent:#fb74fe;--danger:#f87171;--ok:#34d399}"
-		"*{box-sizing:border-box}"
+		"*{box-sizing:border-box}button,input{font-family:inherit}"
 		"body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(60% 50% at 50% 0%,#fb74fe1c,transparent),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif}"
 		".card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:0 24px 60px #00000080;display:flex;flex-direction:column;gap:16px}"
 		".brand{display:flex;align-items:center;gap:10px}"
-		".dot{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#fb74fe,#ffe866);display:grid;place-items:center;color:#141118;font-weight:900;font-size:16px}"
+		".logo{width:36px;height:36px;flex-shrink:0;display:block}"
 		"h1{margin:0;font-size:19px;line-height:1.25}p{margin:0;color:var(--muted);font-size:13px}"
 		".user-box{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--surface);border:1px solid var(--border)}"
 		".avatar{width:40px;height:40px;border-radius:999px;object-fit:cover;background:#fb74fe33;display:grid;place-items:center;font-weight:800;color:var(--accent);flex-shrink:0}"
@@ -869,16 +869,16 @@ static int handle_browser_auth_page(const hw_app_http_req *req, hw_app_http_resp
 		".meta span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
 		".perms{margin:0;padding:10px 12px 10px 28px;border-radius:12px;background:#ffffff07;border:1px solid var(--border);color:var(--muted);font-size:12.5px}.perms li{margin:4px 0}"
 		".tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:var(--surface)}"
-		".tab{border:0;background:transparent;color:var(--muted);padding:7px;border-radius:8px;font:600 13px inherit;cursor:pointer}.tab.active{background:var(--accent);color:#141118}"
+		".tab{border:0;background:transparent;color:var(--muted);padding:7px;border-radius:8px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;cursor:pointer}.tab.active{background:var(--accent);color:#141118}"
 		"form{display:flex;flex-direction:column;gap:10px}"
-		"input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:500 13.5px inherit;outline:none}input:focus{border-color:var(--accent)}"
-		".btn{width:100%;padding:10px 14px;border-radius:10px;border:1px solid transparent;font:700 13.5px inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:filter .15s,background .15s}"
+		"input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:13.5px;font-weight:500;line-height:1.2;outline:none}input:focus{border-color:var(--accent)}"
+		".btn{width:100%;padding:10px 14px;border-radius:10px;border:1px solid transparent;font-family:inherit;font-size:13.5px;font-weight:700;line-height:1.2;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:filter .15s,background .15s}"
 		".btn:disabled{opacity:.5;cursor:default}.btn-primary{background:var(--accent);color:#141118}.btn-primary:hover:not(:disabled){filter:brightness(1.08)}"
 		".btn-secondary{background:var(--surface);color:var(--text);border-color:var(--border)}.btn-secondary:hover:not(:disabled){background:#2f2c3b}"
 		".btn-ghost{background:transparent;color:var(--muted)}.btn-ghost:hover:not(:disabled){color:var(--text)}"
 		".row{display:flex;gap:8px}.err{color:var(--danger);font-size:12.5px;font-weight:600;min-height:16px}.ok{color:var(--ok);font-size:13px;font-weight:600}"
-		".foot{font-size:11.5px;color:var(--muted);text-align:center}.hide{display:none!important}"
-		"</style></head><body><main class=\"card\"><div class=\"brand\"><div class=\"dot\">F</div><div><h1>Sign in to ");
+		".hide{display:none!important}"
+		"</style></head><body><main class=\"card\"><div class=\"brand\"><svg class=\"logo\" width=\"36\" height=\"36\" viewBox=\"0 0 128 128\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"64\" cy=\"64\" r=\"64\" fill=\"#FB74FE\"/><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M64 0C99.3462 0 128 28.6538 128 64C128 99.3462 99.3462 128 64 128C28.6538 128 0 99.3462 0 64C0 28.6538 28.6538 0 64 0ZM64 7C32.5198 7 7 32.5198 7 64C7 95.4802 32.5198 121 64 121C95.4802 121 121 95.4802 121 64C121 32.5198 95.4802 7 64 7Z\" fill=\"white\" fill-opacity=\"0.5\"/><path d=\"M51 87V41H81V51.5H62.1278V59.75H78.9222L76.5 70.25H62.1278V85L51 87Z\" fill=\"#FFE866\"/></svg><div><h1>Sign in to ");
 	ba_append_html(&b, client.name);
 	ba_append(&b, "</h1><p>Continue with your Fracital Account");
 	if (device_name[0]) {
@@ -919,7 +919,6 @@ static int handle_browser_auth_page(const hw_app_http_req *req, hw_app_http_resp
 	ba_append(&b,
 		"</a></section>"
 		"<div id=\"err\" class=\"err\" role=\"alert\"></div>"
-		"<div class=\"foot\">Secured with PKCE &middot; Only your browser can complete this sign-in</div>"
 		"</main><script>const REQ={\"client_id\":");
 	ba_append_script_json_str(&b, client.id);
 	ba_append(&b, ",\"client_name\":");
