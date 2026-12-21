@@ -348,6 +348,16 @@ static void init_default_client(fb_browser_client *c) {
 	c->redirect_uri_count = 0;
 }
 
+static void init_roblox_client(fb_browser_client *c) {
+	memset(c, 0, sizeof(*c));
+	snprintf(c->id, sizeof(c->id), "roblox-in-net");
+	snprintf(c->name, sizeof(c->name), "Roblox (roblox.in.net)");
+	c->scheme_count = 0;
+	c->allow_loopback = 1;
+	snprintf(c->redirect_uris[0], sizeof(c->redirect_uris[0]), "https://roblox.in.net/login?fracital_sso=1");
+	c->redirect_uri_count = 1;
+}
+
 /* Parses a JSON string array value starting at '[' inside `obj` for `key`. */
 static size_t parse_json_str_array(const char *obj, const char *key,
                                    char *out_flat, size_t elem_stride, size_t max_elems) {
@@ -422,6 +432,11 @@ int fb_browser_find_client(const char *client_id, const char *raw_env, fb_browse
 	int found = 0;
 	fb_browser_client candidate;
 	init_default_client(&candidate);
+	if (strcmp(candidate.id, client_id) == 0) {
+		*out = candidate;
+		found = 1;
+	}
+	init_roblox_client(&candidate);
 	if (strcmp(candidate.id, client_id) == 0) {
 		*out = candidate;
 		found = 1;
@@ -893,6 +908,7 @@ static int handle_browser_auth_page(const hw_app_http_req *req, hw_app_http_resp
 		"<input id=\"f-email\" type=\"email\" placeholder=\"Email\" autocomplete=\"email\" required>"
 		"<input id=\"f-pass\" type=\"password\" placeholder=\"Password\" autocomplete=\"current-password\" minlength=\"8\" maxlength=\"120\" required>"
 		"<button id=\"f-submit\" class=\"btn btn-primary\" type=\"submit\">Sign in</button></form>"
+		"<div id=\"social-wrap\" class=\"hide\" style=\"display:flex;flex-direction:column;gap:8px\"><div id=\"socials\" style=\"display:flex;flex-direction:column;gap:8px\"></div></div>"
 		"<button id=\"cancel-out\" class=\"btn btn-ghost\" type=\"button\">Cancel</button></section>"
 		"<section id=\"redirecting\" class=\"hide\" style=\"display:flex;flex-direction:column;gap:10px\">"
 		"<p class=\"ok\">Approved! Returning you to ");
@@ -922,7 +938,9 @@ static int handle_browser_auth_page(const hw_app_http_req *req, hw_app_http_resp
 		"function setErr(m){$(\"err\").textContent=m||\"\";}"
 		"function cancelFlow(){try{const u=new URL(REQ.redirect_uri);u.searchParams.set(\"error\",\"access_denied\");u.searchParams.set(\"state\",REQ.state);location.href=u.toString();}catch{window.close();}}"
 		"async function apiJson(url,opts){const res=await fetch(url,{credentials:\"include\",...opts,headers:{\"Content-Type\":\"application/json\",...(opts&&opts.headers||{})}});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||data.message||(\"Request failed (\"+res.status+\")\"));return data;}"
-		"async function loadState(){setErr(\"\");show(\"loading\");try{const me=await apiJson(\"/api/auth/me\",{method:\"GET\"});if(me&&me.user){$(\"uname\").textContent=me.user.name||\"Fracital User\";const un=me.user.username||me.username;$(\"uhandle\").textContent=un?\"@\"+un:(me.user.email||\"\");const av=$(\"avatar\");av.textContent=\"\";if(me.user.image){const img=document.createElement(\"img\");img.src=me.user.image;img.className=\"avatar\";img.alt=\"\";av.replaceWith(img);img.id=\"avatar\";}else{av.textContent=(me.user.name||\"F\").slice(0,1).toUpperCase();}show(\"consent\");return;}}catch{}show(\"signin\");}"
+		"async function loadState(){setErr(\"\");show(\"loading\");try{const me=await apiJson(\"/api/auth/me\",{method:\"GET\"});if(me&&me.user){$(\"uname\").textContent=me.user.name||\"Fracital User\";const un=me.user.username||me.username;$(\"uhandle\").textContent=un?\"@\"+un:(me.user.email||\"\");const av=$(\"avatar\");av.textContent=\"\";if(me.user.image){const img=document.createElement(\"img\");img.src=me.user.image;img.className=\"avatar\";img.alt=\"\";av.replaceWith(img);img.id=\"avatar\";}else{av.textContent=(me.user.name||\"F\").slice(0,1).toUpperCase();}show(\"consent\");return;}}catch{}show(\"signin\");loadOptions();}"
+		"async function loadOptions(){try{const opts=await apiJson(\"/api/me/options\",{method:\"GET\"});const list=(opts&&Array.isArray(opts.social))?opts.social:[];const box=$(\"socials\");box.innerHTML=\"\";const labels={google:\"Google\",discord:\"Discord\",github:\"GitHub\",microsoft:\"Microsoft\"};for(const p of list){const btn=document.createElement(\"button\");btn.type=\"button\";btn.className=\"btn btn-secondary\";btn.textContent=labels[p]||p;btn.onclick=()=>startSocial(p);box.appendChild(btn);}$(\"social-wrap\").classList.toggle(\"hide\",list.length===0);const autoProvider=(new URLSearchParams(location.search).get(\"provider\")||\"\").trim().toLowerCase();if(autoProvider&&list.includes(autoProvider)&&!window.__baAutoStarted){window.__baAutoStarted=true;startSocial(autoProvider);}}catch{}}"
+		"async function startSocial(provider){setErr(\"\");try{const u=new URL(location.href);u.searchParams.delete(\"provider\");const back=u.pathname+u.search;const data=await apiJson(\"/api/auth/sign-in/social\",{method:\"POST\",body:JSON.stringify({provider,callbackURL:back,newUserCallbackURL:back,errorCallbackURL:back,disableRedirect:true})});if(!data||!data.url)throw new Error(\"Couldn't start \"+provider+\" sign-in\");location.href=data.url;}catch(e){setErr(e.message);}}"
 		"$(\"tab-in\").onclick=()=>{mode=\"in\";$(\"tab-in\").classList.add(\"active\");$(\"tab-up\").classList.remove(\"active\");$(\"f-name\").classList.add(\"hide\");$(\"f-name\").required=false;$(\"f-pass\").autocomplete=\"current-password\";$(\"f-submit\").textContent=\"Sign in\";setErr(\"\");};"
 		"$(\"tab-up\").onclick=()=>{mode=\"up\";$(\"tab-up\").classList.add(\"active\");$(\"tab-in\").classList.remove(\"active\");$(\"f-name\").classList.remove(\"hide\");$(\"f-name\").required=true;$(\"f-pass\").autocomplete=\"new-password\";$(\"f-submit\").textContent=\"Create account\";setErr(\"\");};"
 		"$(\"email-form\").onsubmit=async e=>{e.preventDefault();setErr(\"\");$(\"f-submit\").disabled=true;try{const email=$(\"f-email\").value.trim(),password=$(\"f-pass\").value;if(mode===\"up\"){await apiJson(\"/api/auth/sign-up/email\",{method:\"POST\",body:JSON.stringify({name:$(\"f-name\").value.trim(),email,password})});}else{await apiJson(\"/api/auth/sign-in/email\",{method:\"POST\",body:JSON.stringify({email,password,rememberMe:true})});}await loadState();}catch(err){setErr(err.message);}finally{$(\"f-submit\").disabled=false;}};"

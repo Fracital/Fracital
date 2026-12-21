@@ -54,6 +54,13 @@ const DEFAULT_CLIENTS: readonly BrowserAuthClient[] = [
 		allowLoopback: true,
 		redirectUris: [],
 	},
+	{
+		id: "roblox-in-net",
+		name: "Roblox (roblox.in.net)",
+		schemes: [],
+		allowLoopback: true,
+		redirectUris: ["https://roblox.in.net/login?fracital_sso=1"],
+	},
 ];
 
 const envClientSchema = z.object({
@@ -452,13 +459,20 @@ async function loadOptions() {
       box.appendChild(btn);
     }
     $("social-wrap").classList.toggle("hide", list.length === 0);
+    const autoProvider = (new URLSearchParams(location.search).get("provider") || "").trim().toLowerCase();
+    if (autoProvider && list.includes(autoProvider) && !window.__baAutoStarted) {
+      window.__baAutoStarted = true;
+      startSocial(autoProvider);
+    }
   } catch {}
 }
 
 async function startSocial(provider) {
   setErr("");
   try {
-    const back = location.pathname + location.search;
+    const u = new URL(location.href);
+    u.searchParams.delete("provider");
+    const back = u.pathname + u.search;
     const data = await apiJson("/api/auth/sign-in/social", {
       method: "POST",
       body: JSON.stringify({ provider, callbackURL: back, newUserCallbackURL: back, errorCallbackURL: back, disableRedirect: true }),
