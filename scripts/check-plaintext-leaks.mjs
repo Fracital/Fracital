@@ -39,9 +39,10 @@
  */
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -123,10 +124,13 @@ function base64Decoded(text) {
 	return parts.length ? parts.join("\n\0\n") : null;
 }
 
-export function scanContent(buf, ext, canaries) {
-	const all = matcher(canaries);
+function compileCanaries(canaries) {
 	const long = canaries.filter(c => c.length >= BASE64_MIN_LENGTH);
-	const longRe = long.length ? matcher(long) : null;
+	return { all: matcher(canaries), longRe: long.length ? matcher(long) : null };
+}
+
+export function scanContent(buf, ext, canaries, compiled) {
+	const { all, longRe } = compiled ?? compileCanaries(canaries);
 	const binary = BINARY_EXTENSIONS.has(ext) || buf.subarray(0, 8000).includes(0);
 	const text = buf.toString(binary ? "latin1" : "utf8");
 	const hits = [];
@@ -143,20 +147,66 @@ export function scanContent(buf, ext, canaries) {
 	return hits;
 }
 
-function scanDir(absDir, canaries) {
+function scanFilesSync(fileList, canaries) {
+	const compiled = compileCanaries(canaries);
 	const hits = [];
-	let files = 0;
 	let bytes = 0;
-	for (const file of walkFiles(absDir)) {
+	for (const file of fileList) {
 		const buf = readFileSync(file);
-		files++;
 		bytes += buf.length;
-		for (const hit of scanContent(buf, extname(file).toLowerCase(), canaries)) hits.push({ file, ...hit });
+		for (const hit of scanContent(buf, extname(file).toLowerCase(), canaries, compiled)) hits.push({ file, ...hit });
 	}
-	return { hits, files, bytes };
+	return { hits, files: fileList.length, bytes };
 }
 
-function runScan(dirArgs) {
+async function scanDir(absDir, canaries) {
+	const entries = [];
+	for (const file of walkFiles(absDir)) {
+		let size = 0;
+		try {
+			size = statSync(file).size;
+		} catch {
+			continue;
+		}
+		entries.push({ file, size });
+	}
+	entries.sort((a, b) => b.size - a.size);
+	const files = entries.map(e => e.file);
+	const workerCount = Math.min(8, Math.max(1, availableParallelism()), files.length);
+	if (workerCount <= 1 || files.length < 4) {
+		return scanFilesSync(files, canaries);
+	}
+	const buckets = Array.from({ length: workerCount }, () => []);
+	for (let i = 0; i < files.length; i++) buckets[i % workerCount].push(files[i]);
+	const results = await Promise.all(
+		buckets
+			.filter(b => b.length > 0)
+			.map(
+				batch =>
+					new Promise((resolvePromise, rejectPromise) => {
+						const w = new Worker(new URL(import.meta.url), {
+							workerData: { __frxLeakWorker: true, files: batch, canaries },
+						});
+						w.once("message", resolvePromise);
+						w.once("error", rejectPromise);
+						w.once("exit", code => {
+							if (code !== 0) rejectPromise(new Error(`leak-scan worker exited ${code}`));
+						});
+					}),
+			),
+	);
+	const hits = [];
+	let totalFiles = 0;
+	let totalBytes = 0;
+	for (const r of results) {
+		hits.push(...r.hits);
+		totalFiles += r.files;
+		totalBytes += r.bytes;
+	}
+	return { hits, files: totalFiles, bytes: totalBytes };
+}
+
+async function runScan(dirArgs) {
 	const canaries = loadCanaries();
 	const dirs = (dirArgs.length > 0 ? dirArgs : DEFAULT_DIRS).map(d => resolve(REPO_ROOT, d));
 	let leaks = 0;
@@ -167,7 +217,7 @@ function runScan(dirArgs) {
 			return 1;
 		}
 		scanned++;
-		const { hits, files, bytes } = scanDir(absDir, canaries);
+		const { hits, files, bytes } = await scanDir(absDir, canaries);
 		const rel = relative(REPO_ROOT, absDir) || absDir;
 		for (const { file, canary, form } of hits) console.log(`LEAK ${relative(REPO_ROOT, file)} :: ${JSON.stringify(canary)} (${form})`);
 		console.log(`${hits.length ? "FAIL" : "ok  "} ${rel}: ${files} files (${(bytes / 1048576).toFixed(1)} MiB), ${canaries.length} canaries in ${FORMS.length} forms (${FORMS.join(", ")}), ${hits.length} leak(s)`);
@@ -233,8 +283,11 @@ function selfTest() {
 	}
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!isMainThread && workerData?.__frxLeakWorker) {
+	const res = scanFilesSync(workerData.files, workerData.canaries);
+	parentPort.postMessage(res);
+} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const args = process.argv.slice(2);
 	if (args.includes("--self-test")) process.exit(selfTest());
-	process.exit(runScan(args.filter(a => !a.startsWith("--"))));
+	runScan(args.filter(a => !a.startsWith("--"))).then(code => process.exit(code));
 }

@@ -87,6 +87,8 @@ import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "
 import { join, resolve, dirname, relative, basename, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomBytes, createHmac } from "node:crypto";
+import { availableParallelism } from "node:os";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -432,7 +434,7 @@ export function obfuscateJs(source, sourceType = "module", nameHint = "") {
 const PROXY_SRC = "scramjet|stomp|bare[-_]?mux|wispurr|holywisp|epoxy|libcurl|ultraviolet|titaniumnetwork|uvserviceworker|uvclient|__uv";
 const PROXY_RE = new RegExp(PROXY_SRC, "i");
 const PROXY_RE_G = new RegExp(PROXY_SRC, "gi");
-const PROXY_KEY = randomBytes(32);
+const PROXY_KEY = workerData?.__frxObfWorker && workerData.proxyKey ? Buffer.from(workerData.proxyKey) : randomBytes(32);
 const LEGAL_RE = /@license|@preserve|licen[sc]|copyright|^!/i;
 
 // App-shared proxy strings (localStorage keys, worker names, the loader global).
@@ -466,7 +468,7 @@ function loadAppSharedStrings() {
 	visit(root);
 	return out;
 }
-const APP_SHARED = loadAppSharedStrings();
+const APP_SHARED = workerData?.__frxObfWorker && workerData.appShared ? new Set(workerData.appShared) : loadAppSharedStrings();
 
 // Names the app reads from the vendor runtime. Fracital reads the `$scramjet`
 // runtime global for the version display (Shell.tsx assembles it from pieces)
@@ -1048,6 +1050,9 @@ function collectProxyEdits(ast, comments, source, name, crypto, nameHint) {
 export function obfuscateProxyJs(source, sourceType = "module", nameHint = "") {
 	if (source.includes(MARKER)) return { code: source, changed: false, count: 0 };
 	proxyFilesTransformed++;
+	if (!hasProxyName(source) && !source.includes("AGFzbQ") && !/\\[xu]/.test(source)) {
+		return { code: source, changed: false, count: 0 };
+	}
 	const comments = [];
 	const ast = parse(source, sourceType, comments);
 	const name = "__frx$" + randomBytes(3).toString("hex");
@@ -1354,11 +1359,51 @@ function processSvgFile(full) {
 	return res;
 }
 
-function run(dirs) {
+function processCandidateBatch(tasks) {
+	const logs = [];
+	let jsChanged = 0;
+	let htmlChanged = 0;
+	let svgChanged = 0;
+	for (const { full, kind } of tasks) {
+		if (kind === "js") {
+			const r = processJsFile(full);
+			if (r.changed) {
+				jsChanged++;
+				logs.push(`  js   ${relative(REPO_ROOT, full)} (${r.count} literals)`);
+			}
+		} else if (kind === "html") {
+			const r = processHtmlFile(full);
+			if (r.changed) {
+				htmlChanged++;
+				logs.push(`  html ${relative(REPO_ROOT, full)} (${r.scriptCount} script(s)${r.titleMeta ? ", title/meta" : ""})`);
+			}
+		} else if (kind === "svg") {
+			const r = processSvgFile(full);
+			if (r.changed) {
+				svgChanged++;
+				logs.push(`  svg  ${relative(REPO_ROOT, full)} (${r.scriptCount} script(s)${r.titleMeta ? ", title/meta" : ""})`);
+			}
+		} else if (kind === "wasm") {
+			const r = processProxyWasmFile(full);
+			if (r.changed) {
+				jsChanged++;
+				logs.push(`  wasm ${relative(REPO_ROOT, full)} (proxy names mapped)`);
+			}
+		} else if (kind === "css") {
+			const css = readFileSync(full, "utf8");
+			const leak = CANARIES.filter(c => css.includes(c));
+			if (leak.length) throw new Error(`canary in CSS ${relative(REPO_ROOT, full)}: ${leak.join(", ")} (manual handling needed)`);
+		}
+	}
+	return { logs, jsChanged, htmlChanged, svgChanged, storeNamesSeen: [...storeNamesSeen], proxyFilesTransformed };
+}
+
+async function run(dirs) {
 	let totalFiles = 0;
 	let jsChanged = 0;
 	let htmlChanged = 0;
 	let svgChanged = 0;
+	const tasks = [];
 	for (const d of dirs) {
 		const abs = resolve(REPO_ROOT, d);
 		if (!existsSync(abs)) {
@@ -1372,37 +1417,58 @@ function run(dirs) {
 			const ext = extname(full);
 			if (JS_EXT.has(ext)) {
 				totalFiles++;
-				const r = processJsFile(full);
-				if (r.changed) {
-					jsChanged++;
-					console.log(`  js   ${relative(REPO_ROOT, full)} (${r.count} literals)`);
-				}
+				tasks.push({ full, size, kind: "js" });
 			} else if (ext === ".html") {
 				totalFiles++;
-				const r = processHtmlFile(full);
-				if (r.changed) {
-					htmlChanged++;
-					console.log(`  html ${relative(REPO_ROOT, full)} (${r.scriptCount} script(s)${r.titleMeta ? ", title/meta" : ""})`);
-				}
+				tasks.push({ full, size, kind: "html" });
 			} else if (ext === ".svg") {
 				totalFiles++;
-				const r = processSvgFile(full);
-				if (r.changed) {
-					svgChanged++;
-					console.log(`  svg  ${relative(REPO_ROOT, full)} (${r.scriptCount} script(s)${r.titleMeta ? ", title/meta" : ""})`);
-				}
+				tasks.push({ full, size, kind: "svg" });
 			} else if (ext === ".wasm" && isProxyVendor(full)) {
 				totalFiles++;
-				const r = processProxyWasmFile(full);
-				if (r.changed) {
-					jsChanged++;
-					console.log(`  wasm ${relative(REPO_ROOT, full)} (proxy names mapped)`);
-				}
+				tasks.push({ full, size, kind: "wasm" });
 			} else if (ext === ".css") {
-				const css = readFileSync(full, "utf8");
-				const leak = CANARIES.filter(c => css.includes(c));
-				if (leak.length) throw new Error(`canary in CSS ${relative(REPO_ROOT, full)}: ${leak.join(", ")} (manual handling needed)`);
+				tasks.push({ full, size, kind: "css" });
 			}
+		}
+	}
+	tasks.sort((a, b) => b.size - a.size);
+	const workerCount = Math.min(8, Math.max(1, availableParallelism()), tasks.length);
+	if (workerCount <= 1 || tasks.length < 4) {
+		const res = processCandidateBatch(tasks);
+		for (const line of res.logs) console.log(line);
+		jsChanged += res.jsChanged;
+		htmlChanged += res.htmlChanged;
+		svgChanged += res.svgChanged;
+	} else {
+		const buckets = Array.from({ length: workerCount }, () => []);
+		for (let i = 0; i < tasks.length; i++) buckets[i % workerCount].push(tasks[i]);
+		const proxyKey = Uint8Array.from(PROXY_KEY);
+		const appShared = [...APP_SHARED];
+		const results = await Promise.all(
+			buckets
+				.filter(b => b.length > 0)
+				.map(
+					batch =>
+						new Promise((resolvePromise, rejectPromise) => {
+							const w = new Worker(new URL(import.meta.url), {
+								workerData: { __frxObfWorker: true, leaveAppChunks, tasks: batch, proxyKey, appShared },
+							});
+							w.once("message", resolvePromise);
+							w.once("error", rejectPromise);
+							w.once("exit", code => {
+								if (code !== 0) rejectPromise(new Error(`obfuscate worker exited ${code}`));
+							});
+						}),
+				),
+		);
+		for (const res of results) {
+			for (const line of res.logs) console.log(line);
+			jsChanged += res.jsChanged;
+			htmlChanged += res.htmlChanged;
+			svgChanged += res.svgChanged;
+			proxyFilesTransformed += res.proxyFilesTransformed;
+			for (const nm of res.storeNamesSeen) storeNamesSeen.add(nm);
 		}
 	}
 	// Only when this run transformed the engines (a re-run skips marked files).
@@ -1413,8 +1479,11 @@ function run(dirs) {
 	console.log(`obfuscation done: ${jsChanged} JS, ${htmlChanged} HTML, ${svgChanged} SVG changed (scanned ${totalFiles} candidate files)`);
 }
 
-// Only run when invoked directly (not when imported by the test).
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Worker entrypoint or direct CLI invocation (keeps imports side-effect-free).
+if (!isMainThread && workerData?.__frxObfWorker) {
+	leaveAppChunks = Boolean(workerData.leaveAppChunks);
+	parentPort.postMessage(processCandidateBatch(workerData.tasks));
+} else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const flags = process.argv.slice(2).filter(a => a.startsWith("--"));
 	const args = process.argv.slice(2).filter(a => !a.startsWith("--"));
 	for (const f of flags) {
@@ -1428,10 +1497,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		console.error("usage: node scripts/obfuscate-build.mjs [--leave-app-chunks] <dir> [dir ...]");
 		process.exit(1);
 	}
-	try {
-		run(args);
-	} catch (err) {
+	run(args).catch(err => {
 		console.error("obfuscate-build FAILED:", err.message);
 		process.exit(1);
-	}
+	});
 }
