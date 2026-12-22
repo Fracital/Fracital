@@ -4,6 +4,10 @@
 	"defaultBranch": "main",
 	"autoShip": false,
 	"sandbox": true,
+	"runner": {
+		"prefer": "devbox",
+		"fallback": "devbox"
+	},
 	"commands": {
 		"format": "./node_modules/.bin/biome format .",
 		"lint": "./node_modules/.bin/eslint .",
