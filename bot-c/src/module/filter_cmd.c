@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FB_DEFAULT_FILTER_API   "https://fracit.al/_holt/api/filter"
 #define FB_BULK_MAX_RESP        (128U * 1024U)
@@ -90,7 +91,7 @@ static int post_filter_json(const char *path_suffix, const char *json_body,
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_cb);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 4L);
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 15000L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
 	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 
 	CURLcode res = curl_easy_perform(curl);
@@ -542,22 +543,44 @@ static int run_check_request(const char *url, const char *vendor, int nocache,
 		return 1;
 	}
 	long status = 0;
-	int rc = post_filter_json("/check", req_json, resp, FB_CHECK_RESP_CAP, &status);
+	int rc = -1;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		status = 0;
+		rc = post_filter_json("/check", req_json, resp, FB_CHECK_RESP_CAP, &status);
+		if (rc == 0 && status == 200) {
+			break;
+		}
+		if (attempt == 0 &&
+		    (rc != 0 || status == 429 || status == 502 || status == 503 || status == 504)) {
+			struct timespec ts = { .tv_sec = 0, .tv_nsec = 400000000L };
+			nanosleep(&ts, NULL);
+			continue;
+		}
+		break;
+	}
 	if (rc == 0 && status == 200 && apply_discord_payload(resp, reply)) {
 		reply->ephemeral = hidden ? 1 : 0;
-		if (strcmp(vendor, "all") == 0) {
-			char host[96];
+		int is_all = (strcmp(vendor, "all") == 0);
+		int is_ext = (strcmp(vendor, "extensions") == 0);
+		int is_dns = (strcmp(vendor, "dns") == 0);
+		if (is_all || is_ext || is_dns) {
+			char host[81];
 			char esc_cid[128];
+			const char *prefix = is_ext ? "extensions:" : (is_dns ? "dns:" : "");
 			extract_display_host(url, host, sizeof(host));
 			fb_json_escape(host[0] ? host : url, esc_cid, sizeof(esc_cid));
+			/* Discord rejects component custom_id values over 100 chars. */
+			size_t pfx_len = strlen(prefix);
+			size_t max_host = (97U > pfx_len) ? (97U - pfx_len) : 0U;
+			if (strlen(esc_cid) > max_host) esc_cid[max_host] = '\0';
 			(void)snprintf(reply->components_json, sizeof(reply->components_json),
 			               "[{\"type\":1,\"components\":["
-			               "{\"type\":2,\"style\":2,\"custom_id\":\"rc:%s\",\"label\":\"Recheck\","
+			               "{\"type\":2,\"style\":2,\"custom_id\":\"rc:%s%s\",\"label\":\"Recheck\","
 			               "\"emoji\":{\"name\":\"\xF0\x9F\x94\x84\"}},"
 			               "{\"type\":2,\"style\":5,\"label\":\"API Docs\","
 			               "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
 			               "]}]",
-			               esc_cid);
+			               prefix, esc_cid);
 		}
 	} else {
 		char err_msg[256] = { 0 };
@@ -803,7 +826,7 @@ static int handle_help_command(fb_mod_state *st, fb_reply *reply) {
 	                 "\"title\":\"Command Guide\",\"color\":5793266,"
 	                 "\"description\":\"Check URLs and domains against %zu school and DNS web filters (%zu live) from any server or DM.\","
 	                 "\"fields\":["
-	                 "{\"name\":\"/check <vendor|all> <url>\",\"value\":\"Scan one URL against one vendor, all %zu live filters, or `/check vendor <filter> <url>` for all %zu.\",\"inline\":false},"
+	                 "{\"name\":\"/check <all|extensions|dns|vendor> <url>\",\"value\":\"Scan one URL with `/check all` (%zu live filters), `/check extensions`, `/check dns`, or `/check vendor <filter> <url>` for all %zu.\",\"inline\":false},"
 	                 "{\"name\":\"/bulkcheck [urls] [file]\",\"value\":\"Check up to 25 URLs from text or a `.txt`/`.csv` upload with paging.\",\"inline\":false},"
 	                 "{\"name\":\"Apps \xE2\x86\x92 Check URLs\",\"value\":\"Right-click any message to scan up to 5 URLs inside it.\",\"inline\":true},"
 	                 "{\"name\":\"/status\",\"value\":\"Show engine health, live vendors, extensions, and limits.\",\"inline\":true},"
@@ -1082,13 +1105,21 @@ int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply) {
 	if (!st || !ix || !reply || !ix->custom_id) return 0;
 	if (strncmp(ix->custom_id, "rc:", 3) == 0) {
-		const char *host = ix->custom_id + 3;
-		if (!host[0]) {
+		const char *rest = ix->custom_id + 3;
+		const char *scope = "all";
+		if (strncmp(rest, "extensions:", 11) == 0) {
+			scope = "extensions";
+			rest += 11;
+		} else if (strncmp(rest, "dns:", 4) == 0) {
+			scope = "dns";
+			rest += 4;
+		}
+		if (!rest[0]) {
 			fb_reply_ephemeral(reply, "Missing target host to recheck.");
 			return 1;
 		}
 		reply->is_update = 1;
-		return run_check_request(host, "all", 1, 0, 0, 0, reply);
+		return run_check_request(rest, scope, 1, 0, 0, 0, reply);
 	}
 	int delta = 0;
 	const char *token = NULL;

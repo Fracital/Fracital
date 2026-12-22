@@ -592,7 +592,22 @@ static int send_interaction_defer(fb_concord_gateway *gw,
 		snprintf(body, sizeof(body), "{\"type\":%d}", defer_type);
 	}
 	char resp[512] = { 0 };
-	int rc = fb_gateway_discord_rest(gw, "POST", path, body, resp, sizeof(resp));
+	int rc = -1;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		resp[0] = '\0';
+		rc = fb_gateway_discord_rest(gw, "POST", path, body, resp, sizeof(resp));
+		if (rc == 0) {
+			break;
+		}
+		if (attempt == 0 &&
+		    strstr(resp, "10062") == NULL &&
+		    strstr(resp, "40060") == NULL) {
+			struct timespec ts = { .tv_sec = 0, .tv_nsec = 100000000L };
+			nanosleep(&ts, NULL);
+			continue;
+		}
+		break;
+	}
 	if (rc != 0) {
 		gw_log(gw, 3, "interaction defer REST failed (type=%d rc=%d body=%.200s)",
 		       defer_type, rc, resp);
@@ -993,17 +1008,21 @@ static void on_concord_interaction(struct discord *client, const struct discord_
 		if (send_interaction_defer(gw, &ix, 5, ephemeral) == 0) {
 			deferred = 1;
 		} else {
-			gw_log(gw, 3, "interaction defer failed (cmd=%s guild=%s); falling back to direct reply",
+			/* Running a slow command inline on the Concord gateway thread blocks
+			 * event handling and causes cascading 10062 timeouts on other clicks. */
+			gw_log(gw, 3, "interaction defer failed (cmd=%s guild=%s); dropping instead of blocking gateway",
 			       ix.command_name ? ix.command_name : "",
 			       ix.guild_id ? ix.guild_id : "");
+			return;
 		}
 	} else if (ix_should_defer_component(&ix)) {
 		if (send_interaction_defer(gw, &ix, 6, 0) == 0) {
 			deferred = 1;
 		} else {
-			gw_log(gw, 3, "interaction defer failed (custom_id=%s guild=%s); falling back to direct reply",
+			gw_log(gw, 3, "interaction defer failed (custom_id=%s guild=%s); dropping instead of blocking gateway",
 			       ix.custom_id ? ix.custom_id : "",
 			       ix.guild_id ? ix.guild_id : "");
+			return;
 		}
 	}
 

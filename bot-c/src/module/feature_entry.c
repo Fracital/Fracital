@@ -991,7 +991,9 @@ static const char k_commands_manifest_json[] =
 	  "{\"type\":1,\"name\":\"status\",\"description\":\"Check whether your Discord account is linked to Fracital.\"}"
 	"]},"
 	"{\"name\":\"check\",\"description\":\"Check a URL against school and DNS web filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
-	  CHECK_SUB("all", "Check against all 43 filters") ","
+	  CHECK_SUB("all", "Check against all live filters") ","
+	  CHECK_SUB("extensions", "Check against school, extension, and web filters") ","
+	  CHECK_SUB("dns", "Check against DNS and DoH filters") ","
 	  CHECK_VENDOR_SUB ","
 	  CHECK_SUB("goguardian", "Check against GoGuardian") ","
 	  CHECK_SUB("lightspeed", "Check against Lightspeed") ","
@@ -1013,11 +1015,9 @@ static const char k_commands_manifest_json[] =
 	  CHECK_SUB("adguard", "Check against AdGuard Family") ","
 	  CHECK_SUB("quad9", "Check against Quad9 Security") ","
 	  CHECK_SUB("controld", "Check against Control D Family") ","
-	  CHECK_SUB("ultradns", "Check against UltraDNS Family") ","
-	  CHECK_SUB("cira", "Check against CIRA Canadian Shield") ","
-	  CHECK_SUB("safesurfer", "Check against Safe Surfer DNS")
+	  CHECK_SUB("ultradns", "Check against UltraDNS Family")
 	"]},"
-	"{\"name\":\"bulkcheck\",\"description\":\"Check multiple URLs across all 43 filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
+	"{\"name\":\"bulkcheck\",\"description\":\"Check multiple URLs across all live filters.\",\"integration_types\":[0,1],\"contexts\":[0,1,2],\"dm_permission\":true,\"options\":["
 	  "{\"type\":3,\"name\":\"urls\",\"description\":\"Comma or newline separated URLs\",\"max_length\":4000},"
 	  "{\"type\":11,\"name\":\"file\",\"description\":\"Text file (.txt/.csv) of URLs, up to 25\"},"
 	  "{\"type\":5,\"name\":\"nocache\",\"description\":\"Bypass cache\"},"
@@ -1145,6 +1145,8 @@ static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp
 		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
 		return 1;
 	}
+	rc = fb_cloak_on_http(st, req, resp);
+	if (rc != 0) return rc;
 	return 0;
 }
 
