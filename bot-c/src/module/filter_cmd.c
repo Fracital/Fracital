@@ -1102,6 +1102,103 @@ int fb_filter_on_command(fb_mod_state *st, const fb_interaction *ix, fb_reply *r
 	return 0;
 }
 
+static const char *resolve_recheck_app_id(void) {
+	const char *id = getenv("DISCORD_APP_ID");
+	if (id && id[0]) return id;
+	id = getenv("COMMUNITY_DISCORD_CLIENT_ID");
+	if (id && id[0]) return id;
+	return FB_APP_ID;
+}
+
+static int slug_is_dns(const char *slug) {
+	static const char *const k_dns[] = {
+		"cisco", "dnsfilter", "cloudflare", "cleanbrowsing", "adguard",
+		"quad9", "controld", "ultradns", "cira", "yandex", "safesurfer",
+		"dnsforfamily", "switch", "dnsbunker", "dnsforge", "openbld",
+		"decloudus", "libredns", "tiarapp", "dns4eu", "dns4eu-protective",
+		"swisscom", "ultradns-threat", "cleanbrowsing-adult",
+		"cloudflare-security", "cleanbrowsing-security", "adguard-default",
+		"cleanbrowsing-family", "cleanbrowsing-adult-doh"
+	};
+	if (!slug || !slug[0]) return 0;
+	for (size_t i = 0; i < sizeof(k_dns) / sizeof(k_dns[0]); i++) {
+		if (strcmp(slug, k_dns[i]) == 0) return 1;
+	}
+	return 0;
+}
+
+static void send_rechecking_placeholder(fb_mod_state *st, const fb_interaction *ix,
+                                        const char *host, const char *scope) {
+	if (!st || !st->host || !st->host->discord_rest || !ix || !ix->token || !ix->token[0]) {
+		return;
+	}
+	int is_ext = (strcmp(scope, "extensions") == 0);
+	int is_dns = (strcmp(scope, "dns") == 0);
+	const char *app_id = resolve_recheck_app_id();
+	const char *suffix = is_ext ? " (Extensions)" : (is_dns ? " (DNS)" : "");
+
+	fb_vendor_entry entries[FB_MAX_DYNAMIC_VENDORS];
+	size_t count = load_vendor_catalog(st, entries, FB_MAX_DYNAMIC_VENDORS, NULL, NULL);
+
+	char desc[4096];
+	size_t dpos = 0;
+	size_t shown = 0;
+	desc[0] = '\0';
+	for (size_t i = 0; i < count; i++) {
+		if (!entries[i].configured) continue;
+		int dns_row = slug_is_dns(entries[i].slug);
+		if (is_dns && !dns_row) continue;
+		if (is_ext && dns_row) continue;
+
+		char line[128];
+		int ln = snprintf(line, sizeof(line), "%s`%-20s` \xE2\x8F\xB3",
+		                  shown > 0 ? "\n" : "", entries[i].display_name);
+		if (ln <= 0 || (size_t)ln >= sizeof(line)) continue;
+		if (dpos + (size_t)ln > 3950U) break;
+		memcpy(desc + dpos, line, (size_t)ln);
+		dpos += (size_t)ln;
+		desc[dpos] = '\0';
+		shown++;
+	}
+	if (shown == 0) {
+		snprintf(desc, sizeof(desc), "Rechecking...");
+	}
+
+	char esc_host[256];
+	char esc_desc[4608];
+	fb_json_escape(host, esc_host, sizeof(esc_host));
+	fb_json_escape(desc, esc_desc, sizeof(esc_desc));
+
+	char path[512];
+	snprintf(path, sizeof(path), "/webhooks/%s/%s/messages/@original", app_id, ix->token);
+	char footer[96];
+	if (shown > 0) {
+		snprintf(footer, sizeof(footer), "Rechecking %zu filters...", shown);
+	} else {
+		snprintf(footer, sizeof(footer), "Rechecking...");
+	}
+
+	char *body = malloc(6144);
+	if (!body) return;
+	int n = snprintf(body, 6144,
+	                 "{\"embeds\":[{\"author\":{\"name\":\"Holt Filter Check\"},"
+	                 "\"title\":\"Rechecking: %s%s\",\"color\":5793266,"
+	                 "\"description\":\"%s\","
+	                 "\"footer\":{\"text\":\"%s\"}}],"
+	                 "\"components\":[{\"type\":1,\"components\":["
+	                 "{\"type\":2,\"style\":2,\"custom_id\":\"rc:busy\",\"label\":\"Rechecking...\","
+	                 "\"disabled\":true,\"emoji\":{\"name\":\"\xF0\x9F\x94\x84\"}},"
+	                 "{\"type\":2,\"style\":5,\"label\":\"API Docs\","
+	                 "\"url\":\"https://fracit.al/_holt/api/filter/openapi.json\"}"
+	                 "]}]}",
+	                 esc_host, suffix, esc_desc, footer);
+	if (n > 0 && (size_t)n < 6144) {
+		char resp[512] = { 0 };
+		(void)st->host->discord_rest(st->host->host_ud, "PATCH", path, body, resp, sizeof(resp));
+	}
+	free(body);
+}
+
 int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply *reply) {
 	if (!st || !ix || !reply || !ix->custom_id) return 0;
 	if (strncmp(ix->custom_id, "rc:", 3) == 0) {
@@ -1118,8 +1215,19 @@ int fb_filter_on_component(fb_mod_state *st, const fb_interaction *ix, fb_reply 
 			fb_reply_ephemeral(reply, "Missing target host to recheck.");
 			return 1;
 		}
+		if (st->host && st->host->log_msg) {
+			st->host->log_msg(st->host->host_ud, 2, "recheck start host=%s scope=%s", rest, scope);
+		}
+		send_rechecking_placeholder(st, ix, rest, scope);
 		reply->is_update = 1;
-		return run_check_request(rest, scope, 1, 0, 0, 0, reply);
+		int rc = run_check_request(rest, scope, 1, 0, 0, 0, reply);
+		if (st->host && st->host->log_msg) {
+			st->host->log_msg(st->host->host_ud, 2,
+			                  "recheck done host=%s scope=%s has_embed=%d err=%s",
+			                  rest, scope, reply->embeds_json[0] != '\0',
+			                  reply->embeds_json[0] != '\0' ? "" : reply->content);
+		}
+		return rc;
 	}
 	int delta = 0;
 	const char *token = NULL;
