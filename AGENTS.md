@@ -34,14 +34,24 @@ It ships in two forms:
 
 ### Deployments and servers
 
-- **The AI does not deploy, period.** Deployment happens via CI/CD
-  (`.github/workflows/deploy.yml`) after a push to `main` — the user pushes,
-  or explicitly asks for a push this turn.
-- Do not run deploy scripts (`deploy/*.sh`), trigger CI/CD manually, or
-  otherwise push to production.
+- **The AI does not deploy, period.** CI runs on `holywisp ci` (pure C11,
+  configured in `.holywisp-ci.json`, live at `https://ci.eli.gift/` via devbox
+  `holywisp-ci.service`, bwrap-sandboxed with GitHub Commit Status reporting).
+  A `git push` triggers `https://ci.eli.gift/webhook/github` automatically.
+- Fast dev loop:
+  1. Local gate: `hw_verify` (auto-uses `@sysce/estrogen` fmt/lint/check/tidy
+     when present, falling back to npm/make).
+  2. Push triggers `holywisp ci`; track with `holywisp ci latest fracital`,
+     `holywisp ci watch <runId>`, `holywisp ci logs <runId>`, or
+     `hw_ci({ action: "latest"|"watch"|"logs"|"trigger", repo: "fracital" })`.
+  3. Deploy when green with `hw_ship` (or `hw_deploy`). Cross-target builds:
+     `--steps cross:all` (`linux-x64`, `windows-x64`, `linux-arm64`,
+     `macos-x64`, `macos-arm64` via zig 0.16.0).
+- Do not run deploy scripts (`deploy/*.sh`), trigger deploys manually, or
+  otherwise push to production unless the user explicitly asks this turn.
 - **Only touch servers the way the user explicitly tells you to.** Interactive
   SSH work for diagnosis or a specifically authorized change is different from
-  deployment — but never treat "look at a server" as license to mutate
+  deployment, and never treat "look at a server" as license to mutate
   production. When in doubt, ask before changing anything on a live host.
 
 ### Config parity
@@ -156,94 +166,22 @@ regression, even if the site still works.
   visit after the swap loads a file of the build before or when an engine
   does not start.
 
-## Keeping STomp current (`.github/workflows/stomp-update.yml`)
+## Keeping STomp current (`holywisp ci`)
 
-powerMouse publishes its `master` branch to npm as `@sysce/stomp@nightly`
-at 07:17 UTC and on a manual run, and only publishes a commit whose CI
-passed. `stomp-update.yml` moves Fracital to each new nightly by itself:
+The old GitHub Actions workflows (`deploy.yml`, `deploy-dev.yml`, `format.yml`,
+and `stomp-update.yml`) were removed in `cb16aa8` and migrated to `holywisp ci`
+(`.holywisp-ci.json`, `https://ci.eli.gift/`). Only `svg-aws-deploy.yml` and
+`svg-npm-publish.yml` remain on GitHub-hosted `ubuntu-latest` runners for cloud
+release and npm publishing.
 
-- Triggers. powerMouse's nightly workflow can send this repository a
-  `repository_dispatch` of type `stomp-nightly` with the version it
-  published in `client_payload.version`, so the update starts within
-  minutes of the publish. The schedule checks every 5 minutes (GitHub's
-  shortest), the fallback for a lost dispatch and while powerMouse has no
-  dispatch token. "Run workflow" tries now, optionally with a specific
-  `version` and with `dry_run`, which runs every check (on the pin itself
-  when it is current) and pushes nothing.
-- The probe job reads the pin on `main` and npm, and stops in seconds when
-  the pin is current. A dispatched version can take minutes to reach the
-  registry, so the probe waits for it, up to 20 minutes. The pin only moves
-  to a version published after the pinned one, and never to one older than
-  `4.2.0-nightly.202611190245.g6a59a1d` (`FLOOR`); a manual run may test an
-  older version only as a dry run.
-- `HOLD` lists versions (space-separated) the updater never moves to by
-  itself: while npm's newest nightly is one of them, the probe stops and
-  `main` keeps its pin; the next nightly after it is tested as usual. A
-  manual run that names a held version still tests it. It is empty
-  today; take a version out once a newer nightly is pinned.
-- The check job holds no write token. It bumps `package.json` and
-  `package-lock.json`: the pin, and `@mercuryworkshop/epoxy-transport` set
-  to exactly the spec the new version pins in its `devDependencies` (STomp
-  is built and tested with that transport but does not depend on it, so a
-  bump alone would never move it). A version that names no
-  epoxy-transport there, or names one that is neither a git url with a
-  full commit nor an exact version, fails the update. The commit says when
-  epoxy moved. `pnpm-lock.yaml` is not the updater's. The check fails when
-  anything else changed, or anything in `package.json` but those two, so
-  the updater never touches Fracital's own settings: those in
-  `src/libs/stompEngine.ts`, `webTransport` among them, stay as `main`
-  has them. Then it runs the checks an engine bump
-  needs: `npm test`, no tsc errors beyond the pinned version's, two full
-  builds with the protection pipeline (prune, obfuscate, estrogen, canary
-  scan, dist-refs check, VM check),
-  `scripts/deploy-check.mjs` on those two builds, `scripts/boot-check.mjs`
-  and `scripts/stomp-check.mjs`. Installs get four tries (a tarball can 404
-  for a while after publish) and deploy-check two (it loads example.com
-  through the relay).
-- stomp-check runs up to three times. `scripts/stomp-check-gate.mjs` then
-  wants every check `stomp-check.mjs` names to have passed in one of the
-  runs, except the known failures in its `KNOWN` list, which also fail on
-  the pinned version (today only "address bar: the page's own url reloads
-  it"). When a known failure passes again, the gate says so; take it out of
-  `KNOWN`. Wikimedia answers a cookieless first visit from the relay's
-  shared exits with 429 (Too Many Requests), and that answer sets the
-  cookies the next visit gets the article with, so stomp-check makes one
-  warm-up visit to the Wikipedia article in its one browser context and
-  ignores its result before the Wikipedia checks. As a safety net,
-  stomp-check marks a check that failed while the site answered a page in
-  the engine with 429 (`rateLimited`) and goes on to the checks after it. A
-  check that failed that way in every run was not tested: the gate tries
-  once more, then lists it as a warning in the run and passes. The
-  Wikipedia checks (title, heading, favicon, and the rewrite workers, which
-  only Wikipedia's scripts exercise) are then untested by the updater; run
-  stomp-check from a network Wikipedia serves to cover them. Any other
-  failure fails the update.
-- If all of that passes, `github-actions[bot]` commits the two files to
-  `main`. A push made with `GITHUB_TOKEN` starts no workflow, so the publish
-  job starts `deploy.yml` with `gh workflow run`, finds that run and waits
-  for it to pass (following a newer deploy that cancelled it, as long as
-  that one contains the update).
-- If `main` moved during the check, nothing is pushed: the publish job
-  starts the workflow again, which bumps and tests on top of the new
-  `main`, up to three times in a row. Runs wait for each other (one
-  concurrency group), so two updates never race.
-- If a check fails, `main` keeps its pin and the workflow opens an issue
-  titled "STomp update needs attention", or comments on the one already
-  open, with the error lines, the failed step and how to reproduce it. If
-  the deploy fails, the issue says so. The schedule retests a version that
-  failed every 6 hours; a new nightly, a dispatch or a manual run tests at
-  once. The next update that passes closes the issue, as does a scheduled
-  probe that finds `main` current and its last deploy passed.
-
-The workflow needs no secrets beyond `GITHUB_TOKEN`. The dispatch is sent
-from powerMouse with a token of its own; without it the 5-minute schedule
-still picks up every nightly within minutes. `stomp-lastfm-check.mjs` is
-left out, because it needs a database and a Last.fm key. A release that
-changes which files the engine needs (see `STOMP_FILES` in vite.config.ts
-and `STOMP_ASSETS` in `src/libs/stompEngine.ts`) fails here until someone
-updates the integration by hand, as does an epoxy-transport whose files
-changed shape (vite.config.ts vendors its `dist/index.mjs` with the
-`epoxy.wasm` it loads, and stomp-h3 from `dist/h3/`).
+When bumping `@sysce/stomp` manually or via automation, also update
+`@mercuryworkshop/epoxy-transport` to the exact spec pinned in the new STomp
+version's `devDependencies`, then verify locally (`npm test`, no new tsc errors,
+`npm run build` with the protection pipeline, `scripts/deploy-check.mjs`,
+`scripts/boot-check.mjs`, and `scripts/stomp-check.mjs` gated by
+`scripts/stomp-check-gate.mjs`). `STOMP_FILES` in `vite.config.ts` and
+`STOMP_ASSETS` in `src/libs/stompEngine.ts` must stay in sync with the files the
+engine ships.
 
 ## Obfuscation and security (mandatory for all changes)
 
@@ -391,8 +329,9 @@ to add or rotate links; see "Discord brands" in `~/src/abulxt/AGENTS.md`.
 | `src/server/uncloak-client.js`     | Client that opens the app on decoy domains (built into `dist/libs/ld.js`).                                                                                                                                                                                                                             |
 | `deploy/terp-deploy-gate.sh`       | Source of `/usr/local/sbin/fracital-deploy-gate` on terp (installs by hand; CI never updates it). Runs as the unprivileged `deploy` user.                                                                                                                                                              |
 | `deploy/terp-deploy-root.sh`       | Source of `/usr/local/sbin/fracital-deploy-root`: the root steps `deploy` may sudo (re-own, pm2 restart, logs).                                                                                                                                                                                        |
-| `.github/workflows/deploy.yml`     | Build + deploy to terp on push to `main`.                                                                                                                                                                                                                                                              |
-| `.github/workflows/deploy-dev.yml` | Build + deploy the `dev` branch to dev.fracit.al (pm2 `fracital-dev`, :8090, `/opt/fracital/dev`, shares the prod database; owner-only cookie lock in OpenResty `conf.d/20-fracital-dev.conf`). Reached directly from Cloudflare on terp :8443 (ufw: Cloudflare ranges only), not via the abulxt edge. |
+| `.holywisp-ci.json`                | `holywisp ci` pipeline config (steps, targets, default branch, sandbox) for `https://ci.eli.gift/`.                                                                                                                                                                                                   |
+| `.github/workflows/svg-aws-deploy.yml` | GitHub-hosted (`ubuntu-latest`) SVG AWS deploy workflow.                                                                                                                                                                                                                                          |
+| `.github/workflows/svg-npm-publish.yml` | GitHub-hosted (`ubuntu-latest`) SVG npm publish workflow.                                                                                                                                                                                                                                        |
 
 Related checkouts (siblings, separate repos): `~/src/cloaks-fracital` (the
 decoy sites) and `~/src/cloaks-abulxt` (abulxt's decoys — do not serve those
