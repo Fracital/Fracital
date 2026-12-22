@@ -1,7 +1,21 @@
 {
-	"steps": ["format", "build", "test"],
-	"targets": ["linux-x64", "windows-x64"],
-	"defaultBranch": "main",
-	"autoShip": false,
-	"sandbox": true
+  "steps": [
+    "format",
+    "build",
+    "test"
+  ],
+  "targets": [
+    "linux-x64",
+    "windows-x64"
+  ],
+  "defaultBranch": "main",
+  "autoShip": false,
+  "sandbox": true,
+  "commands": {
+    "format": "./node_modules/.bin/biome format .",
+    "lint": "./node_modules/.bin/eslint .",
+    "typecheck": "./node_modules/.bin/tsc -p tsconfig.json --noEmit",
+    "build": "./node_modules/.bin/vite build",
+    "test": "./node_modules/.bin/tsx --test src/server/*.test.ts"
+  }
 }
