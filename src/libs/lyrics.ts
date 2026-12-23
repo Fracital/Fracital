@@ -2,22 +2,24 @@ import { parseBlob } from "music-metadata";
 import { useEffect, useState } from "react";
 import { usePlaybackStore } from "../store";
 import { MusicPath, type Track } from "../types";
-import { LYRIC_FORMATS, lyricFormatOf, parseLrc, parseLyrics, toLrc, type LyricFormat, type ParsedLyrics } from "./lrc";
+import { LYRIC_FORMATS, lyricFormatOf, parseLrc, parseLyrics, toLrc, type LyricFormat, type LyricLine, type LyricWord, type ParsedLyrics } from "./lrc";
 import { artistSimilarity, artistsMatch, titleSimilarity, titlesMatch } from "./lyricMatch";
 
-export type LyricsSource = "file" | "embedded" | "lrclib";
+export type LyricsSource = "file" | "embedded" | "lyricsplus" | "lrclib";
 
 export interface Lyrics extends ParsedLyrics {
 	source: LyricsSource;
 }
 
 export const LYRICS_PROVIDER_NAMES: Partial<Record<LyricsSource, string>> = {
+	lyricsplus: "LyricsPlus",
 	lrclib: "LRCLIB",
 };
 
 export const LYRICS_SOURCE_LABELS: Record<LyricsSource, string> = {
 	file: "Lyrics from music folder",
 	embedded: "Lyrics from file tags",
+	lyricsplus: "Lyrics from LyricsPlus",
 	lrclib: "Lyrics from LRCLIB",
 };
 
@@ -29,6 +31,37 @@ interface LrclibResult {
 	instrumental?: boolean;
 	plainLyrics?: string | null;
 	syncedLyrics?: string | null;
+}
+
+interface LyricsPlusSyllable {
+	time?: number;
+	duration?: number;
+	text?: string;
+	isBackground?: boolean;
+}
+
+interface LyricsPlusLine {
+	time?: number;
+	duration?: number;
+	text?: string;
+	syllabus?: LyricsPlusSyllable[];
+	element?: {
+		key?: string;
+		singer?: string;
+		songPartIndex?: number;
+		isBackground?: boolean;
+	};
+}
+
+interface LyricsPlusResponse {
+	type?: string;
+	metadata?: {
+		source?: string;
+		title?: string;
+		artist?: string;
+		album?: string;
+	};
+	lyrics?: LyricsPlusLine[];
 }
 
 // Synced formats are checked before plain text.
@@ -220,16 +253,104 @@ const fromLrclib = async (query: SongQuery): Promise<{ lyrics: Lyrics | null; fa
 	}
 };
 
-/** Queries LRCLIB; every result is verified against the track's title and artist. */
+const LYRICSPLUS_API = "https://lyricsplus.binimum.org/v2/lyrics/get";
+
+const parseLyricsPlus = (payload: LyricsPlusResponse | null | undefined, query: SongQuery): Lyrics | null => {
+	if (!payload || !Array.isArray(payload.lyrics) || payload.lyrics.length === 0) return null;
+	if (payload.metadata?.title && !titlesMatch(query.title, payload.metadata.title)) return null;
+	if (query.artist && payload.metadata?.artist && !artistsMatch(query.artist, [payload.metadata.artist])) return null;
+
+	const isWordType = payload.type === "Word";
+	const lines: LyricLine[] = [];
+	let prevPart: number | undefined;
+	let hasWords = false;
+
+	for (const entry of payload.lyrics) {
+		if (typeof entry.time !== "number" || !Number.isFinite(entry.time)) continue;
+		const time = Math.max(0, entry.time / 1000);
+		const end = typeof entry.duration === "number" && entry.duration > 0 ? (entry.time + entry.duration) / 1000 : undefined;
+		const text = typeof entry.text === "string" ? entry.text.replace(/\s+/g, " ").trim() : "";
+		if (!text) continue;
+
+		const partIndex = entry.element?.songPartIndex;
+		const breakBefore = prevPart !== undefined && partIndex !== undefined && partIndex !== prevPart;
+		if (partIndex !== undefined) prevPart = partIndex;
+
+		let words: LyricWord[] | undefined;
+		if (isWordType && Array.isArray(entry.syllabus) && entry.syllabus.length > 0) {
+			const parsedWords: LyricWord[] = [];
+			for (const s of entry.syllabus) {
+				if (typeof s.time !== "number" || !Number.isFinite(s.time) || typeof s.text !== "string" || !s.text) continue;
+				const wordTime = Math.max(0, s.time / 1000);
+				const wordEnd = typeof s.duration === "number" && s.duration > 0 ? (s.time + s.duration) / 1000 : undefined;
+				const word: LyricWord = { time: wordTime, text: s.text };
+				if (wordEnd !== undefined) word.end = wordEnd;
+				if (s.isBackground || entry.element?.isBackground) word.background = true;
+				parsedWords.push(word);
+			}
+			if (parsedWords.length > 0) {
+				words = parsedWords;
+				hasWords = true;
+			}
+		}
+
+		const line: LyricLine = { time, text };
+		if (end !== undefined) line.end = end;
+		if (breakBefore) line.breakBefore = true;
+		if (words) line.words = words;
+		lines.push(line);
+	}
+
+	if (lines.length === 0) return null;
+	if (lines[0].breakBefore) delete lines[0].breakBefore;
+	return hasWords ? { synced: true, wordSynced: true, lines, source: "lyricsplus" } : { synced: true, lines, source: "lyricsplus" };
+};
+
+const fromLyricsPlus = async (query: SongQuery): Promise<{ lyrics: Lyrics | null; failed?: boolean }> => {
+	try {
+		const params = new URLSearchParams({
+			title: query.title,
+			source: "apple,lyricsplus,musixmatch-word,spotify",
+		});
+		if (query.artist) params.set("artist", query.artist);
+		if (query.album) params.set("album", query.album);
+		if (query.duration && Number.isFinite(query.duration) && query.duration > 0) params.set("duration", String(Math.round(query.duration)));
+
+		const response = await fetch(`${LYRICSPLUS_API}?${params}`, { signal: AbortSignal.timeout(6000) });
+		if (response.status === 404) return { lyrics: null };
+		if (!response.ok) return { lyrics: null, failed: true };
+		const payload = (await response.json()) as LyricsPlusResponse;
+		return { lyrics: parseLyricsPlus(payload, query) };
+	} catch (error) {
+		console.warn("Failed to fetch lyrics from LyricsPlus:", error);
+		return { lyrics: null, failed: true };
+	}
+};
+
+const pickBestOnlineLyrics = (lyricsplus: Lyrics | null, lrclib: Lyrics | null): Lyrics | null => {
+	if (lyricsplus?.wordSynced) return lyricsplus;
+	if (lrclib?.wordSynced) return lrclib;
+	if (lrclib?.synced) return lrclib;
+	if (lyricsplus?.synced) return lyricsplus;
+	return lrclib ?? lyricsplus;
+};
+
+const fromOnlineProviders = async (query: SongQuery): Promise<{ lyrics: Lyrics | null; failed?: boolean }> => {
+	const [lp, lrc] = await Promise.all([fromLyricsPlus(query), fromLrclib(query)]);
+	const lyrics = pickBestOnlineLyrics(lp.lyrics, lrc.lyrics);
+	return lyrics ? { lyrics } : { lyrics: null, failed: !!lp.failed && !!lrc.failed };
+};
+
+/** Queries LyricsPlus (word-synced) and LRCLIB in parallel; every result is verified against the track's title and artist. */
 export const findOnlineLyrics = async (query: SongQuery): Promise<Lyrics | null> => {
 	const title = query.title.trim();
 	if (!title) return null;
-	return (await fromLrclib({ ...query, title, artist: UNKNOWN_ARTIST.test(query.artist.trim()) ? "" : query.artist.trim() })).lyrics;
+	return (await fromOnlineProviders({ ...query, title, artist: UNKNOWN_ARTIST.test(query.artist.trim()) ? "" : query.artist.trim() })).lyrics;
 };
 
 /**
  * Looks for lyrics in order: `lyrics.lrc`/`lyrics.srt`/`lyrics.txt` in the song's music folder,
- * lyrics embedded in the audio file's tags, then online (LRCLIB).
+ * lyrics embedded in the audio file's tags, then online (LyricsPlus for word-synced, LRCLIB fallback).
  */
 export const loadLyrics = (track: Track, duration?: number): Promise<Lyrics | null> => {
 	const key = lyricsTrackKey(track);
@@ -245,7 +366,7 @@ export const loadLyrics = (track: Track, duration?: number): Promise<Lyrics | nu
 		if (embedded.lyrics) return { lyrics: embedded.lyrics, expiresAt: Infinity };
 		const title = (track.title ?? "").trim();
 		const online = title
-			? await fromLrclib({
+			? await fromOnlineProviders({
 					title,
 					artist: artistOf(track),
 					album: track.album || undefined,

@@ -1097,7 +1097,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-400">{extOf(activeItem.lyricsFile.name)}</span>
 											) : activeItem.foundLyrics ? (
 												<span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-(--accent)/20 text-(--accent)">
-													<HolyText text={activeItem.foundLyrics.synced ? "Synced" : "Plain"} />
+													<HolyText text={activeItem.foundLyrics.wordSynced ? "Word-synced" : activeItem.foundLyrics.synced ? "Synced" : "Plain"} />
 												</span>
 											) : null}
 										</div>
@@ -1237,7 +1237,7 @@ export const MusicUploader = ({ onGoToLibrary }: MusicUploaderProps) => {
 										</span>
 										<span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${activeItem.lyricsFile || activeItem.foundLyrics ? "bg-emerald-500/15 text-emerald-400" : dark ? "bg-[#ffffff0e] text-(--text-tertiary)" : "bg-[#0000000e] text-(--text-tertiary)"}`}>
 											<DocumentTextIcon className="size-3.5" />
-											<HolyText text={activeItem.lyricsFile ? "Lyrics File" : activeItem.foundLyrics ? (activeItem.foundLyrics.synced ? "Synced Lyrics" : "Plain Lyrics") : "No Lyrics"} />
+											<HolyText text={activeItem.lyricsFile ? "Lyrics File" : activeItem.foundLyrics ? (activeItem.foundLyrics.wordSynced ? "Word-synced Lyrics" : activeItem.foundLyrics.synced ? "Synced Lyrics" : "Plain Lyrics") : "No Lyrics"} />
 										</span>
 									</div>
 								</div>

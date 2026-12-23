@@ -1,23 +1,81 @@
+export interface LyricWord {
+	/** Start time in seconds. */
+	time: number;
+	/** End time in seconds when explicitly known (from trailing tag or provider duration). */
+	end?: number;
+	/** Word or syllable text (preserves trailing whitespace so syllables within a word join seamlessly). */
+	text: string;
+	/** True for background vocals (e.g., Apple Music / TTML). */
+	background?: boolean;
+}
+
 export interface LyricLine {
 	/** Start time in seconds, or null for unsynced lyrics. */
 	time: number | null;
+	/** End time in seconds when known (from trailing ELRC tag or provider duration). */
+	end?: number;
 	text: string;
+	/** Word or syllable timestamps for karaoke-style sync, when available. */
+	words?: LyricWord[];
 	/** Set when blank lines in the source separate this line from the previous one (a verse/section break). */
 	breakBefore?: boolean;
 }
 
 export interface ParsedLyrics {
 	synced: boolean;
+	/** True when at least one line carries word- or syllable-level timing. */
+	wordSynced?: boolean;
 	lines: LyricLine[];
 }
 
 const TIME_TAG = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const META_TAG = /^\[([a-zA-Z#]+):(.*)\]$/;
 const WORD_TAG = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
+const WORD_TAG_CAPTURE = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
 
 const toSeconds = (min: string, sec: string, frac?: string) => {
 	const fraction = frac ? Number(frac) / 10 ** frac.length : 0;
 	return Number(min) * 60 + Number(sec) + fraction;
+};
+
+/** Parses inline Enhanced LRC `<mm:ss.xx>` tags from a single-timestamp line body. */
+const parseWordTags = (body: string, lineTime: number): { words: LyricWord[]; end?: number } | null => {
+	WORD_TAG_CAPTURE.lastIndex = 0;
+	const tags: { index: number; endIndex: number; time: number }[] = [];
+	let match: RegExpExecArray | null;
+	while ((match = WORD_TAG_CAPTURE.exec(body)) !== null) {
+		tags.push({ index: match.index, endIndex: WORD_TAG_CAPTURE.lastIndex, time: toSeconds(match[1], match[2], match[3]) });
+	}
+	if (tags.length === 0) return null;
+
+	const rawWords: LyricWord[] = [];
+	const leading = body.slice(0, tags[0].index).replace(/[ \t]+/g, " ").replace(/^ /, "");
+	if (leading.trim()) {
+		rawWords.push({ time: lineTime, text: leading });
+	}
+
+	let lineEnd: number | undefined;
+	for (let i = 0; i < tags.length; i++) {
+		const tag = tags[i];
+		const nextStart = i + 1 < tags.length ? tags[i + 1].index : body.length;
+		const segment = body.slice(tag.endIndex, nextStart).replace(/[ \t]+/g, " ");
+		const isLast = i === tags.length - 1;
+		if (!segment.trim()) {
+			if (isLast && rawWords.length > 0) {
+				rawWords[rawWords.length - 1].end = tag.time;
+				lineEnd = tag.time;
+			}
+			continue;
+		}
+		const normalized = rawWords.length === 0 ? segment.replace(/^ /, "") : segment;
+		rawWords.push({ time: tag.time, text: isLast ? normalized.replace(/ +$/, "") : normalized });
+	}
+
+	if (rawWords.length === 0) return null;
+	for (let i = 0; i < rawWords.length - 1; i++) {
+		if (rawWords[i].end === undefined) rawWords[i].end = rawWords[i + 1].time;
+	}
+	return lineEnd !== undefined ? { words: rawWords, end: lineEnd } : { words: rawWords };
 };
 
 /** Parses LRC (including multi-timestamp and enhanced word tags) or falls back to plain-text lyrics. */
@@ -51,9 +109,18 @@ export const parseLrc = (raw: string): ParsedLyrics => {
 			lastIndex = TIME_TAG.lastIndex;
 		}
 
-		const text = line.slice(lastIndex).replace(WORD_TAG, "").replace(/\s+/g, " ").trim();
+		const body = line.slice(lastIndex);
+		const text = body.replace(WORD_TAG, "").replace(/\s+/g, " ").trim();
 		if (times.length > 0) {
-			for (const time of times) synced.push(syncedBreak ? { time, text, breakBefore: true } : { time, text });
+			const wordData = times.length === 1 ? parseWordTags(body, times[0]) : null;
+			for (const time of times) {
+				const entry: LyricLine = syncedBreak ? { time, text, breakBefore: true } : { time, text };
+				if (wordData) {
+					entry.words = wordData.words;
+					if (wordData.end !== undefined) entry.end = wordData.end;
+				}
+				synced.push(entry);
+			}
 			syncedBreak = false;
 		} else {
 			plain.push(plainBreak ? { time: null, text, breakBefore: true } : { time: null, text });
@@ -61,10 +128,30 @@ export const parseLrc = (raw: string): ParsedLyrics => {
 		}
 	}
 
-	const lines = synced.length > 0 ? synced.map(l => ({ ...l, time: Math.max(0, (l.time as number) - offset) })).sort((a, b) => (a.time as number) - (b.time as number)) : plain;
+	const lines =
+		synced.length > 0
+			? synced
+					.map(l => {
+						const shifted: LyricLine = { ...l, time: Math.max(0, (l.time as number) - offset) };
+						if (l.end !== undefined) shifted.end = Math.max(0, l.end - offset);
+						if (l.words) {
+							shifted.words = l.words.map(w => {
+								const nextWord: LyricWord = {
+									...w,
+									time: Math.max(0, w.time - offset),
+								};
+								if (w.end !== undefined) nextWord.end = Math.max(0, w.end - offset);
+								return nextWord;
+							});
+						}
+						return shifted;
+					})
+					.sort((a, b) => (a.time as number) - (b.time as number))
+			: plain;
 	// Blank lines before the first lyric aren't a break between sections.
 	if (lines[0]?.breakBefore) delete lines[0].breakBefore;
-	return { synced: synced.length > 0, lines };
+	const wordSynced = synced.length > 0 && lines.some(l => !!l.words?.length);
+	return wordSynced ? { synced: true, wordSynced: true, lines } : { synced: synced.length > 0, lines };
 };
 
 const SRT_TIMING = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?/;
@@ -125,8 +212,49 @@ const lrcStamp = (seconds: number) => {
 	return `[${pad(Math.floor(centis / 6000))}:${pad(Math.floor((centis % 6000) / 100))}.${pad(centis % 100)}]`;
 };
 
-/** Serializes lyrics back to LRC (or plain text when unsynced), keeping section breaks as blank lines. */
-export const toLrc = ({ synced, lines }: ParsedLyrics): string => `${lines.map((line, i) => `${line.breakBefore && i > 0 ? "\n" : ""}${synced && line.time !== null ? lrcStamp(line.time) : ""}${line.text}`).join("\n")}\n`;
+const elrcStamp = (seconds: number) => {
+	const centis = Math.round(seconds * 100);
+	return `<${pad(Math.floor(centis / 6000))}:${pad(Math.floor((centis % 6000) / 100))}.${pad(centis % 100)}>`;
+};
+
+/** Serializes lyrics back to LRC / Enhanced LRC (or plain text when unsynced), keeping section breaks as blank lines. */
+export const toLrc = ({ synced, lines }: ParsedLyrics): string =>
+	`${lines
+		.map((line, i) => {
+			const prefix = `${line.breakBefore && i > 0 ? "\n" : ""}${synced && line.time !== null ? lrcStamp(line.time) : ""}`;
+			if (synced && line.time !== null && line.words?.length) {
+				const last = line.words[line.words.length - 1];
+				const trailing = last.end !== undefined && last.end > last.time ? elrcStamp(last.end) : "";
+				return `${prefix}${line.words.map(w => `${elrcStamp(w.time)}${w.text}`).join("")}${trailing}`;
+			}
+			return `${prefix}${line.text}`;
+		})
+		.join("\n")}\n`;
+
+/** Normalized 0..1 karaoke fill progress for a word/syllable at `time`. */
+export const wordProgress = (word: LyricWord, fallbackEnd: number, time: number): number => {
+	const start = word.time;
+	const end = word.end !== undefined && word.end > start ? word.end : fallbackEnd;
+	if (time <= start) return 0;
+	if (end <= start) return 1;
+	if (time >= end) return 1;
+	return (time - start) / (end - start);
+};
+
+/** Groups consecutive syllables that have no trailing whitespace into atomic word clusters so lines never wrap mid-word. */
+export const groupLyricWords = (words: LyricWord[]): LyricWord[][] => {
+	const groups: LyricWord[][] = [];
+	let current: LyricWord[] = [];
+	for (const word of words) {
+		current.push(word);
+		if (/\s$/.test(word.text)) {
+			groups.push(current);
+			current = [];
+		}
+	}
+	if (current.length > 0) groups.push(current);
+	return groups;
+};
 
 /** Index of the line that should be highlighted at `time`, or -1 before the first line. */
 export const activeLineIndex = (lines: LyricLine[], time: number): number => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
 	AdjustmentsHorizontalIcon,
@@ -24,9 +24,9 @@ import { useMusicStore, usePlaybackStore, useSettingsStore, useTabsStore } from 
 import type { Track } from "../../types";
 import { NowPlayingTabIcon } from "../../components/NowPlayingTabIcon";
 import { AudvisVisualizer } from "../../components/AudvisVisualizer";
-import { formatTime, getAudio, isPlaybackBlocked, isPlayerUrl, next, nowPlayingTitle, parsePlayerMode, play, playerUrl, previous, seek, setPlaybackOwner, setVolume, toggleLoop, toggleMute, togglePlay, type PlaybackOwner, type PlayerMode } from "../../libs/playback";
+import { formatTime, getAudio, getCurrentPlaybackTime, isPlaybackBlocked, isPlayerUrl, next, nowPlayingTitle, parsePlayerMode, play, playerUrl, previous, seek, setPlaybackOwner, setVolume, toggleLoop, toggleMute, togglePlay, type PlaybackOwner, type PlayerMode } from "../../libs/playback";
 import { LYRICS_SOURCE_LABELS, useTrackLyrics, type Lyrics } from "../../libs/lyrics";
-import { activeLineIndex } from "../../libs/lrc";
+import { activeLineIndex, groupLyricWords, wordProgress, type LyricLine } from "../../libs/lrc";
 import { PlayCount } from "../../components/PlayCount";
 import { AddToPlaylistButton } from "../../components/PlaylistMenu";
 import { SongFeedback } from "../../components/SongFeedback";
@@ -264,8 +264,149 @@ const EqControl = ({ dark, buttonClassName }: { dark: boolean; buttonClassName: 
 	);
 };
 
-const LyricsPanel = ({ lyrics, compact = false }: { lyrics: Lyrics | null | undefined; compact?: boolean }) => {
+/** Imperatively drives word-by-word karaoke fill via CSS `--p` at 60fps without React re-renders per frame. */
+const WordSyncedLine = ({
+	line,
+	nextLineTime,
+	litColor,
+	dimColor,
+	onWordClick,
+}: {
+	line: LyricLine;
+	nextLineTime: number | null;
+	litColor: string;
+	dimColor: string;
+	onWordClick?: (time: number) => void;
+}) => {
+	const words = line.words!;
+	const spanRefs = useRef<(HTMLSpanElement | null)[]>([]);
+	const isPlaying = usePlaybackStore(state => state.isPlaying);
+	const groups = useMemo(() => {
+		const grouped = groupLyricWords(words);
+		let idx = 0;
+		return grouped.map(cluster => cluster.map(word => ({ word, idx: idx++ })));
+	}, [words]);
+
+	useEffect(() => {
+		const lineFallbackEnd = line.end !== undefined && line.end > (line.time ?? 0) ? line.end : (nextLineTime ?? (line.time ?? 0) + 4);
+		const snap = reducedMotion();
+
+		const paint = (t: number) => {
+			for (let i = 0; i < words.length; i++) {
+				const el = spanRefs.current[i];
+				if (!el) continue;
+				const nextWordTime = i + 1 < words.length ? words[i + 1].time : lineFallbackEnd;
+				const p = wordProgress(words[i], nextWordTime, t);
+				const pct = snap ? (p > 0 ? 100 : 0) : Math.round(p * 1000) / 10;
+				el.style.setProperty("--p", `${pct}%`);
+			}
+		};
+
+		paint(getCurrentPlaybackTime());
+		const unsubscribe = usePlaybackStore.subscribe((state, prev) => {
+			if (state.currentTime !== prev.currentTime) paint(getCurrentPlaybackTime());
+		});
+
+		if (!isPlaying) return unsubscribe;
+
+		let raf = 0;
+		const tick = () => {
+			if (!document.hidden) paint(getCurrentPlaybackTime());
+			raf = requestAnimationFrame(tick);
+		};
+		raf = requestAnimationFrame(tick);
+		return () => {
+			cancelAnimationFrame(raf);
+			unsubscribe();
+		};
+	}, [line, words, nextLineTime, isPlaying]);
+
+	return (
+		<span
+			style={
+				{
+					"--word-lit": litColor,
+					"--word-dim": dimColor,
+				} as React.CSSProperties
+			}
+		>
+			{groups.map((cluster, gi) => (
+				<span key={gi}>
+					{gi > 0 && " "}
+					<span className="inline-block whitespace-nowrap">
+						{cluster.map(({ word, idx }) => (
+							<span
+								key={idx}
+								ref={el => {
+									spanRefs.current[idx] = el;
+								}}
+								data-w={idx}
+								className={word.background ? "text-[0.82em] opacity-80" : undefined}
+								style={{
+									backgroundImage: "linear-gradient(90deg, var(--word-lit) 0%, var(--word-lit) var(--p, 0%), var(--word-dim) var(--p, 0%), var(--word-dim) 100%)",
+									WebkitBackgroundClip: "text",
+									backgroundClip: "text",
+									color: "transparent",
+								}}
+								onClick={
+									onWordClick
+										? e => {
+												e.stopPropagation();
+												onWordClick(word.time);
+											}
+										: undefined
+								}
+							>
+								{word.text.replace(/ +$/, "")}
+							</span>
+						))}
+					</span>
+				</span>
+			))}
+		</span>
+	);
+};
+
+/** Tracks the active lyric line tightly using rAF for word-synced lyrics and store ticks otherwise. */
+const useActiveLyricIndex = (lyrics: Lyrics | null | undefined): number => {
 	const [active, setActive] = useState(-1);
+	const isPlaying = usePlaybackStore(state => state.isPlaying);
+
+	useEffect(() => {
+		if (!lyrics?.synced) {
+			setActive(-1);
+			return;
+		}
+		const lead = lyrics.wordSynced ? 0.06 : 0.15;
+		const compute = (t: number) => activeLineIndex(lyrics.lines, t + lead);
+		setActive(compute(getCurrentPlaybackTime()));
+		const unsubscribe = usePlaybackStore.subscribe((state, prev) => {
+			if (state.currentTime === prev.currentTime) return;
+			const nextIdx = compute(getCurrentPlaybackTime());
+			setActive(cur => (cur === nextIdx ? cur : nextIdx));
+		});
+		if (!lyrics.wordSynced || !isPlaying) return unsubscribe;
+
+		let raf = 0;
+		const tick = () => {
+			if (!document.hidden) {
+				const nextIdx = compute(getCurrentPlaybackTime());
+				setActive(cur => (cur === nextIdx ? cur : nextIdx));
+			}
+			raf = requestAnimationFrame(tick);
+		};
+		raf = requestAnimationFrame(tick);
+		return () => {
+			cancelAnimationFrame(raf);
+			unsubscribe();
+		};
+	}, [lyrics, isPlaying]);
+
+	return active;
+};
+
+const LyricsPanel = ({ lyrics, compact = false }: { lyrics: Lyrics | null | undefined; compact?: boolean }) => {
+	const active = useActiveLyricIndex(lyrics);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const userScrollUntil = useRef(0);
@@ -273,22 +414,6 @@ const LyricsPanel = ({ lyrics, compact = false }: { lyrics: Lyrics | null | unde
 	// Reset manual-scroll hold when switching tracks/lyrics.
 	useEffect(() => {
 		userScrollUntil.current = 0;
-	}, [lyrics]);
-
-	// Subscribe to currentTime imperatively so LyricsPanel only re-renders when the active line actually changes
-	// instead of re-rendering 50-150 lyric lines ~4x per second.
-	useEffect(() => {
-		if (!lyrics?.synced) {
-			setActive(-1);
-			return;
-		}
-		const compute = (t: number) => activeLineIndex(lyrics.lines, t + 0.15);
-		setActive(compute(usePlaybackStore.getState().currentTime));
-		return usePlaybackStore.subscribe((state, prev) => {
-			if (state.currentTime === prev.currentTime) return;
-			const next = compute(state.currentTime);
-			setActive(cur => (cur === next ? cur : next));
-		});
 	}, [lyrics]);
 
 	useEffect(() => {
@@ -365,7 +490,21 @@ const LyricsPanel = ({ lyrics, compact = false }: { lyrics: Lyrics | null | unde
 								void play();
 							}}
 						>
-							{line.text || "♪"}
+							{i === active && line.words?.length ? (
+								<WordSyncedLine
+									line={line}
+									nextLineTime={lyrics.lines[i + 1]?.time ?? null}
+									litColor="var(--text-primary)"
+									dimColor="color-mix(in srgb, var(--text-primary) 38%, transparent)"
+									onWordClick={wordTime => {
+										userScrollUntil.current = 0;
+										seek(wordTime);
+										void play();
+									}}
+								/>
+							) : (
+								line.text || "♪"
+							)}
 						</button>
 					) : (
 						<p key={i} className={`${compact ? "text-base @lg:text-lg" : "text-xl"} font-semibold leading-snug text-(--text-primary) ${line.breakBefore ? "mt-5" : ""}`}>
@@ -782,7 +921,7 @@ const MusicVideo = ({ track, videoId, seconds, onUnplayable, className }: { trac
 				send("seekTo", time, true);
 				store.getState().setCurrentTime(time);
 			},
-			time: () => time,
+			time: () => (state === 1 ? time + (performance.now() - timeAt) / 1000 : time),
 			paused: () => !isOn(state),
 		};
 
@@ -918,31 +1057,29 @@ const MusicVideo = ({ track, videoId, seconds, onUnplayable, className }: { trac
 
 /** Floating synced lyric caption overlay for native fullscreen music videos; glides above the HUD when controls show. */
 const FullscreenLyricsCaption = ({ lyrics, hudVisible }: { lyrics: Lyrics; hudVisible: boolean }) => {
-	const [active, setActive] = useState(-1);
-
-	useEffect(() => {
-		if (!lyrics.synced) {
-			setActive(-1);
-			return;
-		}
-		const compute = (t: number) => activeLineIndex(lyrics.lines, t + 0.15);
-		setActive(compute(usePlaybackStore.getState().currentTime));
-		return usePlaybackStore.subscribe((state, prev) => {
-			if (state.currentTime === prev.currentTime) return;
-			const nextIdx = compute(state.currentTime);
-			setActive(cur => (cur === nextIdx ? cur : nextIdx));
-		});
-	}, [lyrics]);
+	const active = useActiveLyricIndex(lyrics);
 
 	if (!lyrics.synced || active < 0) return null;
-	const current = lyrics.lines[active]?.text?.trim();
+	const activeLine = lyrics.lines[active];
+	const current = activeLine?.text?.trim();
 	if (!current) return null;
 	const upcoming = lyrics.lines[active + 1]?.text?.trim();
 
 	return (
 		<div aria-live="polite" className={`pointer-events-none absolute inset-x-0 z-15 flex justify-center px-8 transition-[bottom] duration-300 ease-out ${hudVisible ? "bottom-34" : "bottom-10"}`}>
 			<div className="flex max-w-4xl flex-col items-center gap-1 rounded-2xl bg-black/58 px-6 py-2.5 text-center backdrop-blur-md ring-1 ring-white/12 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
-				<span className="text-xl @md:text-2xl @3xl:text-3xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">{current}</span>
+				<span className="text-xl @md:text-2xl @3xl:text-3xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+					{activeLine.words?.length ? (
+						<WordSyncedLine
+							line={activeLine}
+							nextLineTime={lyrics.lines[active + 1]?.time ?? null}
+							litColor="#ffffff"
+							dimColor="rgba(255, 255, 255, 0.42)"
+						/>
+					) : (
+						current
+					)}
+				</span>
 				{upcoming && <span className="text-xs @md:text-sm font-semibold leading-snug text-white/60 line-clamp-1">{upcoming}</span>}
 			</div>
 		</div>

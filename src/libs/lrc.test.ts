@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { activeLineIndex, lyricFormatOf, parseLrc, parseLyrics, parseSrt, toLrc } from "./lrc";
+import { activeLineIndex, groupLyricWords, lyricFormatOf, parseLrc, parseLyrics, parseSrt, toLrc, wordProgress } from "./lrc";
 
 test("parseLrc reads timestamps, skips metadata and sorts lines", () => {
 	const result = parseLrc("[ar:Someone]\n[ti:Song]\n[00:12.50]Second\n[00:01.00]First\n[01:02]Third");
@@ -110,4 +110,68 @@ test("parseSrt handles files without blank lines between cues", () => {
 		{ time: 21.373, text: "Second line" },
 		{ time: 26.514, text: "Line with 2024 in it" },
 	]);
+});
+
+test("parseLrc parses Enhanced LRC word tags on single-timestamp lines", () => {
+	const result = parseLrc("[00:01.00]<00:01.00>Hello <00:01.50>wo<00:01.75>rld<00:02.25>");
+	assert.equal(result.synced, true);
+	assert.equal(result.wordSynced, true);
+	assert.deepEqual(result.lines, [
+		{
+			time: 1,
+			end: 2.25,
+			text: "Hello world",
+			words: [
+				{ time: 1, end: 1.5, text: "Hello " },
+				{ time: 1.5, end: 1.75, text: "wo" },
+				{ time: 1.75, end: 2.25, text: "rld" },
+			],
+		},
+	]);
+});
+
+test("parseLrc handles leading text before first word tag and applies offset to words", () => {
+	const result = parseLrc("[offset:500]\n[00:02.00]Oh <00:02.50>yeah");
+	assert.equal(result.wordSynced, true);
+	assert.deepEqual(result.lines, [
+		{
+			time: 1.5,
+			text: "Oh yeah",
+			words: [
+				{ time: 1.5, end: 2, text: "Oh " },
+				{ time: 2, text: "yeah" },
+			],
+		},
+	]);
+});
+
+test("toLrc round-trips word-synced lyrics preserving end tags", () => {
+	const raw = "[00:01.00]<00:01.00>I <00:01.20>been <00:01.50>tryna <00:01.90>call<00:02.60>\n";
+	const parsed = parseLrc(raw);
+	assert.equal(toLrc(parsed), raw);
+	assert.deepEqual(parseLrc(toLrc(parsed)), parsed);
+});
+
+test("wordProgress interpolates and clamps cleanly", () => {
+	const word = { time: 10, end: 12, text: "call" };
+	assert.equal(wordProgress(word, 15, 9), 0);
+	assert.equal(wordProgress(word, 15, 10), 0);
+	assert.equal(wordProgress(word, 15, 11), 0.5);
+	assert.equal(wordProgress(word, 15, 12), 1);
+	assert.equal(wordProgress(word, 15, 14), 1);
+	const openEnd = { time: 10, text: "call" };
+	assert.equal(wordProgress(openEnd, 14, 11), 0.25);
+});
+
+test("groupLyricWords keeps multi-syllable words together and splits on whitespace", () => {
+	const groups = groupLyricWords([
+		{ time: 1, text: "I " },
+		{ time: 1.2, text: "been " },
+		{ time: 1.5, text: "e" },
+		{ time: 1.7, text: "nough" },
+	]);
+	assert.deepEqual(
+		groups.map(g => g.map(w => w.text)),
+		[["I "], ["been "], ["e", "nough"]],
+	);
 });

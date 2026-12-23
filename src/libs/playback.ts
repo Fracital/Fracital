@@ -14,6 +14,13 @@ export const registerAudio = (audio: HTMLAudioElement | null, context?: AudioCon
 
 export const getAudio = () => audioEl;
 
+/** Live, frame-accurate playback position in seconds (bypasses throttled store `timeupdate` ticks). */
+export const getCurrentPlaybackTime = (): number => {
+	if (owner) return owner.time();
+	if (audioEl && audioEl.getAttribute("src") && Number.isFinite(audioEl.currentTime)) return audioEl.currentTime;
+	return usePlaybackStore.getState().currentTime;
+};
+
 export const bumpPlaybackEpoch = () => ++playbackEpoch;
 export const getPlaybackEpoch = () => playbackEpoch;
 

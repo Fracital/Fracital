@@ -36,7 +36,7 @@ const isBlankTag = (value: unknown) => {
 	return !text || /^(unknown( (artist|album|genre|year))?|untitled|null|false)$/i.test(text);
 };
 
-const lyricsSummary = (lyrics: Lyrics) => `${lyrics.synced ? "synced" : "plain"} lyrics from ${LYRICS_PROVIDER_NAMES[lyrics.source] ?? lyrics.source}`;
+const lyricsSummary = (lyrics: Lyrics) => `${lyrics.wordSynced ? "word-synced" : lyrics.synced ? "synced" : "plain"} lyrics from ${LYRICS_PROVIDER_NAMES[lyrics.source] ?? lyrics.source}`;
 
 export const MusicLibrary = ({ query }: MusicLibraryProps) => {
 	const settings = useSettingsStore(state => state.settings);
