@@ -265,19 +265,7 @@ const EqControl = ({ dark, buttonClassName }: { dark: boolean; buttonClassName: 
 };
 
 /** Imperatively drives word-by-word karaoke fill via CSS `--p` at 60fps without React re-renders per frame. */
-const WordSyncedLine = ({
-	line,
-	nextLineTime,
-	litColor,
-	dimColor,
-	onWordClick,
-}: {
-	line: LyricLine;
-	nextLineTime: number | null;
-	litColor: string;
-	dimColor: string;
-	onWordClick?: (time: number) => void;
-}) => {
+const WordSyncedLine = ({ line, nextLineTime, litColor, dimColor, onWordClick }: { line: LyricLine; nextLineTime: number | null; litColor: string; dimColor: string; onWordClick?: (time: number) => void }) => {
 	const words = line.words!;
 	const spanRefs = useRef<(HTMLSpanElement | null)[]>([]);
 	const isPlaying = usePlaybackStore(state => state.isPlaying);
@@ -1069,16 +1057,7 @@ const FullscreenLyricsCaption = ({ lyrics, hudVisible }: { lyrics: Lyrics; hudVi
 		<div aria-live="polite" className={`pointer-events-none absolute inset-x-0 z-15 flex justify-center px-8 transition-[bottom] duration-300 ease-out ${hudVisible ? "bottom-34" : "bottom-10"}`}>
 			<div className="flex max-w-4xl flex-col items-center gap-1 rounded-2xl bg-black/58 px-6 py-2.5 text-center backdrop-blur-md ring-1 ring-white/12 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
 				<span className="text-xl @md:text-2xl @3xl:text-3xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-					{activeLine.words?.length ? (
-						<WordSyncedLine
-							line={activeLine}
-							nextLineTime={lyrics.lines[active + 1]?.time ?? null}
-							litColor="#ffffff"
-							dimColor="rgba(255, 255, 255, 0.42)"
-						/>
-					) : (
-						current
-					)}
+					{activeLine.words?.length ? <WordSyncedLine line={activeLine} nextLineTime={lyrics.lines[active + 1]?.time ?? null} litColor="#ffffff" dimColor="rgba(255, 255, 255, 0.42)" /> : current}
 				</span>
 				{upcoming && <span className="text-xs @md:text-sm font-semibold leading-snug text-white/60 line-clamp-1">{upcoming}</span>}
 			</div>

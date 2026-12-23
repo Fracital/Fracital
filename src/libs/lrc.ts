@@ -49,7 +49,10 @@ const parseWordTags = (body: string, lineTime: number): { words: LyricWord[]; en
 	if (tags.length === 0) return null;
 
 	const rawWords: LyricWord[] = [];
-	const leading = body.slice(0, tags[0].index).replace(/[ \t]+/g, " ").replace(/^ /, "");
+	const leading = body
+		.slice(0, tags[0].index)
+		.replace(/[ \t]+/g, " ")
+		.replace(/^ /, "");
 	if (leading.trim()) {
 		rawWords.push({ time: lineTime, text: leading });
 	}
