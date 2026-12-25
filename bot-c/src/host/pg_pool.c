@@ -61,9 +61,21 @@ static void build_effective_dsn(const char *raw_dsn, const char *ca_path,
 
 	if (!has_timeout) {
 		if (is_uri) {
-			(void)snprintf(out + pos, out_cap - pos, "%cconnect_timeout=5", has_q ? '&' : '?');
+			pos += (size_t)snprintf(out + pos, out_cap - pos, "%cconnect_timeout=3", has_q ? '&' : '?');
+			has_q = 1;
 		} else {
-			(void)snprintf(out + pos, out_cap - pos, " connect_timeout=5");
+			pos += (size_t)snprintf(out + pos, out_cap - pos, " connect_timeout=3");
+		}
+		if (pos >= out_cap) pos = out_cap - 1;
+	}
+
+	if (strstr(raw_dsn, "statement_timeout") == NULL) {
+		if (is_uri) {
+			(void)snprintf(out + pos, out_cap - pos,
+			               "%coptions=-c%%20statement_timeout%%3D3000", has_q ? '&' : '?');
+		} else {
+			(void)snprintf(out + pos, out_cap - pos,
+			               " options='-c statement_timeout=3000'");
 		}
 	}
 }
