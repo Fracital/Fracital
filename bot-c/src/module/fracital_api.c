@@ -12,6 +12,7 @@
 #include "module_internal.h"
 
 #include <ctype.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -416,9 +417,42 @@ int fb_stripe_verify_signature(const char *sig_header, const char *payload, size
 
 /* ---- 1. GET /api/announcements ---- */
 
+static pthread_mutex_t g_ann_mu = PTHREAD_MUTEX_INITIALIZER;
+static char *g_ann_cache_json = NULL;
+static uint64_t g_ann_cache_ms = 0;
+#define FB_ANN_RAM_TTL_MS 15000ULL
+
+static uint64_t ann_mono_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
+}
+
+static void ann_ram_store(const char *json, size_t len, uint64_t now_ms) {
+	if (!json || len == 0 || len > 1024 * 1024) return;
+	char *copy = malloc(len + 1);
+	if (!copy) return;
+	memcpy(copy, json, len);
+	copy[len] = '\0';
+	pthread_mutex_lock(&g_ann_mu);
+	free(g_ann_cache_json);
+	g_ann_cache_json = copy;
+	g_ann_cache_ms = now_ms;
+	pthread_mutex_unlock(&g_ann_mu);
+}
+
 static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 	const fb_host_api *host = st->host;
 	fb_http_add_header(resp, "Cache-Control: no-store");
+
+	uint64_t now_ms = ann_mono_ms();
+	pthread_mutex_lock(&g_ann_mu);
+	if (g_ann_cache_json && now_ms - g_ann_cache_ms < FB_ANN_RAM_TTL_MS) {
+		int rc = fb_http_set_json(resp, 200, g_ann_cache_json);
+		pthread_mutex_unlock(&g_ann_mu);
+		return (rc == 0) ? 1 : -1;
+	}
+	pthread_mutex_unlock(&g_ann_mu);
 
 	/* Try Redis short cache first when available. */
 	if (host && host->hw && host->hw->redis && host->hw->redis->ops && host->hw->redis->ops->get) {
@@ -426,6 +460,7 @@ static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 		size_t cached_len = 0;
 		if (host->hw->redis->ops->get(host->hw->redis->impl, FB_ANNOUNCEMENTS_CACHE_KEY,
 		                              &cached, &cached_len) == 0 && cached && cached_len > 0) {
+			ann_ram_store(cached, cached_len, now_ms);
 			int rc = fb_http_set_json(resp, 200, cached);
 			free(cached);
 			return (rc == 0) ? 1 : -1;
@@ -509,6 +544,7 @@ static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
 		                                sb.data, sb.len, FB_ANNOUNCEMENTS_CACHE_TTL_MS);
 	}
 
+	ann_ram_store(sb.data, sb.len, now_ms);
 	fb_http_set_json(resp, 200, sb.data);
 	sb_free(&sb);
 	return 1;
