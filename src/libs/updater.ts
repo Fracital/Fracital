@@ -40,7 +40,7 @@ export const DEFAULT_QUICK_LINKS = [
 	{ title: "Krunker", icon: "/krunker.png", color: "#ffd95c", href: "https://krunk.io" },
 	{ title: "Eaglercraft", icon: "/eaglercraft.png", color: "#111111", href: "https://eaglercraft.com/" },
 	{ title: "Flying Gorilla", icon: "/flying-gorilla.png", color: "#1B7F3B", href: "https://pages.eli.gift/fg/" },
-	{ title: "Roblox", icon: "/roblox.svg", color: "#12141a", href: "https://roblox.fracit.al" },
+	{ title: "Roblox", icon: "/roblox.svg", color: "#12141a", href: "https://roblox.in.net" },
 	{ title: "estrogen", icon: "/estrogen.png", color: "#33b5e5", href: "https://estro.help/" },
 	{ title: "Fracital Music", icon: "/fm.svg", color: "#FFE1F0", href: "about:music" },
 	{ title: "Games", icon: "playicon", color: "#9a5ae7", href: "about:games" },
@@ -414,9 +414,26 @@ const MIGRATIONS: MigrationStep[] = [
 		summary: "Adds the Roblox portal shortcut to your home quick links.",
 		check: () => {
 			const saved = readQuickLinks();
-			return Boolean(saved && !saved.some(s => s.href === "https://roblox.fracit.al" || s.href === "https://roblox.fracit.al/"));
+			return Boolean(saved && !saved.some(s => s.href === "https://roblox.in.net" || s.href === "https://roblox.in.net/"));
 		},
 		run: () => addDefaultLinks(["Roblox"]),
+	},
+	{
+		id: "quicklinks-roblox-in-net",
+		breaking: false,
+		title: "Roblox Link Update",
+		summary: "Moves the Roblox quick link from roblox.fracit.al to roblox.in.net.",
+		check: () => {
+			const saved = readQuickLinks();
+			return Boolean(saved?.some(s => s.href === "https://roblox.fracit.al" || s.href === "https://roblox.fracit.al/"));
+		},
+		run: () => {
+			const saved = readQuickLinks();
+			if (!saved) return;
+			const hasNew = saved.some(s => s.href === "https://roblox.in.net" || s.href === "https://roblox.in.net/");
+			const next = hasNew ? saved.filter(s => s.href !== "https://roblox.fracit.al" && s.href !== "https://roblox.fracit.al/") : saved.map(s => (s.href === "https://roblox.fracit.al" || s.href === "https://roblox.fracit.al/" ? { ...s, href: "https://roblox.in.net" } : s));
+			writeQuickLinks(next);
+		},
 	},
 ];
 
