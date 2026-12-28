@@ -59,7 +59,10 @@ const DEFAULT_CLIENTS: readonly BrowserAuthClient[] = [
 		name: "Roblox (roblox.in.net)",
 		schemes: [],
 		allowLoopback: true,
-		redirectUris: ["https://roblox.in.net/login?fracital_sso=1"],
+		redirectUris: [
+			"https://roblox.in.net/login?fracital_sso=1",
+			"https://roblox.int.eli.gift/login?fracital_sso=1",
+		],
 	},
 ];
 

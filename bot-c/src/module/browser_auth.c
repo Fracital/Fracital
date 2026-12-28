@@ -355,7 +355,8 @@ static void init_roblox_client(fb_browser_client *c) {
 	c->scheme_count = 0;
 	c->allow_loopback = 1;
 	snprintf(c->redirect_uris[0], sizeof(c->redirect_uris[0]), "https://roblox.in.net/login?fracital_sso=1");
-	c->redirect_uri_count = 1;
+	snprintf(c->redirect_uris[1], sizeof(c->redirect_uris[1]), "https://roblox.int.eli.gift/login?fracital_sso=1");
+	c->redirect_uri_count = 2;
 }
 
 /* Parses a JSON string array value starting at '[' inside `obj` for `key`. */
