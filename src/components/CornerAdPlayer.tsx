@@ -54,7 +54,7 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 		const host = shadowHostRef.current;
 		if (!host) return;
 		setPlaying(false);
-		const target = buildAdFrameUrl({ slot: "video", maxWidth: 320, tag });
+		const target = buildAdFrameUrl({ slot: "video", maxWidth: 400, tag });
 		let cancelled = false;
 		const timer = window.setTimeout(() => {
 			void mountDirectAdShadow(directLoader, host as unknown as Parameters<typeof mountDirectAdShadow>[1], target)
@@ -129,7 +129,7 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 		<div
 			aria-hidden={!visible}
 			inert={!visible}
-			className={`fixed bottom-4 right-4 z-40 w-[320px] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] overflow-hidden border border-[#ffffff14] transition-opacity duration-300 ${visible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
+			className={`fixed bottom-4 right-4 z-40 w-[400px] max-w-[calc(100vw-2rem)] rounded-2xl bg-(--secondary) text-(--text-primary) shadow-[0_8px_32px_#00000080] overflow-hidden border border-[#ffffff14] transition-opacity duration-300 ${visible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
 		>
 			<div className="flex items-center justify-between px-3 py-1.5 bg-[#00000030] border-b border-[#ffffff0f]">
 				<HolyText className="text-[11px] font-medium text-(--text-secondary)" text="Sponsored" />
@@ -146,12 +146,12 @@ export const CornerAdPlayer = memo(function CornerAdPlayer() {
 					<XMarkIcon className="size-3.5" />
 				</button>
 			</div>
-			<div className="relative w-[320px] h-[196px] bg-[#141418] flex items-center justify-center overflow-hidden">
+			<div className="relative w-full aspect-video bg-[#141418] flex items-center justify-center overflow-hidden">
 				{mode === "stomp" ? (
 					<div ref={shadowHostRef} className="w-full h-full block bg-transparent overflow-hidden" style={{ colorScheme: "dark", background: "transparent" }} />
 				) : (
 					<div ref={directSlotRef} className="w-full h-full flex items-center justify-center overflow-hidden">
-						<div data-ad="video" />
+						<div data-ad="video" data-ad-size="400x225" />
 					</div>
 				)}
 			</div>

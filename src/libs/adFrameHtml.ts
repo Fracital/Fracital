@@ -59,10 +59,10 @@ export function renderAdFrameHtml(rawHostHeader: string, options?: AdFrameOption
 	const bodySlot = rewardedOnly
 		? `<button data-av-rewarded="true" aria-hidden="true" tabindex="-1" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none"></button>`
 		: hasSlots
-			? slots.map(s => `<div data-ad="${s}"></div>`).join("")
+			? slots.map(s => `<div data-ad="${s}"${s === "video" ? ' data-ad-size="400x225"' : ""}></div>`).join("")
 			: slot
-				? `<div data-ad="${slot}"></div>`
-				: `<div data-ad="video"></div>`;
+				? `<div data-ad="${slot}"${slot === "video" ? ' data-ad-size="400x225"' : ""}></div>`
+				: `<div data-ad="video" data-ad-size="400x225"></div>`;
 	const revScript = `<script src="https://js.rev.iq/${hostname}" async onerror="window.__frRevErr&&window.__frRevErr()"></script>`;
 
 	return `<!doctype html>
@@ -292,6 +292,8 @@ if(e.isEmpty||tooWide){
 if(SLOT&&!REWARDED_ONLY&&!CORNER&&!notifiedPlay){
 if(tooWide){
 emit("empty",{reason:"too-wide"});
+}else if(SLOT==="video"&&document.querySelector("#v-wrap video,#v-wrap iframe")){
+return;
 }else{
 var maxEmpty=SLOT==="left-rail-2"?1:2;
 if(emptyRetries<maxEmpty){
@@ -307,7 +309,7 @@ return;
 emptyRetries=0;
 markPlaying("slot");
 muteMedia(document);
-if(SLOT&&!REWARDED_ONLY&&!CORNER&&creativeRetries<2){
+if(SLOT&&SLOT!=="video"&&!REWARDED_ONLY&&!CORNER&&creativeRetries<2){
 setTimeout(function(){
 if(creativeRetries>=2)return;
 var wrap=document.getElementById("v-wrap");
@@ -392,7 +394,7 @@ if(SLOT&&!REWARDED_ONLY&&!CORNER){
 setTimeout(function(){
 stopObserver();
 if(!notifiedPlay)emit("empty",{reason:"timeout"});
-},22000);
+},SLOT==="video"?30000:22000);
 }else{
 setTimeout(stopObserver,20000);
 }

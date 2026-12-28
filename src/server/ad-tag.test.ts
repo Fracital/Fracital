@@ -47,6 +47,16 @@ test("renderAdFrameHtml supports corner and slot modes (RevIQ-only)", () => {
 	assert.ok(corner.includes("window.__reviqRewardedGate=true"));
 	assert.ok(corner.includes('"/123/REWARD"'));
 	assert.ok(corner.includes('data-ad="video"'));
+	assert.ok(corner.includes('data-ad-size="400x225"'));
+
+	const video = renderAdFrameHtml("fracit.al", {
+		slot: "video",
+		maxWidth: 400,
+		frameTag: "video",
+	});
+	assert.ok(video.includes('data-ad="video"'));
+	assert.ok(video.includes('data-ad-size="400x225"'));
+	assert.ok(video.includes('SLOT==="video"?30000:22000'));
 
 	const fallback = renderAdFrameHtml("localhost:8080");
 	assert.ok(fallback.includes('src="https://js.rev.iq/fracit.al"'));

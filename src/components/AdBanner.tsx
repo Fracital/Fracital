@@ -51,7 +51,7 @@ const slotDimensions = (name: string, maxWidth?: number, height?: number) => {
 	if (name.startsWith("leaderboard")) return { width: Math.min(maxWidth ?? 728, 728), height: height ?? 90 };
 	if (name === "mobile-unit-bottom") return { width: Math.min(maxWidth ?? 320, 320), height: height ?? 50 };
 	if (name.endsWith("-2")) return { width: Math.min(maxWidth ?? 300, 300), height: height ?? 600 };
-	if (name === "video") return { width: maxWidth ?? 360, height: height ?? 210 };
+	if (name === "video") return { width: maxWidth ?? 400, height: height ?? 225 };
 	return { width: maxWidth ? Math.min(maxWidth, 300) : 300, height: height ?? 250 };
 };
 
