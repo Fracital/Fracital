@@ -670,7 +670,7 @@ static int authenticate_session_token(const fb_host_api *host, const char *token
 
 int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_req *req,
                                     fb_account_user *user_out, fb_account_session *sess_out) {
-	if (!host || !req) return -1;
+	if (!host || !req || !fb_pg_available(host)) return -1;
 	char raw[512];
 	char token[FB_SESSION_TOKEN_MAX];
 	if (!fb_cookie_extract(req, FB_COOKIE_SESSION_SEC, raw, sizeof(raw)) &&
@@ -685,7 +685,7 @@ int fb_accounts_authenticate_cookie(const fb_host_api *host, const hw_app_http_r
 
 int fb_accounts_authenticate_req(const fb_host_api *host, const hw_app_http_req *req,
                                  fb_account_user *user_out, fb_account_session *sess_out) {
-	if (!host || !req) return -1;
+	if (!host || !req || !fb_pg_available(host)) return -1;
 
 	/* 1. Web session cookie takes precedence. */
 	int cookie_rc = fb_accounts_authenticate_cookie(host, req, user_out, sess_out);
@@ -727,6 +727,10 @@ static void format_user_json(const fb_account_user *u, char *buf, size_t cap) {
 /* ---- HTTP Route Handlers for /api/auth ---- */
 
 static int handle_register(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!fb_pg_available(st->host)) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
 	if (!req->body || req->body_len == 0) {
 		(void)fb_http_set_json(resp, 400, "{\"error\":\"Missing JSON body\"}");
 		return 1;
@@ -843,6 +847,10 @@ static int handle_register(fb_mod_state *st, const hw_app_http_req *req, hw_app_
 }
 
 static int handle_login(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!fb_pg_available(st->host)) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
 	if (!req->body || req->body_len == 0) {
 		(void)fb_http_set_json(resp, 400, "{\"error\":\"Missing JSON body\"}");
 		return 1;
@@ -929,6 +937,10 @@ static int handle_login(fb_mod_state *st, const hw_app_http_req *req, hw_app_htt
 }
 
 static int handle_logout(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!fb_pg_available(st->host)) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
 	char token[FB_SESSION_TOKEN_MAX];
 	if (fb_session_token_from_req(req, auth_secret_env(), token, sizeof(token))) {
 		const char *p[1] = { token };
@@ -1193,7 +1205,7 @@ static int handle_oauth_discord_unlink(fb_mod_state *st, const hw_app_http_req *
 	fb_account_user u;
 	int auth_rc = fb_accounts_authenticate_req(st->host, req, &u, NULL);
 	if (auth_rc == -1) {
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (auth_rc != 1) {
@@ -1244,6 +1256,11 @@ int fb_accounts_on_me(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 	if (strcmp(req->path, "/api/me") != 0) return 0;
 	const char *method = req->method ? req->method : "GET";
 	if (strcasecmp(method, "GET") != 0) return 0;
+
+	if (!fb_pg_available(st->host)) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
 
 	/*
 	 * Claim GET /api/me only when a Fracital session cookie or frb_ browser
@@ -1458,6 +1475,10 @@ static int handle_get_session(fb_mod_state *st, const hw_app_http_req *req, hw_a
 	memset(&sess, 0, sizeof(sess));
 	int auth_rc = fb_accounts_authenticate_req(st->host, req, &u, &sess);
 	(void)fb_http_add_header(resp, "Cache-Control: private, no-store");
+	if (auth_rc == -1) {
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 1;
+	}
 	if (auth_rc != 1) {
 		(void)fb_http_set_json(resp, 200, "null");
 		return 1;
@@ -1525,7 +1546,7 @@ static int handle_change_password(fb_mod_state *st, const hw_app_http_req *req, 
 		fb_pg_result_free(&ares);
 		OPENSSL_cleanse(cur_pw, sizeof(cur_pw));
 		OPENSSL_cleanse(new_pw, sizeof(new_pw));
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (ares.row_count == 0 || !ares.rows[0].cols[0] || !ares.rows[0].cols[0][0]) {
@@ -1588,7 +1609,7 @@ int fb_accounts_handle_set_password(fb_mod_state *st, const hw_app_http_req *req
 	/* Require web session cookie (blocked for frb_ browser Bearer tokens). */
 	int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, NULL);
 	if (auth_rc == -1) {
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (auth_rc == -2) {
@@ -1631,7 +1652,7 @@ int fb_accounts_handle_set_password(fb_mod_state *st, const hw_app_http_req *req
 	               1, cp, &cres) != 0) {
 		fb_pg_result_free(&cres);
 		OPENSSL_cleanse(new_pw, sizeof(new_pw));
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	int has_cred = (cres.row_count > 0);
@@ -1672,7 +1693,7 @@ int fb_accounts_handle_disconnect_provider(fb_mod_state *st, const hw_app_http_r
 	/* Block frb_ tokens (consistent with fb_browser_route_blocked). */
 	int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, NULL);
 	if (auth_rc == -1) {
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (auth_rc == -2) {

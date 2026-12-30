@@ -167,7 +167,7 @@ static int ad_require_auth(const fb_host_api *host, const hw_app_http_req *req,
 		return 0;
 	}
 	if (rc == -1) {
-		fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 0;
 	}
 	fb_http_set_json(resp, 401, "{\"error\":\"Authentication required\"}");
@@ -312,7 +312,7 @@ static int handle_game_save_get(fb_mod_state *st, const hw_app_http_req *req,
 	               "FROM fracital_game_saves WHERE user_id = $1 AND game_key = $2 LIMIT 1",
 	               2, p, &res) != 0) {
 		fb_pg_result_free(&res);
-		fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (res.row_count == 0) {
@@ -401,7 +401,7 @@ static int handle_game_save_put(fb_mod_state *st, const hw_app_http_req *req,
 	               2, qp, &ores) != 0) {
 		fb_pg_result_free(&ores);
 		free(data_str);
-		fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (ores.row_count > 0) {
@@ -594,7 +594,7 @@ static int handle_history_backup_put(fb_mod_state *st, const hw_app_http_req *re
 		fb_pg_result_free(&chk);
 		free(visits_json);
 		free(tomb_json);
-		fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	int enabled = (chk.row_count > 0 && ad_bool(ad_cell(&chk, 0, 0)));

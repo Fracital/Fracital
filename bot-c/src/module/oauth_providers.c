@@ -439,7 +439,7 @@ static int verify_payload_b64url(const char *secret, const char *token, char *pa
 
 static void redirect_to_url(hw_app_http_resp *resp, const char *url) {
 	char hdr[HW_APP_MAX_HDR_LINE];
-	snprintf(hdr, sizeof(hdr), "Location: %s", url);
+	snprintf(hdr, sizeof(hdr), "Location: %.*s", (int)(sizeof(hdr) - 11), url);
 	(void)fb_http_add_header(resp, hdr);
 	(void)fb_http_add_header(resp, "Cache-Control: no-store");
 	resp->status = 302;
@@ -769,7 +769,7 @@ static int handle_social_start(fb_mod_state *st, const hw_app_http_req *req,
 		int auth_rc = fb_accounts_authenticate_cookie(st->host, req, &u, NULL);
 		if (auth_rc != 1) {
 			(void)fb_http_set_json(resp, auth_rc == -1 ? 503 : 401,
-			                       auth_rc == -1 ? "{\"message\":\"Accounts unavailable\"}"
+			                       auth_rc == -1 ? "{\"message\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}"
 			                                     : "{\"message\":\"Sign in to Fracital first\"}");
 			return 1;
 		}
@@ -1528,7 +1528,7 @@ static int handle_lastfm_refresh(fb_mod_state *st, const hw_app_http_req *req, h
 	int auth_rc = fb_accounts_authenticate_req(st->host, req, &u, NULL);
 	if (auth_rc != 1) {
 		(void)fb_http_set_json(resp, auth_rc == -1 ? 503 : 401,
-		                       auth_rc == -1 ? "{\"error\":\"Accounts unavailable\"}"
+		                       auth_rc == -1 ? "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}"
 		                                     : "{\"error\":\"Not signed in\"}");
 		return 1;
 	}
@@ -1540,7 +1540,7 @@ static int handle_lastfm_refresh(fb_mod_state *st, const hw_app_http_req *req, h
 	               "WHERE \"userId\" = $1 AND \"providerId\" = 'lastfm' LIMIT 1",
 	               1, p, &res) != 0) {
 		fb_pg_result_free(&res);
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (res.row_count == 0 || res.rows[0].col_count < 2 || !res.rows[0].cols[0] || !res.rows[0].cols[0][0]) {
@@ -1616,7 +1616,7 @@ static int handle_terbium_signin(fb_mod_state *st, const hw_app_http_req *req, h
 		if (auth_rc != 1) {
 			OPENSSL_cleanse(password, sizeof(password));
 			(void)fb_http_set_json(resp, auth_rc == -1 ? 503 : 401,
-			                       auth_rc == -1 ? "{\"message\":\"Accounts unavailable\"}"
+			                       auth_rc == -1 ? "{\"message\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}"
 			                                     : "{\"message\":\"Sign in to Fracital first\"}");
 			return 1;
 		}
@@ -1696,7 +1696,7 @@ static int handle_terbium_signin(fb_mod_state *st, const hw_app_http_req *req, h
 	char existing_uid[FB_ID_MAX] = { 0 };
 	int found_acct = find_account_user_id(st->host, "terbium", tb_id, existing_uid, sizeof(existing_uid));
 	if (found_acct < 0) {
-		(void)fb_http_set_json(resp, 503, "{\"message\":\"Accounts unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"message\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 
@@ -1728,7 +1728,7 @@ static int handle_terbium_signin(fb_mod_state *st, const hw_app_http_req *req, h
 		if (fb_pg_exec(st->host, "SELECT id FROM \"user\" WHERE lower(email) = $1 LIMIT 1",
 		               1, ep, &eres) != 0) {
 			fb_pg_result_free(&eres);
-			(void)fb_http_set_json(resp, 503, "{\"message\":\"Accounts unavailable\"}");
+			(void)fb_http_set_json(resp, 503, "{\"message\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 			return 1;
 		}
 		int email_taken = (eres.row_count > 0);

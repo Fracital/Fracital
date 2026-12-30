@@ -106,86 +106,7 @@ static const char *lg_cell(const hw_app_pg_result *res, size_t row, size_t col) 
 	return v ? v : "";
 }
 
-/* ---- Direct-host / cloak safety guard ---- */
-
-static int normalize_host(const char *raw, size_t raw_len, char *out, size_t cap) {
-	if (!raw || cap == 0) return 0;
-	while (raw_len > 0 && isspace((unsigned char)raw[0])) {
-		raw++;
-		raw_len--;
-	}
-	while (raw_len > 0 && isspace((unsigned char)raw[raw_len - 1])) {
-		raw_len--;
-	}
-	if (raw_len == 0) return 0;
-
-	/* Strip [ipv6]:port brackets or trailing :port */
-	if (raw[0] == '[') {
-		const char *rb = memchr(raw, ']', raw_len);
-		if (rb && rb > raw + 1) {
-			raw_len = (size_t)(rb - raw - 1);
-			raw++;
-		}
-	} else {
-		const char *colon = memchr(raw, ':', raw_len);
-		if (colon) raw_len = (size_t)(colon - raw);
-	}
-	while (raw_len > 0 && raw[raw_len - 1] == '.') {
-		raw_len--;
-	}
-	if (raw_len == 0 || raw_len >= cap) return 0;
-	for (size_t i = 0; i < raw_len; i++) {
-		out[i] = (char)tolower((unsigned char)raw[i]);
-	}
-	out[raw_len] = '\0';
-	return 1;
-}
-
-static int host_matches_domain_or_sub(const char *h, size_t hlen, const char *dom) {
-	size_t dlen = strlen(dom);
-	if (hlen == dlen && strcmp(h, dom) == 0) return 1;
-	if (hlen > dlen + 1 && h[hlen - dlen - 1] == '.' && strcmp(h + hlen - dlen, dom) == 0) {
-		return 1;
-	}
-	return 0;
-}
-
-static int is_direct_host(const hw_app_http_req *req) {
-	if (!req) return 0;
-	const char *raw = (req->host && req->host[0]) ? req->host : fb_http_get_header(req, "Host");
-	if (!raw || !raw[0]) return 0;
-
-	char h[256];
-	if (!normalize_host(raw, strlen(raw), h, sizeof(h))) return 0;
-	size_t hlen = strlen(h);
-
-	static const char *const k_direct_domains[] = {
-		"fracit.al",
-		"fracital.xyz",
-		"fracital.dev",
-		"fractial.dev",
-	};
-	for (size_t i = 0; i < sizeof(k_direct_domains) / sizeof(k_direct_domains[0]); i++) {
-		if (host_matches_domain_or_sub(h, hlen, k_direct_domains[i])) return 1;
-	}
-	if (strcmp(h, "localhost") == 0 || strcmp(h, "127.0.0.1") == 0) return 1;
-
-	const char *env_hosts = getenv("CLOAK_DIRECT_HOSTS");
-	if (env_hosts && env_hosts[0]) {
-		const char *p = env_hosts;
-		while (*p) {
-			const char *comma = strchr(p, ',');
-			size_t seg_len = comma ? (size_t)(comma - p) : strlen(p);
-			char eh[256];
-			if (normalize_host(p, seg_len, eh, sizeof(eh)) && strcmp(h, eh) == 0) {
-				return 1;
-			}
-			if (!comma) break;
-			p = comma + 1;
-		}
-	}
-	return 0;
-}
+/* Direct-host / cloak safety guard uses shared fb_is_direct_host() from feature_entry.c. */
 
 /* ---- Standalone HTML shell, CSS, and Legal Copy (matches src/server/legal.ts) ---- */
 
@@ -1049,7 +970,7 @@ int fb_legal_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_r
 	if (!is_privacy && !is_tos && !is_terms && !is_blog && !is_blog_post) return 0;
 
 	/* Critical cloak invariant: never reveal Fracital on decoy/unknown hosts. */
-	if (!is_direct_host(req)) return 0;
+	if (!fb_is_direct_host(req)) return 0;
 
 	if (is_terms) {
 		resp->status = 301;

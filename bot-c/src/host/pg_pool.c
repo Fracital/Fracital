@@ -189,6 +189,14 @@ static int pool_exec_params(void *impl, const char *sql, int nparams,
 			for (int r = 0; r < nrows; r++) {
 				out->rows[r].cols = calloc((size_t)ncols, sizeof(char *));
 				if (!out->rows[r].cols) {
+					for (int k = 0; k < r; k++) {
+						for (int c = 0; c < ncols; c++) free(out->rows[k].cols[c]);
+						free(out->rows[k].cols);
+					}
+					free(out->rows);
+					out->rows = NULL;
+					out->row_count = 0;
+					out->col_count = 0;
 					PQclear(res);
 					pool_release(p, slot, 0);
 					snprintf(out->err, sizeof(out->err), "out of memory");

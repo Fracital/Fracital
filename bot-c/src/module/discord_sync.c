@@ -170,7 +170,7 @@ static int role_array_contains(const char arr[][FB_ID_MAX], size_t count, const 
 static void role_array_add_unique(char arr[][FB_ID_MAX], size_t *count, size_t cap, const char *role_id) {
 	if (!role_id || !role_id[0] || !count || *count >= cap) return;
 	if (role_array_contains(arr, *count, role_id)) return;
-	snprintf(arr[*count], FB_ID_MAX, "%s", role_id);
+	snprintf(arr[*count], FB_ID_MAX, "%.*s", (int)(FB_ID_MAX - 1), role_id);
 	(*count)++;
 }
 

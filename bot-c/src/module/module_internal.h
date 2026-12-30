@@ -139,8 +139,17 @@ int fb_verify_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app_http_
 int fb_verify_allow_domain(fb_mod_state *st, const char *domain);
 
 /* Shared HTTP, JSON, and PG helpers (implemented in feature_entry.c). */
+int fb_pg_available(const fb_host_api *host);
 int fb_pg_exec(const fb_host_api *host, const char *sql, int nparams,
                const char *const *params, hw_app_pg_result *out);
+int fb_is_direct_host(const hw_app_http_req *req);
+int fb_api_crypto_client_negotiated(const hw_app_http_req *req);
+int fb_api_crypto_seal_json(const uint8_t seed[32], const uint8_t *pt, size_t pt_len,
+                            uint8_t **out_buf, size_t *out_len);
+int fb_api_crypto_open_json(const uint8_t seed[32], const uint8_t *frame, size_t frame_len,
+                            uint8_t **out_buf, size_t *out_len);
+void fb_announcements_cache_invalidate(void);
+void fb_api_shutdown(void);
 int fb_http_set_body(hw_app_http_resp *resp, const void *data, size_t len);
 int fb_http_set_json(hw_app_http_resp *resp, int status, const char *json);
 int fb_http_set_html(hw_app_http_resp *resp, int status, const char *html);

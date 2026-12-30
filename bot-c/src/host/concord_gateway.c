@@ -4,7 +4,8 @@
  * and Holt event forwarding.
  *
  * Links against Concord when compiled with -DFB_WITH_CONCORD=1.
- * Runs cleanly in offline/mock mode when DISCORD_BOT_TOKEN is unset.
+ * Runs cleanly in offline/mock mode when DISCORD_BOT_TOKEN is unset, and with
+ * only the WebSocket gateway disabled when built without Concord (REST stays live).
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -1331,8 +1332,15 @@ int fb_gateway_start(fb_concord_gateway *gw, char *err, size_t err_cap) {
 	gw->started = 1;
 	return 0;
 #else
-	set_err(err, err_cap, "built without FB_WITH_CONCORD=1; cannot connect live gateway");
-	return -1;
+	/* Built without Concord: only the Discord WebSocket shard gateway is disabled.
+	 * REST helpers (interaction replies, webhooks, command sync) and every HTTP
+	 * route keep working, so this is not a plugin init failure. */
+	gw->started = 1;
+	gw_log(gw, 2, "Concord not linked (FB_WITH_CONCORD=0); Discord WebSocket gateway disabled, "
+	       "REST helpers and HTTP routes remain active");
+	(void)err;
+	(void)err_cap;
+	return 0;
 #endif
 }
 

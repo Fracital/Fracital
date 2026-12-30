@@ -543,6 +543,28 @@ int main(void) {
 	assert(resp.status == 404);
 	free_resp(&resp);
 
+	/* 4j. Decoy-host invariant: /browser-auth MUST NOT serve on decoy hosts (returns 0). */
+	{
+		hw_app_http_req dreq;
+		memset(&dreq, 0, sizeof(dreq));
+		dreq.method = "GET";
+		dreq.path = "/browser-auth";
+		dreq.query = qs;
+		dreq.host = "catamounthealth.org";
+		dreq.client_ip = "203.0.113.10";
+		memset(&resp, 0, sizeof(resp));
+		assert(mod->on_http(st, &dreq, &resp) == 0);
+		free_resp(&resp);
+
+		const hw_app_header xfh[] = { { "X-Forwarded-Host", "coopsa.org" } };
+		dreq.host = "fracit.al";
+		dreq.headers = xfh;
+		dreq.header_count = 1;
+		memset(&resp, 0, sizeof(resp));
+		assert(mod->on_http(st, &dreq, &resp) == 0);
+		free_resp(&resp);
+	}
+
 	mod->destroy(st);
 	printf("test_browser_auth: ALL PASSED\n");
 	return 0;

@@ -188,7 +188,7 @@ static int require_auth(const fb_host_api *host, const hw_app_http_req *req,
 	int rc = fb_accounts_authenticate_req(host, req, u, NULL);
 	if (rc == 1) return 1;
 	if (rc == -2) fb_http_set_json(resp, 403, "{\"error\":\"This account has been banned\"}");
-	else if (rc == -1) fb_http_set_json(resp, 500, "{\"error\":\"Database error\"}");
+	else if (rc == -1) fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 	else fb_http_set_json(resp, 401, "{\"error\":\"Not signed in\"}");
 	return 0;
 }

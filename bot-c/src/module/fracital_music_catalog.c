@@ -533,12 +533,60 @@ const mj_val *mj_arr_get(const mj_val *v, size_t idx) {
 	return v->u.arr.items[idx];
 }
 
-/* ---- Binary-capable HTTP client ---- */
+/* ---- Binary-capable HTTP client (pooled libcurl IPv4 keepalive + test override) ---- */
+
+#define CURL_POOL_MAX 8
 
 static fb_music_http_fn g_http_override = NULL;
+static pthread_mutex_t g_curl_pool_mu = PTHREAD_MUTEX_INITIALIZER;
+static CURL *g_curl_pool[CURL_POOL_MAX];
+static size_t g_curl_pool_n = 0;
 
 void fb_music_set_http_client(fb_music_http_fn fn) {
 	g_http_override = fn;
+}
+
+int fb_music_has_http_override(void) {
+	return g_http_override != NULL;
+}
+
+static CURL *curl_pool_acquire(void) {
+	CURL *c = NULL;
+	pthread_mutex_lock(&g_curl_pool_mu);
+	if (g_curl_pool_n > 0) {
+		c = g_curl_pool[--g_curl_pool_n];
+	}
+	pthread_mutex_unlock(&g_curl_pool_mu);
+	if (c) {
+		curl_easy_reset(c);
+		return c;
+	}
+	return curl_easy_init();
+}
+
+static void curl_pool_release(CURL *c) {
+	if (!c) return;
+	if (!fb_music_is_shutting_down()) {
+		pthread_mutex_lock(&g_curl_pool_mu);
+		if (g_curl_pool_n < CURL_POOL_MAX) {
+			curl_easy_reset(c);
+			g_curl_pool[g_curl_pool_n++] = c;
+			pthread_mutex_unlock(&g_curl_pool_mu);
+			return;
+		}
+		pthread_mutex_unlock(&g_curl_pool_mu);
+	}
+	curl_easy_cleanup(c);
+}
+
+static void curl_pool_drain(void) {
+	pthread_mutex_lock(&g_curl_pool_mu);
+	for (size_t i = 0; i < g_curl_pool_n; i++) {
+		curl_easy_cleanup(g_curl_pool[i]);
+		g_curl_pool[i] = NULL;
+	}
+	g_curl_pool_n = 0;
+	pthread_mutex_unlock(&g_curl_pool_mu);
 }
 
 void fb_music_http_resp_free(fb_music_http_resp *r) {
@@ -590,6 +638,13 @@ static size_t curl_hdr_cb(char *buf, size_t size, size_t nitems, void *ud) {
 	                    line[copy - 1] == ' ' || line[copy - 1] == '\t')) {
 		line[--copy] = '\0';
 	}
+	/* Reset per-hop headers on redirect status lines so intermediate headers do not leak. */
+	if (strncmp(line, "HTTP/", 5) == 0) {
+		out->content_type[0] = '\0';
+		out->content_range[0] = '\0';
+		out->content_length = -1;
+		return len;
+	}
 	if (strncasecmp(line, "content-type:", 13) == 0) {
 		const char *v = line + 13;
 		while (*v == ' ' || *v == '\t') v++;
@@ -630,7 +685,7 @@ int fb_music_http_request(const char *method, const char *url,
 	}
 	if (fb_music_is_shutting_down()) return -1;
 
-	CURL *c = curl_easy_init();
+	CURL *c = curl_pool_acquire();
 	if (!c) return -1;
 
 	curl_buf_ctx ctx;
@@ -644,11 +699,16 @@ int fb_music_http_request(const char *method, const char *url,
 
 	curl_easy_setopt(c, CURLOPT_URL, url);
 	curl_easy_setopt(c, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+	curl_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L);
+	curl_easy_setopt(c, CURLOPT_TCP_KEEPIDLE, 30L);
+	curl_easy_setopt(c, CURLOPT_TCP_KEEPINTVL, 15L);
 	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
 	curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 8L);
+	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 5L);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout_sec > 0 ? (long)timeout_sec : 12L);
+	curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+	curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 10L);
 	curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, curl_write_cb);
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, &ctx);
@@ -672,7 +732,7 @@ int fb_music_http_request(const char *method, const char *url,
 	out->status = (int)code;
 
 	if (hdrs) curl_slist_free_all(hdrs);
-	curl_easy_cleanup(c);
+	curl_pool_release(c);
 
 	if (cc != CURLE_OK || ctx.overflow) {
 		free(ctx.data);
@@ -873,9 +933,9 @@ mj_val *fb_music_lastfm_call(const char *const *kv_pairs, size_t pair_count) {
 		m_sb_free(&url);
 		return NULL;
 	}
-	const char *hdrs[1] = { "Accept: application/json" };
+	const char *hdrs[2] = { "Accept: application/json", "User-Agent: Fracital/2.0" };
 	fb_music_http_resp hr;
-	int rc = fb_music_http_request("GET", url.data, hdrs, 1, NULL, 0, HTTP_JSON_MAX, 8, &hr);
+	int rc = fb_music_http_request("GET", url.data, hdrs, 2, NULL, 0, HTTP_JSON_MAX, 8, &hr);
 	m_sb_free(&url);
 	if (rc != 0 || hr.status < 200 || hr.status >= 300 || !hr.body) {
 		fb_music_http_resp_free(&hr);
@@ -939,11 +999,25 @@ typedef struct bio_slot {
 	int64_t at_sec;
 } bio_slot;
 
+typedef struct lfm_artist_slot {
+	int active;
+	char key[160];
+	int64_t listeners;
+	int64_t plays;
+	int64_t at_sec;
+	int64_t ttl_sec;
+} lfm_artist_slot;
+
+#define LFM_STAT_SLOTS     128
+#define LFM_STAT_TTL_SEC   (6LL * 60LL * 60LL)
+#define LFM_STAT_MISS_SEC  (30LL * 60LL)
+
 static pthread_mutex_t g_cat_mu = PTHREAD_MUTEX_INITIALIZER;
 static cat_cache_slot g_charts_cache;
 static cat_cache_slot g_info_cache[CAT_CACHE_SLOTS];
 static dz_artist_slot g_dz_artist_cache[CAT_CACHE_SLOTS];
 static bio_slot g_bio_cache[CAT_CACHE_SLOTS];
+static lfm_artist_slot g_lfm_artist_cache[LFM_STAT_SLOTS];
 
 static int64_t now_epoch_sec(void) {
 	return (int64_t)time(NULL);
@@ -1000,6 +1074,7 @@ static void cache_put_json(cat_cache_slot *slots, size_t nslots, const char *key
 }
 
 void fb_music_catalog_shutdown(void) {
+	curl_pool_drain();
 	pthread_mutex_lock(&g_cat_mu);
 	free(g_charts_cache.json);
 	memset(&g_charts_cache, 0, sizeof(g_charts_cache));
@@ -1011,6 +1086,9 @@ void fb_music_catalog_shutdown(void) {
 		free(g_bio_cache[i].bio);
 		g_bio_cache[i].bio = NULL;
 		g_bio_cache[i].active = 0;
+	}
+	for (size_t i = 0; i < LFM_STAT_SLOTS; i++) {
+		g_lfm_artist_cache[i].active = 0;
 	}
 	pthread_mutex_unlock(&g_cat_mu);
 }
@@ -1207,7 +1285,7 @@ static int has_any_phrase(const char *s, const char *const *phrases, size_t n) {
 static int is_junk_field(const char *query, const char *f1, const char *f2, const char *f3) {
 	static const char *const k_junk[] = {
 		"karaoke", "tribute", "originally performed", "in the style of",
-		"made famous", "cover version", "covered by", "8-bit", "8 bit",
+		"made famous", "cover version", "covered by", "8-bit", "8 bit", "8bit",
 		"ringtone", "lullaby version", "music box version", "workout remix"
 	};
 	size_t n = sizeof(k_junk) / sizeof(k_junk[0]);
@@ -1220,14 +1298,14 @@ static int is_cover_track(const char *query, const char *artist, const char *alb
 		"string quartet", "piano tribute", "piano dreamers", "piano cover",
 		"piano covers", "piano version", "lullaby", "lullabies", "rendition",
 		"renditions", "performs", "tribute", "music box", "rockabye",
-		"kidz bop", "8-bit", "8 bit", "midi", "karaoke",
+		"kidz bop", "8-bit", "8 bit", "8bit", "midi", "karaoke",
 		"in the style of", "made famous", "as made popular"
 	};
 	static const char *const k_cover_rel[] = {
 		"string quartet", "quartet", "orchestra", "piano tribute", "piano dreamers",
 		"piano cover", "piano covers", "piano version", "lullaby", "lullabies",
 		"rendition", "renditions", "performs", "tribute", "instrumental",
-		"instrumentals", "music box", "rockabye", "kidz bop", "8-bit", "8 bit",
+		"instrumentals", "music box", "rockabye", "kidz bop", "8-bit", "8 bit", "8bit",
 		"midi", "cover", "covers", "karaoke", "in the style of", "made famous",
 		"as made popular"
 	};
@@ -1567,7 +1645,7 @@ static int handle_charts(const hw_app_http_req *req, hw_app_http_resp *resp) {
 	int limit = 25;
 	if (fb_query_param(req->query, "limit", lim_s, sizeof(lim_s))) {
 		int v = atoi(lim_s);
-		if (v >= 1 && v <= 50) limit = v;
+		if (v >= 1) limit = v > 50 ? 50 : v;
 	}
 
 	int64_t now = now_epoch_sec();
@@ -1756,6 +1834,7 @@ static int handle_search(const hw_app_http_req *req, hw_app_http_resp *resp) {
 	size_t dz_cap = brief ? 8 : 25;
 	m_track *raw_tracks = calloc(it_song_n + dz_cap + 1, sizeof(m_track));
 	size_t raw_t_n = 0;
+	size_t it_parsed_n = 0;
 
 	if (raw_tracks) {
 		for (size_t i = 0; i < it_song_n; i++) {
@@ -1763,6 +1842,7 @@ static int handle_search(const hw_app_http_req *req, hw_app_http_resp *resp) {
 				raw_t_n++;
 			}
 		}
+		it_parsed_n = raw_t_n;
 		raw_t_n += dz_search_tracks(q, dz_cap, raw_tracks + raw_t_n, dz_cap);
 	}
 	mj_free(song_cat);
@@ -1794,7 +1874,7 @@ static int handle_search(const hw_app_http_req *req, hw_app_http_resp *resp) {
 		/* Brief search: derive up to 3 unique artists from iTunes tracks and enrich with Deezer PFPs. */
 		m_artist cand[32];
 		size_t cand_n = 0;
-		for (size_t i = 0; i < it_song_n && raw_tracks && cand_n < 32; i++) {
+		for (size_t i = 0; i < it_parsed_n && raw_tracks && cand_n < 32; i++) {
 			const m_track *tr = &raw_tracks[i];
 			if (!tr->artist_id[0] || !tr->artist[0]) continue;
 			char low[256];
@@ -2034,6 +2114,65 @@ static void wiki_artist_bio(const char *name, char *out, size_t cap) {
 		mj_free(root);
 	}
 
+	/* Last resort: Wikipedia search, accepting only a page titled after the artist. */
+	if (!out[0]) {
+		m_sb sq, surl;
+		m_sb_init(&sq, 128);
+		m_sb_appendf(&sq, "%s musician", name);
+		m_sb_init(&surl, 256);
+		m_sb_append(&surl, "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=");
+		m_sb_append_url_enc(&surl, sq.data ? sq.data : "");
+		m_sb_append(&surl, "&format=json&srlimit=3");
+		m_sb_free(&sq);
+		mj_val *sroot = surl.oom ? NULL : fetch_json_url(surl.data, hdrs, 2, 6);
+		m_sb_free(&surl);
+		if (sroot) {
+			char want_norm[160];
+			fb_music_norm_ascii(name, want_norm, sizeof(want_norm), 1);
+			const mj_val *sarr = mj_obj_get(mj_obj_get(sroot, "query"), "search");
+			for (size_t i = 0; i < mj_arr_len(sarr); i++) {
+				const char *stitle = mj_str(mj_obj_get(mj_arr_get(sarr, i), "title"), "");
+				if (!stitle[0]) continue;
+				char clean_t[256];
+				size_t ci = 0;
+				int in_p = 0;
+				for (const char *p = stitle; *p && ci + 1 < sizeof(clean_t); p++) {
+					if (*p == '(') { in_p++; continue; }
+					if (*p == ')' && in_p > 0) { in_p--; continue; }
+					if (!in_p) clean_t[ci++] = *p;
+				}
+				clean_t[ci] = '\0';
+				char got_norm[160];
+				fb_music_norm_ascii(clean_t, got_norm, sizeof(got_norm), 1);
+				if (strcmp(got_norm, want_norm) != 0) continue;
+
+				char cand[300];
+				snprintf(cand, sizeof(cand), "%s", stitle);
+				for (char *p = cand; *p; p++) if (*p == ' ') *p = '_';
+				m_sb url;
+				m_sb_init(&url, 256);
+				m_sb_append(&url, "https://en.wikipedia.org/api/rest_v1/page/summary/");
+				m_sb_append_url_enc(&url, cand);
+				m_sb_append(&url, "?redirect=true");
+				mj_val *root = url.oom ? NULL : fetch_json_url(url.data, hdrs, 2, 6);
+				m_sb_free(&url);
+				if (root) {
+					const char *type = mj_str(mj_obj_get(root, "type"), "");
+					const char *extract = mj_str(mj_obj_get(root, "extract"), "");
+					const char *desc = mj_str(mj_obj_get(root, "description"), "");
+					if (strcmp(type, "standard") == 0 && extract[0] &&
+					    has_any_phrase(desc, k_act_words, sizeof(k_act_words) / sizeof(k_act_words[0])) &&
+					    !has_any_phrase(desc, k_bad_words, sizeof(k_bad_words) / sizeof(k_bad_words[0]))) {
+						snprintf(out, cap, "%s", extract);
+					}
+					mj_free(root);
+				}
+				break;
+			}
+			mj_free(sroot);
+		}
+	}
+
 	pthread_mutex_lock(&g_cat_mu);
 	size_t slot = 0;
 	int64_t oldest = INT64_MAX;
@@ -2088,6 +2227,26 @@ static void lfm_artist_stats(const char *name, int64_t *listeners_out, int64_t *
 	*listeners_out = 0;
 	*plays_out = 0;
 	if (!name || !name[0] || !fb_music_has_lastfm_key(NULL, 0)) return;
+
+	char key[160];
+	snprintf(key, sizeof(key), "%.159s", name);
+	for (char *p = key; *p; p++) *p = (char)tolower((unsigned char)*p);
+	fb_music_trim(key);
+	if (!key[0]) return;
+
+	int64_t now = now_epoch_sec();
+	pthread_mutex_lock(&g_cat_mu);
+	for (size_t i = 0; i < LFM_STAT_SLOTS; i++) {
+		if (g_lfm_artist_cache[i].active && strcmp(g_lfm_artist_cache[i].key, key) == 0 &&
+		    now - g_lfm_artist_cache[i].at_sec < g_lfm_artist_cache[i].ttl_sec) {
+			*listeners_out = g_lfm_artist_cache[i].listeners;
+			*plays_out = g_lfm_artist_cache[i].plays;
+			pthread_mutex_unlock(&g_cat_mu);
+			return;
+		}
+	}
+	pthread_mutex_unlock(&g_cat_mu);
+
 	const char *kv[6] = { "method", "artist.getInfo", "artist", name, "autocorrect", "0" };
 	mj_val *root = fb_music_lastfm_call(kv, 3);
 	const mj_val *stats = mj_obj_get(mj_obj_get(root, "artist"), "stats");
@@ -2099,11 +2258,34 @@ static void lfm_artist_stats(const char *name, int64_t *listeners_out, int64_t *
 		stats = mj_obj_get(mj_obj_get(root, "artist"), "stats");
 		l = mj_i64(mj_obj_get(stats, "listeners"), 0);
 	}
+	int64_t p = 0;
 	if (l > 0) {
 		*listeners_out = l;
-		*plays_out = mj_i64(mj_obj_get(stats, "playcount"), 0);
+		p = mj_i64(mj_obj_get(stats, "playcount"), 0);
+		*plays_out = p;
 	}
 	mj_free(root);
+
+	pthread_mutex_lock(&g_cat_mu);
+	size_t slot = 0;
+	int64_t oldest = INT64_MAX;
+	for (size_t i = 0; i < LFM_STAT_SLOTS; i++) {
+		if (!g_lfm_artist_cache[i].active || strcmp(g_lfm_artist_cache[i].key, key) == 0) {
+			slot = i;
+			break;
+		}
+		if (g_lfm_artist_cache[i].at_sec < oldest) {
+			oldest = g_lfm_artist_cache[i].at_sec;
+			slot = i;
+		}
+	}
+	g_lfm_artist_cache[slot].active = 1;
+	snprintf(g_lfm_artist_cache[slot].key, sizeof(g_lfm_artist_cache[slot].key), "%s", key);
+	g_lfm_artist_cache[slot].listeners = l > 0 ? l : 0;
+	g_lfm_artist_cache[slot].plays = l > 0 ? p : 0;
+	g_lfm_artist_cache[slot].at_sec = now;
+	g_lfm_artist_cache[slot].ttl_sec = l > 0 ? LFM_STAT_TTL_SEC : LFM_STAT_MISS_SEC;
+	pthread_mutex_unlock(&g_cat_mu);
 }
 
 static int cmp_album_release_desc(const void *a, const void *b) {
@@ -2151,10 +2333,10 @@ static int handle_artist(const char *raw_id, int top_only, const hw_app_http_req
 
 	char artist_name[256];
 	snprintf(artist_name, sizeof(artist_name), "%s",
-	         mj_str(mj_obj_get(rec, "artistName"), "Unknown Artist"));
+	         mj_str(mj_obj_get(rec, "artistName"), "Unknown"));
 	const char *aname = artist_name;
 	int64_t rec_aid = mj_i64(mj_obj_get(rec, "artistId"), 0);
-	int known = (strcmp(aname, "Unknown Artist") != 0 && strcmp(aname, "Unknown") != 0);
+	int known = (strcmp(aname, "Unknown") != 0 && strcmp(aname, "Unknown Artist") != 0);
 
 	dz_artist_info dz;
 	memset(&dz, 0, sizeof(dz));
@@ -2226,6 +2408,12 @@ static int handle_artist(const char *raw_id, int top_only, const hw_app_http_req
 
 	int64_t main_l = 0, main_p = 0;
 	if (known) lfm_artist_stats(aname, &main_l, &main_p);
+	int64_t sim_listeners[10];
+	memset(sim_listeners, 0, sizeof(sim_listeners));
+	for (size_t i = 0; i < sim_n; i++) {
+		int64_t sp = 0;
+		lfm_artist_stats(similar[i].name, &sim_listeners[i], &sp);
+	}
 
 	/* Albums sorted by releaseDate descending */
 	size_t an = mj_arr_len(ares);
@@ -2267,6 +2455,7 @@ static int handle_artist(const char *raw_id, int top_only, const hw_app_http_req
 		m_sb_append(&out, ",\"picture\":");
 		m_sb_append_json_str(&out, similar[i].picture);
 		if (similar[i].fans > 0) m_sb_appendf(&out, ",\"fans\":%lld", (long long)similar[i].fans);
+		if (sim_listeners[i] > 0) m_sb_appendf(&out, ",\"listeners\":%lld", (long long)sim_listeners[i]);
 		m_sb_append(&out, "}");
 	}
 	m_sb_append(&out, "],\"tracks\":[");
@@ -2372,17 +2561,17 @@ static int handle_radio(const hw_app_http_req *req, hw_app_http_resp *resp) {
 	size_t reach = (size_t)llround(5.0 + v * 13.0);
 	if (reach > 18) reach = 18;
 
-	const char *hdrs[1] = { "Accept: application/json" };
-	char rurl[192];
-	snprintf(rurl, sizeof(rurl), "https://api.deezer.com/artist/%lld/related?limit=20", (long long)seed.id);
-	mj_val *rroot = fetch_json_url(rurl, hdrs, 1, 8);
-	const mj_val *rdata = mj_obj_get(rroot, "data");
-	size_t rn = mj_arr_len(rdata);
+	typedef struct sim_art_item {
+		char name[160];
+		int64_t dz_id;
+		double match;
+	} sim_art_item;
+	sim_art_item sim_arts[30];
+	size_t sim_art_n = 0;
 
 	radio_cand *pool = calloc(256, sizeof(radio_cand));
 	size_t pool_n = 0;
 	if (!pool) {
-		mj_free(rroot);
 		return fb_music_send_json_cached(resp, 500, "{\"error\":\"Out of memory\"}", NULL);
 	}
 
@@ -2399,19 +2588,115 @@ static int handle_radio(const hw_app_http_req *req, hw_app_http_resp *resp) {
 		pool_n++;
 	}
 
-	size_t sim_fetched = 0;
-	for (size_t i = 0; i < rn && sim_fetched < reach && pool_n < 256; i++) {
-		dz_artist_info rel;
-		parse_dz_artist_obj(mj_arr_get(rdata, i), &rel);
-		if (!rel.name[0] || rel.id <= 0) continue;
-		char rel_ak[160];
-		fb_music_norm_ascii(rel.name, rel_ak, sizeof(rel_ak), 0);
-		if (strcmp(rel_ak, seed_ak) == 0) continue;
-		double match = 1.0 - (double)i / (double)(rn > 0 ? rn : 1);
-		sim_fetched++;
+	/* Try Last.fm similar artists / tracks when LASTFM_API_KEY is configured. */
+	if (fb_music_has_lastfm_key(NULL, 0)) {
+		const char *kva[8] = { "method", "artist.getSimilar", "artist", seed.name, "limit", "30", "autocorrect", "1" };
+		mj_val *lfm_a = fb_music_lastfm_call(kva, 4);
+		const mj_val *sarr = mj_obj_get(mj_obj_get(lfm_a, "similarartists"), "artist");
+		if (sarr && sarr->kind == MJ_ARR) {
+			for (size_t i = 0; i < mj_arr_len(sarr) && sim_art_n < 30; i++) {
+				const mj_val *it = mj_arr_get(sarr, i);
+				const char *nm = mj_str(mj_obj_get(it, "name"), "");
+				if (!nm[0]) continue;
+				char ak[160];
+				fb_music_norm_ascii(nm, ak, sizeof(ak), 0);
+				if (strcmp(ak, seed_ak) == 0) continue;
+				snprintf(sim_arts[sim_art_n].name, sizeof(sim_arts[sim_art_n].name), "%s", nm);
+				sim_arts[sim_art_n].dz_id = 0;
+				sim_arts[sim_art_n].match = mj_num(mj_obj_get(it, "match"), 0.0);
+				sim_art_n++;
+			}
+		}
+		mj_free(lfm_a);
+
+		if (title[0]) {
+			const char *kvt[10] = { "method", "track.getSimilar", "artist", seed.name,
+			                        "track", title, "limit", "40", "autocorrect", "1" };
+			mj_val *lfm_t = fb_music_lastfm_call(kvt, 5);
+			const mj_val *tarr = mj_obj_get(mj_obj_get(lfm_t, "similartracks"), "track");
+			if (tarr && tarr->kind == MJ_ARR) {
+				double max_tm = 0.01;
+				for (size_t i = 0; i < mj_arr_len(tarr); i++) {
+					double m = mj_num(mj_obj_get(mj_arr_get(tarr, i), "match"), 0.0);
+					if (m > max_tm) max_tm = m;
+				}
+				for (size_t i = 0; i < mj_arr_len(tarr) && pool_n < 256; i++) {
+					const mj_val *it = mj_arr_get(tarr, i);
+					const char *tnm = mj_str(mj_obj_get(it, "name"), "");
+					const mj_val *ao = mj_obj_get(it, "artist");
+					const char *anm = (ao && ao->kind == MJ_STR) ? mj_str(ao, "") : mj_str(mj_obj_get(ao, "name"), "");
+					if (!tnm[0] || !anm[0] || is_not_a_song(tnm)) continue;
+					char sk[256];
+					make_song_key(tnm, anm, sk, sizeof(sk));
+					int dup = 0;
+					for (size_t k = 0; k < pool_n; k++) {
+						char sk2[256];
+						make_song_key(pool[k].track.title, pool[k].track.artist, sk2, sizeof(sk2));
+						if (strcmp(sk, sk2) == 0) { dup = 1; break; }
+					}
+					if (dup) continue;
+					double m = mj_num(mj_obj_get(it, "match"), 0.0);
+					m_track tr;
+					memset(&tr, 0, sizeof(tr));
+					/* Deterministic lfm- hex id from FNV-1a 64-bit hash of song key. */
+					uint64_t h = 14695981039346656037ULL;
+					for (const unsigned char *p = (const unsigned char *)sk; *p; p++) {
+						h ^= *p;
+						h *= 1099511628211ULL;
+					}
+					snprintf(tr.id, sizeof(tr.id), "lfm-%016llx", (unsigned long long)h);
+					snprintf(tr.title, sizeof(tr.title), "%s", tnm);
+					snprintf(tr.artist, sizeof(tr.artist), "%s", anm);
+					char ak[160];
+					fb_music_norm_ascii(anm, ak, sizeof(ak), 0);
+					pool[pool_n].track = tr;
+					pool[pool_n].score = 0.5 + 0.7 * (m / max_tm);
+					pool[pool_n].is_seed = (strcmp(ak, seed_ak) == 0);
+					pool_n++;
+				}
+			}
+			mj_free(lfm_t);
+		}
+	}
+
+	/* Fall back to Deezer's related-artists graph when Last.fm returned none. */
+	if (sim_art_n == 0) {
+		const char *hdrs[1] = { "Accept: application/json" };
+		char rurl[192];
+		snprintf(rurl, sizeof(rurl), "https://api.deezer.com/artist/%lld/related?limit=20", (long long)seed.id);
+		mj_val *rroot = fetch_json_url(rurl, hdrs, 1, 8);
+		const mj_val *rdata = mj_obj_get(rroot, "data");
+		size_t rn = mj_arr_len(rdata);
+		for (size_t i = 0; i < rn && sim_art_n < 30; i++) {
+			dz_artist_info rel;
+			parse_dz_artist_obj(mj_arr_get(rdata, i), &rel);
+			if (!rel.name[0] || rel.id <= 0) continue;
+			char rel_ak[160];
+			fb_music_norm_ascii(rel.name, rel_ak, sizeof(rel_ak), 0);
+			if (strcmp(rel_ak, seed_ak) == 0) continue;
+			snprintf(sim_arts[sim_art_n].name, sizeof(sim_arts[sim_art_n].name), "%s", rel.name);
+			sim_arts[sim_art_n].dz_id = rel.id;
+			sim_arts[sim_art_n].match = 1.0 - (double)i / (double)(rn > 0 ? rn : 1);
+			sim_art_n++;
+		}
+		mj_free(rroot);
+	}
+
+	size_t chosen_n = sim_art_n < reach ? sim_art_n : reach;
+	double max_art_match = 0.01;
+	for (size_t i = 0; i < chosen_n; i++) {
+		if (sim_arts[i].match > max_art_match) max_art_match = sim_arts[i].match;
+	}
+	for (size_t i = 0; i < chosen_n && pool_n < 256; i++) {
+		int64_t dz_id = sim_arts[i].dz_id;
+		if (dz_id <= 0) {
+			dz_artist_info dza;
+			if (dz_find_artist(sim_arts[i].name, &dza)) dz_id = dza.id;
+		}
+		if (dz_id <= 0) continue;
 
 		m_track rtop[10];
-		size_t rtop_n = dz_artist_top_tracks(rel.id, 10, rtop, 10);
+		size_t rtop_n = dz_artist_top_tracks(dz_id, 10, rtop, 10);
 		double tmax = 1.0;
 		for (size_t j = 0; j < rtop_n; j++) {
 			if (rtop[j].popularity > tmax) tmax = rtop[j].popularity;
@@ -2431,12 +2716,12 @@ static int handle_radio(const hw_app_http_req *req, hw_app_http_resp *resp) {
 			}
 			if (dup) continue;
 			pool[pool_n].track = rtop[j];
-			pool[pool_n].score = (title[0] ? 0.75 : 1.0) * match * (0.4 + 0.6 * (rtop[j].popularity / tmax));
+			pool[pool_n].score = (title[0] ? 0.75 : 1.0) * (sim_arts[i].match / max_art_match) *
+			                     (0.4 + 0.6 * (rtop[j].popularity / tmax));
 			pool[pool_n].is_seed = 0;
 			pool_n++;
 		}
 	}
-	mj_free(rroot);
 
 	m_track *picked = calloc((size_t)limit > 0 ? (size_t)limit : 1, sizeof(m_track));
 	int *used = calloc(pool_n > 0 ? pool_n : 1, sizeof(int));
@@ -2676,6 +2961,15 @@ static const char *classify_social_link(const char *url, const char *rel_type) {
 	return NULL;
 }
 
+static void append_lucene_quoted(m_sb *sb, const char *s) {
+	m_sb_append_n(sb, "\"", 1);
+	for (const char *p = s ? s : ""; *p; p++) {
+		if (*p == '\\' || *p == '"') m_sb_append_n(sb, "\\", 1);
+		m_sb_append_n(sb, p, 1);
+	}
+	m_sb_append_n(sb, "\"", 1);
+}
+
 static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *resp) {
 	char name[256] = { 0 };
 	if (!fb_query_param(req->query, "name", name, sizeof(name))) {
@@ -2707,17 +3001,6 @@ static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *re
 	mj_val *adb = url.oom ? NULL : fetch_json_url(url.data, mb_hdrs, 2, 8);
 	m_sb_free(&url);
 
-	m_sb_init(&url, 256);
-	m_sb_append(&url, "https://musicbrainz.org/ws/2/artist/?query=");
-	m_sb q;
-	m_sb_init(&q, 128);
-	m_sb_appendf(&q, "artist:\"%s\"", name);
-	m_sb_append_url_enc(&url, q.data ? q.data : "");
-	m_sb_free(&q);
-	m_sb_append(&url, "&limit=3&fmt=json");
-	mj_val *mb_search = url.oom ? NULL : fetch_json_url(url.data, mb_hdrs, 2, 8);
-	m_sb_free(&url);
-
 	const mj_val *adb_arr = mj_obj_get(adb, "artists");
 	const mj_val *adb_hit = NULL;
 	for (size_t i = 0; i < mj_arr_len(adb_arr); i++) {
@@ -2733,6 +3016,18 @@ static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *re
 	if (adb_mbid[0]) {
 		snprintf(mbid, sizeof(mbid), "%s", adb_mbid);
 	} else {
+		m_sb_init(&url, 256);
+		m_sb_append(&url, "https://musicbrainz.org/ws/2/artist/?query=");
+		m_sb q;
+		m_sb_init(&q, 128);
+		m_sb_append(&q, "artist:");
+		append_lucene_quoted(&q, name);
+		m_sb_append_url_enc(&url, q.data ? q.data : "");
+		m_sb_free(&q);
+		m_sb_append(&url, "&limit=3&fmt=json");
+		mj_val *mb_search = url.oom ? NULL : fetch_json_url(url.data, mb_hdrs, 2, 8);
+		m_sb_free(&url);
+
 		const mj_val *mba = mj_obj_get(mb_search, "artists");
 		for (size_t i = 0; i < mj_arr_len(mba); i++) {
 			const mj_val *a = mj_arr_get(mba, i);
@@ -2742,8 +3037,8 @@ static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *re
 				break;
 			}
 		}
+		mj_free(mb_search);
 	}
-	mj_free(mb_search);
 
 	mj_val *mb_artist = NULL;
 	if (mbid[0]) {
@@ -2758,11 +3053,16 @@ static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *re
 	};
 	char link_urls[12][512];
 	memset(link_urls, 0, sizeof(link_urls));
+	char wikidata_id[64] = { 0 };
 	const mj_val *rels = mj_obj_get(mb_artist, "relations");
 	for (size_t i = 0; i < mj_arr_len(rels); i++) {
 		const mj_val *r = mj_arr_get(rels, i);
 		const char *rurl = mj_str(mj_obj_get(mj_obj_get(r, "url"), "resource"), "");
 		const char *rtype = mj_str(mj_obj_get(r, "type"), "");
+		if (strcmp(rtype, "wikidata") == 0 && rurl[0]) {
+			const char *sl = strrchr(rurl, '/');
+			if (sl && sl[1]) snprintf(wikidata_id, sizeof(wikidata_id), "%s", sl + 1);
+		}
 		const char *kind = classify_social_link(rurl, rtype);
 		if (!kind) continue;
 		for (size_t k = 0; k < 12; k++) {
@@ -2794,6 +3094,33 @@ static int handle_artist_extras(const hw_app_http_req *req, hw_app_http_resp *re
 		}
 	}
 	mj_free(adb);
+
+	if (wikidata_id[0] && img_n < 8) {
+		char wd_url[256];
+		snprintf(wd_url, sizeof(wd_url),
+		         "https://www.wikidata.org/wiki/Special:EntityData/%s.json", wikidata_id);
+		mj_val *wd = fetch_json_url(wd_url, mb_hdrs, 2, 8);
+		const mj_val *ent = mj_obj_get(mj_obj_get(wd, "entities"), wikidata_id);
+		const mj_val *p18 = mj_obj_get(mj_obj_get(ent, "claims"), "P18");
+		const mj_val *dv = mj_obj_get(mj_obj_get(mj_arr_get(p18, 0), "mainsnak"), "datavalue");
+		const char *file = mj_str(mj_obj_get(dv, "value"), "");
+		if (file[0]) {
+			m_sb wu;
+			m_sb_init(&wu, 256);
+			m_sb_append(&wu, "https://commons.wikimedia.org/wiki/Special:FilePath/");
+			m_sb_append_url_enc(&wu, file);
+			m_sb_append(&wu, "?width=800");
+			if (!wu.oom && wu.data && wu.len < 512) {
+				int dup = 0;
+				for (size_t j = 0; j < img_n; j++) {
+					if (strcmp(images[j], wu.data) == 0) { dup = 1; break; }
+				}
+				if (!dup) snprintf(images[img_n++], 512, "%s", wu.data);
+			}
+			m_sb_free(&wu);
+		}
+		mj_free(wd);
+	}
 
 	m_sb out;
 	m_sb_init(&out, 1024);
@@ -2865,6 +3192,9 @@ static void clean_wiki_html(const char *raw, char *out, size_t cap) {
 		}
 	}
 	out[n] = '\0';
+	/* Strip trailing Last.fm license boilerplate. */
+	char *uc = strstr(out, "User-contributed text is available under");
+	if (uc) *uc = '\0';
 	fb_music_trim(out);
 }
 
@@ -2926,16 +3256,26 @@ static int handle_song_info(const hw_app_http_req *req, hw_app_http_resp *resp) 
 		mj_val *r = url.oom ? NULL : fetch_json_url(url.data, hdrs, 1, 8);
 		m_sb_free(&url);
 		const mj_val *arr = mj_obj_get(r, "results");
+		char na_pref[13];
+		snprintf(na_pref, sizeof(na_pref), "%.12s", na);
+		char fallback_rd[64] = { 0 };
 		for (size_t i = 0; i < mj_arr_len(arr); i++) {
 			const mj_val *it = mj_arr_get(arr, i);
 			if (strcmp(mj_str(mj_obj_get(it, "wrapperType"), ""), "track") != 0) continue;
-			char it_t[64];
+			char it_t[64], it_a[64];
 			fb_music_norm_ascii(mj_str(mj_obj_get(it, "trackName"), ""), it_t, sizeof(it_t), 0);
-			if (strcmp(it_t, nt) == 0) {
-				snprintf(release_date, sizeof(release_date), "%s",
-				         mj_str(mj_obj_get(it, "releaseDate"), ""));
-				if (release_date[0]) break;
+			if (strcmp(it_t, nt) != 0) continue;
+			const char *rd = mj_str(mj_obj_get(it, "releaseDate"), "");
+			if (!rd[0]) continue;
+			fb_music_norm_ascii(mj_str(mj_obj_get(it, "artistName"), ""), it_a, sizeof(it_a), 0);
+			if (na_pref[0] && strstr(it_a, na_pref) != NULL) {
+				snprintf(release_date, sizeof(release_date), "%s", rd);
+				break;
 			}
+			if (!fallback_rd[0]) snprintf(fallback_rd, sizeof(fallback_rd), "%s", rd);
+		}
+		if (!release_date[0] && fallback_rd[0]) {
+			snprintf(release_date, sizeof(release_date), "%s", fallback_rd);
 		}
 		mj_free(r);
 	}
@@ -3033,6 +3373,19 @@ static void add_credit(mb_credit_sec secs[5], const char *sec_title, const char 
 	}
 }
 
+static void cap_words(char *s) {
+	int start = 1;
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+		if (isalnum(c)) {
+			if (start) *s = (char)toupper(c);
+			start = 0;
+		} else {
+			start = 1;
+		}
+	}
+}
+
 static void collect_mb_rels(mb_credit_sec secs[5], const mj_val *rels) {
 	for (size_t i = 0; i < mj_arr_len(rels); i++) {
 		const mj_val *r = mj_arr_get(rels, i);
@@ -3040,22 +3393,66 @@ static void collect_mb_rels(mb_credit_sec secs[5], const mj_val *rels) {
 		if (strcmp(tt, "artist") == 0) {
 			const char *aname = mj_str(mj_obj_get(mj_obj_get(r, "artist"), "name"), "");
 			const char *rtype = mj_str(mj_obj_get(r, "type"), "");
+			const mj_val *attrs = mj_obj_get(r, "attributes");
+			size_t attr_n = mj_arr_len(attrs);
 			const char *sec = NULL;
+			char role_buf[64] = { 0 };
 			const char *role = NULL;
 			if (strcmp(rtype, "composer") == 0) { sec = "Written by"; role = "Composer"; }
 			else if (strcmp(rtype, "lyricist") == 0) { sec = "Written by"; role = "Lyricist"; }
 			else if (strcmp(rtype, "writer") == 0) { sec = "Written by"; role = "Songwriter"; }
 			else if (strcmp(rtype, "arranger") == 0) { sec = "Written by"; role = "Arranger"; }
-			else if (strcmp(rtype, "producer") == 0) { sec = "Produced by"; role = "Producer"; }
-			else if (strcmp(rtype, "programming") == 0) { sec = "Produced by"; role = "Programming"; }
+			else if (strcmp(rtype, "producer") == 0) {
+				sec = "Produced by";
+				role = "Producer";
+				for (size_t a = 0; a < attr_n; a++) {
+					const char *av = mj_str(mj_arr_get(attrs, a), "");
+					if (strcmp(av, "executive") == 0) { role = "Executive Producer"; break; }
+					if (strcmp(av, "co") == 0) { role = "Co-Producer"; }
+				}
+			} else if (strcmp(rtype, "programming") == 0) { sec = "Produced by"; role = "Programming"; }
 			else if (strcmp(rtype, "mix") == 0) { sec = "Engineering"; role = "Mixing Engineer"; }
 			else if (strcmp(rtype, "recording") == 0) { sec = "Engineering"; role = "Recording Engineer"; }
 			else if (strcmp(rtype, "mastering") == 0) { sec = "Engineering"; role = "Mastering Engineer"; }
 			else if (strcmp(rtype, "engineer") == 0 || strcmp(rtype, "audio") == 0 ||
 			         strcmp(rtype, "sound") == 0) { sec = "Engineering"; role = "Engineer"; }
-			else if (strcmp(rtype, "vocal") == 0) { sec = "Performers"; role = "Vocals"; }
-			else if (strcmp(rtype, "instrument") == 0) { sec = "Performers"; role = "Instruments"; }
-			else if (strcmp(rtype, "performer") == 0) { sec = "Performers"; role = "Performer"; }
+			else if (strcmp(rtype, "vocal") == 0) {
+				sec = "Performers";
+				const char *vattr = NULL;
+				for (size_t a = 0; a < attr_n; a++) {
+					const char *av = mj_str(mj_arr_get(attrs, a), "");
+					if (strstr(av, "vocal") != NULL) { vattr = av; break; }
+				}
+				if (vattr) {
+					snprintf(role_buf, sizeof(role_buf), "%s", vattr);
+				} else if (attr_n > 0) {
+					snprintf(role_buf, sizeof(role_buf), "%s vocals", mj_str(mj_arr_get(attrs, 0), ""));
+				} else {
+					snprintf(role_buf, sizeof(role_buf), "Vocals");
+				}
+				cap_words(role_buf);
+				role = role_buf;
+			} else if (strcmp(rtype, "instrument") == 0) {
+				sec = "Performers";
+				size_t pos = 0;
+				for (size_t a = 0; a < attr_n; a++) {
+					const char *av = mj_str(mj_arr_get(attrs, a), "");
+					if (!av[0] || strcmp(av, "additional") == 0 ||
+					    strcmp(av, "guest") == 0 || strcmp(av, "solo") == 0) continue;
+					if (pos > 0 && pos + 2 < sizeof(role_buf)) {
+						role_buf[pos++] = ',';
+						role_buf[pos++] = ' ';
+					}
+					size_t al = strlen(av);
+					if (pos + al >= sizeof(role_buf)) al = sizeof(role_buf) - 1 - pos;
+					memcpy(role_buf + pos, av, al);
+					pos += al;
+					role_buf[pos] = '\0';
+				}
+				if (pos == 0) snprintf(role_buf, sizeof(role_buf), "Instruments");
+				cap_words(role_buf);
+				role = role_buf;
+			} else if (strcmp(rtype, "performer") == 0) { sec = "Performers"; role = "Performer"; }
 			if (sec && role) add_credit(secs, sec, aname, role);
 		}
 		const mj_val *wrels = mj_obj_get(mj_obj_get(r, "work"), "relations");
@@ -3115,7 +3512,8 @@ static int handle_song_credits(const hw_app_http_req *req, hw_app_http_resp *res
 	snprintf(ckey, sizeof(ckey), "sc:%s|%s", na, nt);
 	char *cached = cache_get_json(g_info_cache, CAT_CACHE_SLOTS, ckey);
 	if (cached) {
-		fb_music_send_json_cached(resp, 200, cached, "public, max-age=3600");
+		int is_partial = (strstr(cached, "\"partial\":true") != NULL);
+		fb_music_send_json_cached(resp, 200, cached, is_partial ? "no-store" : "public, max-age=3600");
 		free(cached);
 		return 1;
 	}
@@ -3123,8 +3521,13 @@ static int handle_song_credits(const hw_app_http_req *req, hw_app_http_resp *res
 	const char *mb_hdrs[2] = { "User-Agent: " MUSIC_UA, "Accept: application/json" };
 	m_sb q, url;
 	m_sb_init(&q, 256);
-	m_sb_appendf(&q, "recording:\"%s\" AND artist:\"%s\" AND video:false AND NOT comment:live AND NOT comment:remix",
-	             title, artist);
+	m_sb_append(&q, "recording:");
+	append_lucene_quoted(&q, title);
+	m_sb_append(&q, " AND artist:");
+	append_lucene_quoted(&q, artist);
+	m_sb_append(&q, " AND video:false AND NOT comment:live AND NOT comment:mix"
+	                " AND NOT comment:remix AND NOT comment:acapella"
+	                " AND NOT comment:instrumental AND NOT comment:edit");
 	m_sb_init(&url, 384);
 	m_sb_append(&url, "https://musicbrainz.org/ws/2/recording?query=");
 	m_sb_append_url_enc(&url, q.data ? q.data : "");
@@ -3136,17 +3539,38 @@ static int handle_song_credits(const hw_app_http_req *req, hw_app_http_resp *res
 
 	int failed = (search == NULL);
 	const mj_val *recs = mj_obj_get(search, "recordings");
-	const char *best_id = NULL;
-	for (size_t i = 0; i < mj_arr_len(recs); i++) {
+	typedef struct mb_cand {
+		const char *id;
+		int has_disambig;
+		size_t rel_cnt;
+	} mb_cand;
+	mb_cand cands[8];
+	size_t cand_n = 0;
+	for (size_t i = 0; i < mj_arr_len(recs) && cand_n < 8; i++) {
 		const mj_val *r = mj_arr_get(recs, i);
 		if (mj_num(mj_obj_get(r, "score"), 0.0) < 80.0 || mj_bool(mj_obj_get(r, "video"), 0)) continue;
 		char rt[64];
 		fb_music_norm_ascii(mj_str(mj_obj_get(r, "title"), ""), rt, sizeof(rt), 0);
-		if (strcmp(rt, nt) == 0) {
-			best_id = mj_str(mj_obj_get(r, "id"), NULL);
-			break;
-		}
+		if (strcmp(rt, nt) != 0) continue;
+		const char *rid = mj_str(mj_obj_get(r, "id"), NULL);
+		if (!rid || !rid[0]) continue;
+		cands[cand_n].id = rid;
+		cands[cand_n].has_disambig = mj_str(mj_obj_get(r, "disambiguation"), "")[0] != '\0';
+		cands[cand_n].rel_cnt = mj_arr_len(mj_obj_get(r, "releases"));
+		cand_n++;
 	}
+	/* Sort: no disambiguation first, then most releases. */
+	for (size_t i = 1; i < cand_n; i++) {
+		mb_cand key = cands[i];
+		size_t j = i;
+		while (j > 0 && (cands[j - 1].has_disambig > key.has_disambig ||
+		                 (cands[j - 1].has_disambig == key.has_disambig && cands[j - 1].rel_cnt < key.rel_cnt))) {
+			cands[j] = cands[j - 1];
+			j--;
+		}
+		cands[j] = key;
+	}
+	if (cand_n > 3) cand_n = 3;
 
 	mb_credit_sec secs[5];
 	memset(secs, 0, sizeof(secs));
@@ -3156,22 +3580,35 @@ static int handle_song_credits(const hw_app_http_req *req, hw_app_http_resp *res
 	secs[3].title = "Engineering";
 	secs[4].title = "Performers";
 	char rec_url[128] = { 0 };
-	if (best_id && best_id[0]) {
+	size_t best_rel_total = 0;
+	int added_performers = 0;
+	for (size_t ci = 0; ci < cand_n; ci++) {
 		char full_url[256];
 		snprintf(full_url, sizeof(full_url),
 		         "https://musicbrainz.org/ws/2/recording/%s?inc=artist-credits+artist-rels+work-rels+work-level-rels&fmt=json",
-		         best_id);
+		         cands[ci].id);
 		mj_val *full = fetch_json_url(full_url, mb_hdrs, 2, 12);
 		if (full) {
-			snprintf(rec_url, sizeof(rec_url), "https://musicbrainz.org/recording/%s", best_id);
-			const mj_val *ac = mj_obj_get(full, "artist-credit");
-			for (size_t i = 0; i < mj_arr_len(ac); i++) {
-				const mj_val *c = mj_arr_get(ac, i);
-				const char *cname = mj_str(mj_obj_get(c, "name"), "");
-				if (!cname[0]) cname = mj_str(mj_obj_get(mj_obj_get(c, "artist"), "name"), "");
-				add_credit(secs, "Performed by", cname, NULL);
+			const mj_val *frels = mj_obj_get(full, "relations");
+			size_t rtotal = mj_arr_len(frels);
+			for (size_t ri = 0; ri < mj_arr_len(frels); ri++) {
+				rtotal += mj_arr_len(mj_obj_get(mj_obj_get(mj_arr_get(frels, ri), "work"), "relations"));
 			}
-			collect_mb_rels(secs, mj_obj_get(full, "relations"));
+			if (!rec_url[0] || rtotal > best_rel_total) {
+				best_rel_total = rtotal;
+				snprintf(rec_url, sizeof(rec_url), "https://musicbrainz.org/recording/%s", cands[ci].id);
+			}
+			if (!added_performers) {
+				const mj_val *ac = mj_obj_get(full, "artist-credit");
+				for (size_t i = 0; i < mj_arr_len(ac); i++) {
+					const mj_val *c = mj_arr_get(ac, i);
+					const char *cname = mj_str(mj_obj_get(c, "name"), "");
+					if (!cname[0]) cname = mj_str(mj_obj_get(mj_obj_get(c, "artist"), "name"), "");
+					add_credit(secs, "Performed by", cname, NULL);
+				}
+				added_performers = 1;
+			}
+			collect_mb_rels(secs, frels);
 			mj_free(full);
 		} else {
 			failed = 1;
@@ -3216,6 +3653,12 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 	}
 	(void)fb_query_param(req->query, "id", id, sizeof(id));
 	fb_music_trim(id);
+	char trk_s[16] = { 0 };
+	int want_tracks = 0;
+	if (fb_query_param(req->query, "tracks", trk_s, sizeof(trk_s))) {
+		want_tracks = atoi(trk_s);
+		if (want_tracks < 0) want_tracks = 0;
+	}
 
 	/* Strip trailing " - Single" / " - EP" */
 	char title[256];
@@ -3231,7 +3674,8 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 	snprintf(ckey, sizeof(ckey), "ai:%.50s|%.60s|%.60s", id, na, nt);
 	char *cached = cache_get_json(g_info_cache, CAT_CACHE_SLOTS, ckey);
 	if (cached) {
-		fb_music_send_json_cached(resp, 200, cached, "public, max-age=3600");
+		int is_partial = (strstr(cached, "\"partial\":true") != NULL);
+		fb_music_send_json_cached(resp, 200, cached, is_partial ? "no-store" : "public, max-age=3600");
 		free(cached);
 		return 1;
 	}
@@ -3271,7 +3715,10 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 	const char *mb_hdrs[2] = { "User-Agent: " MUSIC_UA, "Accept: application/json" };
 	m_sb mq, murl;
 	m_sb_init(&mq, 256);
-	m_sb_appendf(&mq, "release:\"%s\" AND artist:\"%s\"", title, artist);
+	m_sb_append(&mq, "release:");
+	append_lucene_quoted(&mq, title);
+	m_sb_append(&mq, " AND artist:");
+	append_lucene_quoted(&mq, artist);
 	m_sb_init(&murl, 384);
 	m_sb_append(&murl, "https://musicbrainz.org/ws/2/release?query=");
 	m_sb_append_url_enc(&murl, mq.data ? mq.data : "");
@@ -3282,15 +3729,22 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 
 	int failed = (mb_search == NULL);
 	const char *rel_id = NULL;
+	int best_official = -1;
+	int best_diff = INT32_MAX;
 	const mj_val *rels = mj_obj_get(mb_search, "releases");
 	for (size_t i = 0; i < mj_arr_len(rels); i++) {
 		const mj_val *r = mj_arr_get(rels, i);
 		if (mj_num(mj_obj_get(r, "score"), 0.0) < 85.0) continue;
 		char rt[64];
 		fb_music_norm_ascii(mj_str(mj_obj_get(r, "title"), ""), rt, sizeof(rt), 0);
-		if (strcmp(rt, nt) == 0) {
+		if (strcmp(rt, nt) != 0) continue;
+		int is_off = (strcmp(mj_str(mj_obj_get(r, "status"), ""), "Official") == 0);
+		int tc = (int)mj_i64(mj_obj_get(r, "track-count"), 0);
+		int diff = abs(tc - want_tracks);
+		if (is_off > best_official || (is_off == best_official && diff < best_diff)) {
+			best_official = is_off;
+			best_diff = diff;
 			rel_id = mj_str(mj_obj_get(r, "id"), NULL);
-			break;
 		}
 	}
 
@@ -3367,10 +3821,22 @@ static int handle_album_info(const hw_app_http_req *req, hw_app_http_resp *resp)
 		for (size_t i = 0; i < mj_arr_len(tags) && tag_n < 5; i++) {
 			const char *tname = mj_str(mj_obj_get(mj_arr_get(tags, i), "name"), "");
 			if (!tname[0] || strncasecmp(tname, "albums i own", 12) == 0 ||
-			    strcasecmp(tname, "seen live") == 0) continue;
+			    strncasecmp(tname, "album i own", 11) == 0 ||
+			    strncasecmp(tname, "seen live", 9) == 0 ||
+			    strncasecmp(tname, "favorite", 8) == 0 ||
+			    strncasecmp(tname, "favourite", 9) == 0) continue;
 			if (tag_n > 0) m_sb_append(&out, ",");
 			m_sb_append_json_str(&out, tname);
 			tag_n++;
+		}
+	} else if (tags && tags->kind == MJ_OBJ) {
+		const char *tname = mj_str(mj_obj_get(tags, "name"), "");
+		if (tname[0] && strncasecmp(tname, "albums i own", 12) != 0 &&
+		    strncasecmp(tname, "album i own", 11) != 0 &&
+		    strncasecmp(tname, "seen live", 9) != 0 &&
+		    strncasecmp(tname, "favorite", 8) != 0 &&
+		    strncasecmp(tname, "favourite", 9) != 0) {
+			m_sb_append_json_str(&out, tname);
 		}
 	}
 	m_sb_append(&out, "],\"credits\":");

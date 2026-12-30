@@ -1350,7 +1350,7 @@ static int handle_me_browser_tokens_get(fb_mod_state *st, const hw_app_http_req 
 	fb_account_user user;
 	int auth_rc = fb_accounts_authenticate_req(st->host, req, &user, NULL);
 	if (auth_rc == -1) {
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (auth_rc == -2) {
@@ -1416,7 +1416,7 @@ static int handle_me_browser_tokens_delete(fb_mod_state *st, const hw_app_http_r
 	fb_account_user user;
 	int auth_rc = fb_accounts_authenticate_req(st->host, req, &user, NULL);
 	if (auth_rc == -1) {
-		(void)fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		(void)fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 1;
 	}
 	if (auth_rc == -2) {
@@ -1467,6 +1467,8 @@ int fb_browser_auth_on_http(fb_mod_state *st, const hw_app_http_req *req, hw_app
 	const char *path = req->path;
 
 	if (strcmp(path, "/browser-auth") == 0) {
+		/* Critical cloak invariant: never reveal Fracital sign-in on decoy/unknown hosts. */
+		if (!fb_is_direct_host(req)) return 0;
 		if (strcasecmp(method, "GET") == 0) return handle_browser_auth_page(req, resp);
 		(void)fb_http_set_json(resp, 405, "{\"error\":\"Method not allowed\"}");
 		return 1;

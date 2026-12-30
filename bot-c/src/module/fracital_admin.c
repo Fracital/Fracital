@@ -253,6 +253,10 @@ static void make_slug_id(const char *title, const char *fallback, char *out, siz
 static int require_admin(const fb_host_api *host, const hw_app_http_req *req,
                          hw_app_http_resp *resp, fb_account_user *u) {
 	int rc = fb_accounts_authenticate_cookie(host, req, u, NULL);
+	if (rc == -1) {
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
+		return 0;
+	}
 	if (rc == -2) {
 		fb_http_set_json(resp, 403, "{\"error\":\"This account has been banned\"}");
 		return 0;
@@ -269,6 +273,7 @@ static int require_admin(const fb_host_api *host, const hw_app_http_req *req,
 }
 
 static void invalidate_announcements_cache(const fb_host_api *host) {
+	fb_announcements_cache_invalidate();
 	if (!host || !host->hw || !host->hw->redis || !host->hw->redis->ops) return;
 	if (host->hw->redis->ops->del) {
 		(void)host->hw->redis->ops->del(host->hw->redis->impl, FB_ANNOUNCEMENTS_CACHE_KEY);

@@ -93,12 +93,19 @@ typedef int (*fb_music_http_fn)(const char *method, const char *url,
                                 fb_music_http_resp *out);
 
 void fb_music_set_http_client(fb_music_http_fn fn);
+int fb_music_has_http_override(void);
 void fb_music_http_resp_free(fb_music_http_resp *r);
 int fb_music_http_request(const char *method, const char *url,
                           const char *const *headers, size_t header_count,
                           const char *body, size_t body_len,
                           size_t max_bytes, int timeout_sec,
                           fb_music_http_resp *out);
+
+typedef int (*fb_music_ytdlp_fn)(const char *const *argv, size_t argc,
+                                 char **stdout_out, size_t *stdout_len,
+                                 char *stderr_out, size_t stderr_cap,
+                                 int *exit_code_out);
+void fb_music_set_ytdlp_runner(fb_music_ytdlp_fn fn);
 
 int fb_music_is_shutting_down(void);
 

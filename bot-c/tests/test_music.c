@@ -301,6 +301,53 @@ static int resp_has_hdr_prefix(const hw_app_http_resp *r, const char *prefix) {
 	return 0;
 }
 
+static const char *resp_get_hdr_val(const hw_app_http_resp *r, const char *prefix) {
+	size_t n = strlen(prefix);
+	for (size_t i = 0; i < r->extra_header_count; i++) {
+		if (strncasecmp(r->extra_headers[i], prefix, n) == 0) {
+			const char *v = r->extra_headers[i] + n;
+			while (*v == ' ' || *v == '\t') v++;
+			return v;
+		}
+	}
+	return NULL;
+}
+
+static int g_ytdlp_calls = 0;
+static int g_ytdlp_saw_force_ipv4 = 0;
+static int g_ytdlp_saw_dashdash = 0;
+static int g_ytdlp_saw_scsearch = 0;
+
+static int mock_ytdlp_runner(const char *const *argv, size_t argc,
+                             char **stdout_out, size_t *stdout_len,
+                             char *stderr_out, size_t stderr_cap,
+                             int *exit_code_out) {
+	(void)stderr_out;
+	(void)stderr_cap;
+	g_ytdlp_calls++;
+	int has_ipv4 = 0, has_dd = 0, is_sc = 0;
+	for (size_t i = 0; i < argc; i++) {
+		if (strcmp(argv[i], "--force-ipv4") == 0) has_ipv4 = 1;
+		if (strcmp(argv[i], "--") == 0) has_dd = 1;
+		if (strncmp(argv[i], "scsearch5:", 10) == 0) is_sc = 1;
+	}
+	if (has_ipv4) g_ytdlp_saw_force_ipv4 = 1;
+	if (has_dd) g_ytdlp_saw_dashdash = 1;
+	if (is_sc) g_ytdlp_saw_scsearch = 1;
+
+	const char *json =
+		"{\"url\":\"https://cdn.example/audio?clen=64\",\"ext\":\"m4a\","
+		"\"protocol\":\"https\",\"duration\":200,\"filesize\":64,"
+		"\"http_headers\":{\"User-Agent\":\"yt-dlp-test/1.0\"}}\n";
+	size_t n = strlen(json);
+	*stdout_out = malloc(n + 1);
+	assert(*stdout_out != NULL);
+	memcpy(*stdout_out, json, n + 1);
+	*stdout_len = n;
+	if (exit_code_out) *exit_code_out = 0;
+	return 0;
+}
+
 int main(void) {
 	char tmpdir[128];
 	snprintf(tmpdir, sizeof(tmpdir), "/tmp/fracital-music-test-%d", (int)getpid());
@@ -330,11 +377,16 @@ int main(void) {
 
 	hw_app_http_resp resp;
 
-	/* 1. Health */
+	/* 1. Health (exact music-stream.ts schema) */
 	assert(do_http(mod, st, "GET", "/api/music/health", NULL, NULL, 0, &resp) == 1);
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "\"status\":\"ok\"") != NULL);
 	assert(strstr((const char *)resp.body, "\"lastfm\":true") != NULL);
+	assert(strstr((const char *)resp.body, "\"videos\":") != NULL);
+	assert(strstr((const char *)resp.body, "\"maxBytes\":") != NULL);
+	assert(strstr((const char *)resp.body, "\"hits\":{\"diskHits\":") != NULL);
+	assert(strstr((const char *)resp.body, "\"ytDlp\":") != NULL);
+	assert(strstr((const char *)resp.body, "\"youtubeBlocked\":false") != NULL);
 	free_resp(&resp);
 
 	/* 2. Charts preserve Apple RSS order (202 before 101) & 600x600bb artwork */
@@ -371,6 +423,7 @@ int main(void) {
 	assert(strstr((const char *)resp.body, "\"name\":\"Daft Punk\"") != NULL);
 	assert(strstr((const char *)resp.body, "\"listeners\":4000000") != NULL);
 	assert(strstr((const char *)resp.body, "\"similar\":[{\"name\":\"Justice\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"fans\":1200000,\"listeners\":4000000") != NULL);
 	free_resp(&resp);
 
 	assert(do_http(mod, st, "GET", "/api/music/artist/200/top", "limit=5", NULL, 0, &resp) == 1);
@@ -406,7 +459,7 @@ int main(void) {
 	assert(resp.body_len == 16 && memcmp(resp.body, g_m.audio_bytes, 16) == 0);
 	free_resp(&resp);
 
-	hw_app_header s_hdr[1] = { { "Range", "bytes=-16" } };
+	hw_app_header s_hdr[1] = { { "Range", "  BYTES=-16" } };
 	assert(do_http(mod, st, "GET", "/api/music/playback/98765",
 	               "title=One%20More%20Time&artist=Daft%20Punk&explicit=1&dur=321",
 	               s_hdr, 1, &resp) == 1);
@@ -422,7 +475,15 @@ int main(void) {
 	assert(resp.body_len == 0);
 	free_resp(&resp);
 
-	/* Force a full 200 GET on a distinct key to guarantee synchronous disk_put_bytes, then verify disk hit + 416 */
+	/* 11-digit numeric catalog ID must NOT collide with 11-char YouTube video ID */
+	assert(do_http(mod, st, "GET", "/api/music/playback/12345678901",
+	               "title=One%20More%20Time&artist=Daft%20Punk&explicit=1&dur=321",
+	               r_hdr, 1, &resp) == 1);
+	assert(resp.status == 206);
+	assert(resp.body_len == 16);
+	free_resp(&resp);
+
+	/* Force a full 200 GET on a distinct key to guarantee synchronous disk_put_bytes, then verify disk hit + If-Range + 416 */
 	assert(do_http(mod, st, "GET", "/api/music/playback/A2VpR8HahKc", NULL, NULL, 0, &resp) == 1);
 	assert(resp.status == 200);
 	assert(resp.body_len == 64);
@@ -433,12 +494,52 @@ int main(void) {
 	assert(resp.status == 206);
 	assert(g_m.cdn_fetches == fetches_before); /* Served straight from disk! */
 	assert(resp.body_len == 16);
+	const char *etag_val = resp_get_hdr_val(&resp, "ETag:");
+	assert(etag_val != NULL && etag_val[0] == '"');
+	char etag_copy[64];
+	snprintf(etag_copy, sizeof(etag_copy), "%s", etag_val);
+	free_resp(&resp);
+
+	/* Safari If-Range matching strong ETag -> 206 */
+	hw_app_header ifr_ok[2] = { { "Range", "bytes=0-15" }, { "If-Range", etag_copy } };
+	assert(do_http(mod, st, "GET", "/api/music/playback/A2VpR8HahKc", NULL, ifr_ok, 2, &resp) == 1);
+	assert(resp.status == 206);
+	assert(resp.body_len == 16);
+	free_resp(&resp);
+
+	/* Safari If-Range mismatched ETag -> 200 full representation */
+	hw_app_header ifr_bad[2] = { { "Range", "bytes=0-15" }, { "If-Range", "\"stale-etag\"" } };
+	assert(do_http(mod, st, "GET", "/api/music/playback/A2VpR8HahKc", NULL, ifr_bad, 2, &resp) == 1);
+	assert(resp.status == 200);
+	assert(resp.body_len == 64);
+	free_resp(&resp);
+
+	/* Safari If-Range weak ETag -> never matches per RFC 9110 §13.1.5 -> 200 full representation */
+	char weak_etag[72];
+	snprintf(weak_etag, sizeof(weak_etag), "W/%s", etag_copy);
+	hw_app_header ifr_weak[2] = { { "Range", "bytes=0-15" }, { "If-Range", weak_etag } };
+	assert(do_http(mod, st, "GET", "/api/music/playback/A2VpR8HahKc", NULL, ifr_weak, 2, &resp) == 1);
+	assert(resp.status == 200);
+	assert(resp.body_len == 64);
 	free_resp(&resp);
 
 	hw_app_header bad_hdr[1] = { { "Range", "bytes=999-1000" } };
 	assert(do_http(mod, st, "GET", "/api/music/playback/A2VpR8HahKc", NULL, bad_hdr, 1, &resp) == 1);
 	assert(resp.status == 416);
+	assert(resp_has_hdr_prefix(&resp, "Accept-Ranges: bytes"));
+	assert(resp_has_hdr_prefix(&resp, "Content-Range: bytes */64"));
 	free_resp(&resp);
+
+	/* yt-dlp execvp Tier 2 fallback (strict argv array, --force-ipv4, -- separator) */
+	fb_music_set_ytdlp_runner(mock_ytdlp_runner);
+	assert(do_http(mod, st, "GET", "/api/music/playback/FAILVIDEO11", NULL, r_hdr, 1, &resp) == 1);
+	assert(resp.status == 206);
+	assert(resp.body_len == 16);
+	assert(g_ytdlp_calls >= 1);
+	assert(g_ytdlp_saw_force_ipv4 == 1);
+	assert(g_ytdlp_saw_dashdash == 1);
+	free_resp(&resp);
+	fb_music_set_ytdlp_runner(NULL);
 
 	/* 6. Plays, Music Video, Artist Videos, Extras, Info, Credits */
 	assert(do_http(mod, st, "GET", "/api/music/plays", "title=One%20More%20Time&artist=Daft%20Punk", NULL, 0, &resp) == 1);
@@ -455,6 +556,8 @@ int main(void) {
 	assert(do_http(mod, st, "GET", "/api/music/artist-videos", "name=Daft%20Punk", NULL, 0, &resp) == 1);
 	assert(resp.status == 200);
 	assert(strstr((const char *)resp.body, "\"videoId\":\"FGBhQbmPwH8\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"title\":\"One More Time\"") != NULL);
+	assert(strstr((const char *)resp.body, "\"rawTitle\":\"Daft Punk - One More Time (Official Video)\"") != NULL);
 	free_resp(&resp);
 
 	assert(do_http(mod, st, "GET", "/api/music/artist-extras", "name=Daft%20Punk", NULL, 0, &resp) == 1);

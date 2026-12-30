@@ -220,7 +220,7 @@ static int require_auth(const fb_host_api *host, const hw_app_http_req *req,
 		return 0;
 	}
 	if (rc == -1) {
-		fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+		fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 		return 0;
 	}
 	fb_http_set_json(resp, 401, "{\"error\":\"Authentication required\"}");
@@ -439,6 +439,18 @@ static void ann_ram_store(const char *json, size_t len, uint64_t now_ms) {
 	g_ann_cache_json = copy;
 	g_ann_cache_ms = now_ms;
 	pthread_mutex_unlock(&g_ann_mu);
+}
+
+void fb_announcements_cache_invalidate(void) {
+	pthread_mutex_lock(&g_ann_mu);
+	free(g_ann_cache_json);
+	g_ann_cache_json = NULL;
+	g_ann_cache_ms = 0;
+	pthread_mutex_unlock(&g_ann_mu);
+}
+
+void fb_api_shutdown(void) {
+	fb_announcements_cache_invalidate();
 }
 
 static int handle_announcements_get(fb_mod_state *st, hw_app_http_resp *resp) {
@@ -1287,7 +1299,7 @@ static int handle_me_profile_patch(fb_mod_state *st, const hw_app_http_req *req,
 			               2, tp, &tres) != 0) {
 				fb_pg_result_free(&tres);
 				free(body);
-				fb_http_set_json(resp, 503, "{\"error\":\"Database unavailable\"}");
+				fb_http_set_json(resp, 503, "{\"error\":\"Accounts unavailable\",\"code\":\"accounts_unavailable\"}");
 				return 1;
 			}
 			int taken = (tres.row_count > 0);
@@ -2536,8 +2548,7 @@ static int handle_me_options_get(const hw_app_http_req *req, hw_app_http_resp *r
 	int redirect_ok = (!base || !base[0] || strcasecmp(base_host, req_host) == 0);
 
 	/* Advertise third-party providers whose credentials are configured in env. */
-	const char *sealed_hdr = fb_http_get_header(req, "x-fracital-seal");
-	int sealed = (sealed_hdr && sealed_hdr[0] != '\0');
+	int sealed = fb_api_crypto_client_negotiated(req);
 
 	char social_json[128] = "[";
 	size_t spos = 1;

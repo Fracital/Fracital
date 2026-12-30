@@ -16,6 +16,11 @@
 #include <strings.h>
 #include <time.h>
 
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
+
 /* ---- Shared utilities ---- */
 
 uint64_t fb_now_ms(const fb_host_api *host) {
@@ -36,19 +41,37 @@ int64_t fb_wall_sec(const fb_host_api *host) {
 
 void fb_random_hex(fb_mod_state *st, char *out, size_t nbytes) {
 	static const char hex[] = "0123456789abcdef";
-	pthread_mutex_lock(&st->mu);
-	uint64_t x = st->rng_state;
-	if (x == 0) x = (uint64_t)time(NULL) ^ (uintptr_t)st ^ 0x9e3779b97f4a7c15ULL;
-	for (size_t i = 0; i < nbytes; i++) {
-		x ^= x << 13;
-		x ^= x >> 7;
-		x ^= x << 17;
-		unsigned char b = (unsigned char)(x & 0xFF);
-		out[i * 2] = hex[b >> 4];
-		out[i * 2 + 1] = hex[b & 0x0F];
+	(void)st;
+	if (!out) return;
+	size_t done = 0;
+	unsigned char buf[64];
+	while (done < nbytes) {
+		size_t chunk = nbytes - done;
+		if (chunk > sizeof(buf)) chunk = sizeof(buf);
+		if (RAND_bytes(buf, (int)chunk) != 1) {
+			/* Fallback to /dev/urandom if OpenSSL CSPRNG ever reports failure. */
+			FILE *ur = fopen("/dev/urandom", "rb");
+			size_t got = ur ? fread(buf, 1, chunk, ur) : 0;
+			if (ur) fclose(ur);
+			if (got < chunk) {
+				struct timespec ts;
+				clock_gettime(CLOCK_REALTIME, &ts);
+				uint64_t mix = (uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 32) ^ (uintptr_t)out;
+				for (size_t k = got; k < chunk; k++) {
+					mix ^= mix << 13;
+					mix ^= mix >> 7;
+					mix ^= mix << 17;
+					buf[k] = (unsigned char)(mix & 0xFF);
+				}
+			}
+		}
+		for (size_t i = 0; i < chunk; i++) {
+			unsigned char b = buf[i];
+			out[(done + i) * 2] = hex[b >> 4];
+			out[(done + i) * 2 + 1] = hex[b & 0x0F];
+		}
+		done += chunk;
 	}
-	st->rng_state = x;
-	pthread_mutex_unlock(&st->mu);
 	out[nbytes * 2] = '\0';
 }
 
@@ -318,13 +341,436 @@ void fb_send_webhook_fmt(const fb_host_api *host, const fb_brand_cfg *brand, con
 
 /* ---- Shared PG, HTTP, and lightweight JSON helpers ---- */
 
+int fb_pg_available(const fb_host_api *host) {
+	return (host && host->hw && host->hw->pg && host->hw->pg->ops &&
+	        host->hw->pg->ops->exec_params) ? 1 : 0;
+}
+
 int fb_pg_exec(const fb_host_api *host, const char *sql, int nparams,
                const char *const *params, hw_app_pg_result *out) {
-	if (!host || !host->hw || !host->hw->pg || !host->hw->pg->ops || !host->hw->pg->ops->exec_params) {
+	if (!fb_pg_available(host)) {
 		if (out) memset(out, 0, sizeof(*out));
 		return -1;
 	}
 	return host->hw->pg->ops->exec_params(host->hw->pg->impl, sql, nparams, params, out);
+}
+
+/* ---- Direct-host / cloak safety guard ---- */
+
+static int normalize_host_val(const char *raw, size_t raw_len, char *out, size_t cap) {
+	if (!raw || cap == 0) return 0;
+	while (raw_len > 0 && isspace((unsigned char)raw[0])) {
+		raw++;
+		raw_len--;
+	}
+	while (raw_len > 0 && isspace((unsigned char)raw[raw_len - 1])) {
+		raw_len--;
+	}
+	if (raw_len == 0) return 0;
+
+	if (raw[0] == '[') {
+		const char *rb = memchr(raw, ']', raw_len);
+		if (rb && rb > raw + 1) {
+			raw_len = (size_t)(rb - raw - 1);
+			raw++;
+		}
+	} else {
+		const char *colon = memchr(raw, ':', raw_len);
+		if (colon) raw_len = (size_t)(colon - raw);
+	}
+	while (raw_len > 0 && raw[raw_len - 1] == '.') {
+		raw_len--;
+	}
+	if (raw_len == 0 || raw_len >= cap) return 0;
+	for (size_t i = 0; i < raw_len; i++) {
+		out[i] = (char)tolower((unsigned char)raw[i]);
+	}
+	out[raw_len] = '\0';
+	return 1;
+}
+
+static int host_matches_direct_domain(const char *h, size_t hlen, const char *dom) {
+	size_t dlen = strlen(dom);
+	if (hlen == dlen && strcmp(h, dom) == 0) return 1;
+	if (hlen > dlen + 1 && h[hlen - dlen - 1] == '.' && strcmp(h + hlen - dlen, dom) == 0) {
+		return 1;
+	}
+	return 0;
+}
+
+int fb_is_direct_host(const hw_app_http_req *req) {
+	if (!req) return 0;
+	const char *raw = fb_http_get_header(req, "X-Forwarded-Host");
+	if (!raw || !raw[0]) raw = (req->host && req->host[0]) ? req->host : fb_http_get_header(req, "Host");
+	if (!raw || !raw[0]) return 0;
+
+	/* Take first host if X-Forwarded-Host is comma-separated. */
+	const char *first_comma = strchr(raw, ',');
+	size_t raw_len = first_comma ? (size_t)(first_comma - raw) : strlen(raw);
+
+	char h[256];
+	if (!normalize_host_val(raw, raw_len, h, sizeof(h))) return 0;
+	size_t hlen = strlen(h);
+
+	static const char *const k_direct_domains[] = {
+		"fracit.al",
+		"fracital.xyz",
+		"fracital.dev",
+		"fractial.dev",
+	};
+	for (size_t i = 0; i < sizeof(k_direct_domains) / sizeof(k_direct_domains[0]); i++) {
+		if (host_matches_direct_domain(h, hlen, k_direct_domains[i])) return 1;
+	}
+	if (strcmp(h, "localhost") == 0 || strcmp(h, "127.0.0.1") == 0) return 1;
+
+	const char *env_hosts = getenv("CLOAK_DIRECT_HOSTS");
+	if (env_hosts && env_hosts[0]) {
+		const char *p = env_hosts;
+		while (*p) {
+			const char *comma = strchr(p, ',');
+			size_t seg_len = comma ? (size_t)(comma - p) : strlen(p);
+			char eh[256];
+			if (normalize_host_val(p, seg_len, eh, sizeof(eh)) && strcmp(h, eh) == 0) {
+				return 1;
+			}
+			if (!comma) break;
+			p = comma + 1;
+		}
+	}
+	return 0;
+}
+
+/* ---- API response sealing (x-frx-crypto: v1, matching src/server/api-crypto.ts) ---- */
+
+static int b64url_val(unsigned char c) {
+	if (c >= 'A' && c <= 'Z') return c - 'A';
+	if (c >= 'a' && c <= 'z') return 26 + (c - 'a');
+	if (c >= '0' && c <= '9') return 52 + (c - '0');
+	if (c == '-' || c == '+') return 62;
+	if (c == '_' || c == '/') return 63;
+	return -1;
+}
+
+static size_t b64url_encode_bytes(const uint8_t *src, size_t len, char *dst, size_t cap) {
+	static const char alpha[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+	size_t out = 0;
+	size_t i = 0;
+	for (; i + 3 <= len && out + 4 < cap; i += 3) {
+		uint32_t n = ((uint32_t)src[i] << 16) | ((uint32_t)src[i + 1] << 8) | src[i + 2];
+		dst[out++] = alpha[(n >> 18) & 63];
+		dst[out++] = alpha[(n >> 12) & 63];
+		dst[out++] = alpha[(n >> 6) & 63];
+		dst[out++] = alpha[n & 63];
+	}
+	size_t rem = len - i;
+	if (rem == 1 && out + 2 < cap) {
+		uint32_t n = (uint32_t)src[i] << 16;
+		dst[out++] = alpha[(n >> 18) & 63];
+		dst[out++] = alpha[(n >> 12) & 63];
+	} else if (rem == 2 && out + 3 < cap) {
+		uint32_t n = ((uint32_t)src[i] << 16) | ((uint32_t)src[i + 1] << 8);
+		dst[out++] = alpha[(n >> 18) & 63];
+		dst[out++] = alpha[(n >> 12) & 63];
+		dst[out++] = alpha[(n >> 6) & 63];
+	}
+	if (cap > 0) dst[out] = '\0';
+	return out;
+}
+
+static int decode_wcs_seed(const char *val, size_t val_len, uint8_t seed_out[32]) {
+	char clean[64];
+	size_t clen = 0;
+	for (size_t i = 0; i < val_len; i++) {
+		unsigned char c = (unsigned char)val[i];
+		if (b64url_val(c) >= 0) {
+			if (clen >= sizeof(clean)) return 0;
+			clean[clen++] = (char)c;
+		}
+	}
+	if (clen != 43) return 0; /* 32 bytes in base64url is always 43 chars without padding */
+	size_t o = 0;
+	size_t i = 0;
+	for (; i + 4 <= clen; i += 4) {
+		int a = b64url_val((unsigned char)clean[i]);
+		int b = b64url_val((unsigned char)clean[i + 1]);
+		int c = b64url_val((unsigned char)clean[i + 2]);
+		int d = b64url_val((unsigned char)clean[i + 3]);
+		if (a < 0 || b < 0 || c < 0 || d < 0) return 0;
+		uint32_t n = ((uint32_t)a << 18) | ((uint32_t)b << 12) | ((uint32_t)c << 6) | (uint32_t)d;
+		seed_out[o++] = (uint8_t)((n >> 16) & 0xFF);
+		seed_out[o++] = (uint8_t)((n >> 8) & 0xFF);
+		seed_out[o++] = (uint8_t)(n & 0xFF);
+	}
+	/* Remaining 3 chars -> 2 bytes (total 32 bytes). */
+	int a = b64url_val((unsigned char)clean[i]);
+	int b = b64url_val((unsigned char)clean[i + 1]);
+	int c = b64url_val((unsigned char)clean[i + 2]);
+	if (a < 0 || b < 0 || c < 0) return 0;
+	seed_out[o++] = (uint8_t)(((a << 2) | (b >> 4)) & 0xFF);
+	seed_out[o++] = (uint8_t)(((b << 4) | (c >> 2)) & 0xFF);
+	return (o == 32) ? 1 : 0;
+}
+
+static int seed_from_cookie_hdr(const hw_app_http_req *req, uint8_t seed_out[32]) {
+	const char *cookie = fb_http_get_header(req, "Cookie");
+	if (!cookie || !cookie[0]) return 0;
+	const char *p = cookie;
+	while (*p) {
+		while (*p == ' ' || *p == '\t' || *p == ';') p++;
+		if (!*p) break;
+		const char *semi = strchr(p, ';');
+		size_t seg_len = semi ? (size_t)(semi - p) : strlen(p);
+		const char *eq = memchr(p, '=', seg_len);
+		if (eq) {
+			size_t klen = (size_t)(eq - p);
+			while (klen > 0 && isspace((unsigned char)p[klen - 1])) klen--;
+			if (klen == 3 && memcmp(p, "wcs", 3) == 0) {
+				const char *v = eq + 1;
+				size_t vlen = seg_len - (size_t)(v - p);
+				while (vlen > 0 && isspace((unsigned char)*v)) { v++; vlen--; }
+				while (vlen > 0 && isspace((unsigned char)v[vlen - 1])) vlen--;
+				return decode_wcs_seed(v, vlen, seed_out);
+			}
+		}
+		if (!semi) break;
+		p = semi + 1;
+	}
+	return 0;
+}
+
+int fb_api_crypto_client_negotiated(const hw_app_http_req *req) {
+	const char *hdr = fb_http_get_header(req, "x-frx-crypto");
+	if (!hdr || !hdr[0]) return 0;
+	const char *p = hdr;
+	while (*p) {
+		while (*p == ' ' || *p == '\t' || *p == ',') p++;
+		if (!*p) break;
+		const char *comma = strchr(p, ',');
+		size_t len = comma ? (size_t)(comma - p) : strlen(p);
+		while (len > 0 && isspace((unsigned char)p[len - 1])) len--;
+		if (len == 2 && memcmp(p, "v1", 2) == 0) return 1;
+		if (!comma) break;
+		p = comma + 1;
+	}
+	return 0;
+}
+
+static uint32_t load_le32(const uint8_t *p) {
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void store_le32(uint8_t *p, uint32_t v) {
+	p[0] = (uint8_t)(v & 0xFF);
+	p[1] = (uint8_t)((v >> 8) & 0xFF);
+	p[2] = (uint8_t)((v >> 16) & 0xFF);
+	p[3] = (uint8_t)((v >> 24) & 0xFF);
+}
+
+static uint32_t rotl32(uint32_t v, int n) {
+	return (v << n) | (v >> (32 - n));
+}
+
+#define HCHACHA_QR(s, a, b, c, d) do { \
+	s[a] += s[b]; s[d] = rotl32(s[d] ^ s[a], 16); \
+	s[c] += s[d]; s[b] = rotl32(s[b] ^ s[c], 12); \
+	s[a] += s[b]; s[d] = rotl32(s[d] ^ s[a], 8);  \
+	s[c] += s[d]; s[b] = rotl32(s[b] ^ s[c], 7);  \
+} while (0)
+
+static void hchacha20_subkey(const uint8_t key[32], const uint8_t nonce16[16], uint8_t out[32]) {
+	uint32_t s[16];
+	s[0] = 0x61707865U;
+	s[1] = 0x3320646eU;
+	s[2] = 0x79622d32U;
+	s[3] = 0x6b206574U;
+	for (int i = 0; i < 8; i++) s[4 + i] = load_le32(key + i * 4);
+	for (int i = 0; i < 4; i++) s[12 + i] = load_le32(nonce16 + i * 4);
+
+	for (int r = 0; r < 10; r++) {
+		HCHACHA_QR(s, 0, 4, 8, 12);
+		HCHACHA_QR(s, 1, 5, 9, 13);
+		HCHACHA_QR(s, 2, 6, 10, 14);
+		HCHACHA_QR(s, 3, 7, 11, 15);
+		HCHACHA_QR(s, 0, 5, 10, 15);
+		HCHACHA_QR(s, 1, 6, 11, 12);
+		HCHACHA_QR(s, 2, 7, 8, 13);
+		HCHACHA_QR(s, 3, 4, 9, 14);
+	}
+	for (int i = 0; i < 4; i++) store_le32(out + i * 4, s[i]);
+	for (int i = 0; i < 4; i++) store_le32(out + 16 + i * 4, s[12 + i]);
+	OPENSSL_cleanse(s, sizeof(s));
+}
+
+static int derive_api_res_key(const uint8_t seed[32], uint8_t key_res[32]) {
+	static const char salt[] = "frx-api-cloak/v1";
+	static const uint8_t info_res[4] = { 'r', 'e', 's', 0x01 };
+	uint8_t master[EVP_MAX_MD_SIZE];
+	unsigned int mlen = 0;
+	if (!HMAC(EVP_sha256(), salt, 16, seed, 32, master, &mlen) || mlen != 32) {
+		return -1;
+	}
+	uint8_t out[EVP_MAX_MD_SIZE];
+	unsigned int olen = 0;
+	int ok = (HMAC(EVP_sha256(), master, 32, info_res, sizeof(info_res), out, &olen) != NULL && olen == 32);
+	OPENSSL_cleanse(master, sizeof(master));
+	if (!ok) return -1;
+	memcpy(key_res, out, 32);
+	OPENSSL_cleanse(out, sizeof(out));
+	return 0;
+}
+
+int fb_api_crypto_seal_json(const uint8_t seed[32], const uint8_t *pt, size_t pt_len,
+                            uint8_t **out_buf, size_t *out_len) {
+	if (!seed || (!pt && pt_len > 0) || !out_buf || !out_len) return -1;
+	*out_buf = NULL;
+	*out_len = 0;
+
+	uint8_t key_res[32];
+	if (derive_api_res_key(seed, key_res) != 0) return -1;
+
+	uint8_t nonce[24];
+	if (RAND_bytes(nonce, (int)sizeof(nonce)) != 1) {
+		OPENSSL_cleanse(key_res, sizeof(key_res));
+		return -1;
+	}
+
+	uint8_t subkey[32];
+	hchacha20_subkey(key_res, nonce, subkey);
+	OPENSSL_cleanse(key_res, sizeof(key_res));
+
+	uint8_t ietf_nonce[12];
+	memset(ietf_nonce, 0, 4);
+	memcpy(ietf_nonce + 4, nonce + 16, 8);
+
+	size_t total = 24 + pt_len + 16;
+	uint8_t *frame = malloc(total);
+	if (!frame) {
+		OPENSSL_cleanse(subkey, sizeof(subkey));
+		return -1;
+	}
+	memcpy(frame, nonce, 24);
+
+	EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+	int ok = 0;
+	int len1 = 0, len2 = 0;
+	if (ctx &&
+	    EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, NULL, NULL) == 1 &&
+	    EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, 12, NULL) == 1 &&
+	    EVP_EncryptInit_ex(ctx, NULL, NULL, subkey, ietf_nonce) == 1 &&
+	    (pt_len == 0 || EVP_EncryptUpdate(ctx, frame + 24, &len1, pt, (int)pt_len) == 1) &&
+	    EVP_EncryptFinal_ex(ctx, frame + 24 + len1, &len2) == 1 &&
+	    (size_t)(len1 + len2) == pt_len &&
+	    EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, 16, frame + 24 + pt_len) == 1) {
+		ok = 1;
+	}
+	if (ctx) EVP_CIPHER_CTX_free(ctx);
+	OPENSSL_cleanse(subkey, sizeof(subkey));
+
+	if (!ok) {
+		free(frame);
+		return -1;
+	}
+	*out_buf = frame;
+	*out_len = total;
+	return 0;
+}
+
+int fb_api_crypto_open_json(const uint8_t seed[32], const uint8_t *frame, size_t frame_len,
+                            uint8_t **out_buf, size_t *out_len) {
+	if (!seed || !frame || frame_len < 40 || !out_buf || !out_len) return -1;
+	*out_buf = NULL;
+	*out_len = 0;
+
+	uint8_t key_res[32];
+	if (derive_api_res_key(seed, key_res) != 0) return -1;
+
+	uint8_t subkey[32];
+	hchacha20_subkey(key_res, frame, subkey);
+	OPENSSL_cleanse(key_res, sizeof(key_res));
+
+	uint8_t ietf_nonce[12];
+	memset(ietf_nonce, 0, 4);
+	memcpy(ietf_nonce + 4, frame + 16, 8);
+
+	size_t pt_len = frame_len - 40;
+	uint8_t *pt = malloc(pt_len + 1);
+	if (!pt) {
+		OPENSSL_cleanse(subkey, sizeof(subkey));
+		return -1;
+	}
+
+	EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+	int ok = 0;
+	int len1 = 0, len2 = 0;
+	if (ctx &&
+	    EVP_DecryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, NULL, NULL) == 1 &&
+	    EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, 12, NULL) == 1 &&
+	    EVP_DecryptInit_ex(ctx, NULL, NULL, subkey, ietf_nonce) == 1 &&
+	    (pt_len == 0 || EVP_DecryptUpdate(ctx, pt, &len1, frame + 24, (int)pt_len) == 1) &&
+	    EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, 16, (void *)(frame + 24 + pt_len)) == 1 &&
+	    EVP_DecryptFinal_ex(ctx, pt + len1, &len2) == 1 &&
+	    (size_t)(len1 + len2) == pt_len) {
+		ok = 1;
+	}
+	if (ctx) EVP_CIPHER_CTX_free(ctx);
+	OPENSSL_cleanse(subkey, sizeof(subkey));
+
+	if (!ok) {
+		free(pt);
+		return -1;
+	}
+	pt[pt_len] = '\0';
+	*out_buf = pt;
+	*out_len = pt_len;
+	return 0;
+}
+
+static void http_set_or_replace_header(hw_app_http_resp *resp, const char *name_colon, const char *full_line) {
+	if (!resp || !name_colon || !full_line) return;
+	size_t nlen = strlen(name_colon);
+	for (size_t i = 0; i < resp->extra_header_count; i++) {
+		if (strncasecmp(resp->extra_headers[i], name_colon, nlen) == 0) {
+			snprintf(resp->extra_headers[i], HW_APP_MAX_HDR_LINE, "%s", full_line);
+			return;
+		}
+	}
+	(void)fb_http_add_header(resp, full_line);
+}
+
+static void apply_api_crypto_sealing(const hw_app_http_req *req, hw_app_http_resp *resp) {
+	if (!req || !resp || !req->path) return;
+	if (strncmp(req->path, "/api/", 5) != 0 && strcmp(req->path, "/api") != 0) return;
+
+	uint8_t seed[32];
+	int had_seed = seed_from_cookie_hdr(req, seed);
+	if (!had_seed) {
+		if (RAND_bytes(seed, (int)sizeof(seed)) != 1) return;
+		char b64[64];
+		b64url_encode_bytes(seed, 32, b64, sizeof(b64));
+		const char *xfp = fb_http_get_header(req, "X-Forwarded-Proto");
+		int is_https = (xfp && strcasecmp(xfp, "https") == 0);
+		char cookie_hdr[160];
+		snprintf(cookie_hdr, sizeof(cookie_hdr), "Set-Cookie: wcs=%s; Path=/; SameSite=Lax%s",
+		         b64, is_https ? "; Secure" : "");
+		(void)fb_http_add_header(resp, cookie_hdr);
+	}
+
+	if (!fb_api_crypto_client_negotiated(req)) return;
+	if (strstr(resp->content_type, "application/json") == NULL) return;
+
+	uint8_t *frame = NULL;
+	size_t frame_len = 0;
+	if (fb_api_crypto_seal_json(seed, resp->body ? resp->body : (const uint8_t *)"",
+	                            resp->body_len, &frame, &frame_len) != 0) {
+		return;
+	}
+	if (fb_http_set_body(resp, frame, frame_len) == 0) {
+		snprintf(resp->content_type, sizeof(resp->content_type), "application/frx-sealed");
+		http_set_or_replace_header(resp, "x-frx-crypto:", "x-frx-crypto: v1");
+		http_set_or_replace_header(resp, "Vary:", "Vary: x-frx-crypto");
+		http_set_or_replace_header(resp, "Cache-Control:", "Cache-Control: private, no-store");
+	}
+	free(frame);
 }
 
 int fb_http_set_body(hw_app_http_resp *resp, const void *data, size_t len) {
@@ -1123,31 +1569,24 @@ static int mod_on_http(void *state, const hw_app_http_req *req, hw_app_http_resp
 	fb_mod_state *st = state;
 	if (!st || !req || !resp) return -1;
 	int rc = fb_browser_auth_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_accounts_on_me(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_accounts_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_discord_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_api_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_verify_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_legal_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	rc = fb_links_on_http(st, req, resp);
-	if (rc != 0) return rc;
+	if (rc == 0) rc = fb_accounts_on_me(st, req, resp);
+	if (rc == 0) rc = fb_accounts_on_http(st, req, resp);
+	if (rc == 0) rc = fb_discord_on_http(st, req, resp);
+	if (rc == 0) rc = fb_api_on_http(st, req, resp);
+	if (rc == 0) rc = fb_verify_on_http(st, req, resp);
+	if (rc == 0) rc = fb_legal_on_http(st, req, resp);
+	if (rc == 0) rc = fb_links_on_http(st, req, resp);
 	/* Never let unhandled /api/ requests fall through to vite-spa index.html. */
-	if (req->path &&
+	if (rc == 0 && req->path &&
 	    (strncmp(req->path, "/api/", 5) == 0 || strcmp(req->path, "/api") == 0) &&
 	    !is_holt_owned_api_path(req)) {
 		fb_http_set_json(resp, 404, "{\"error\":\"Not found\"}");
-		return 1;
+		rc = 1;
 	}
-	rc = fb_cloak_on_http(st, req, resp);
-	if (rc != 0) return rc;
-	return 0;
+	if (rc > 0) {
+		apply_api_crypto_sealing(req, resp);
+	}
+	return rc;
 }
 
 static int mod_allow_domain(void *state, const char *domain) {
@@ -1161,6 +1600,7 @@ static void mod_destroy(void *state) {
 	if (!st) return;
 	fb_discord_bot_shutdown();
 	fb_music_shutdown();
+	fb_api_shutdown();
 	pthread_mutex_destroy(&st->mu);
 	free(st);
 }

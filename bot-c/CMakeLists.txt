@@ -12,12 +12,47 @@ find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(PostgreSQL QUIET)
 
-set(HOLYWISP_INCLUDE_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../holyWisp/include"
-    CACHE PATH "Path to holyWisp include directory")
+# holyWisp headers (holywisp/app.h): default to the sibling checkout, falling
+# back to $HOLYWISP_INCLUDE_DIR / a nearby checkout when that is absent.
+set(_hw_inc_default "")
+foreach(_cand
+        "$ENV{HOLYWISP_INCLUDE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../holyWisp/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../holyWisp/include"
+        "/home/user/src/holyWisp/include")
+    if(_cand AND EXISTS "${_cand}/holywisp/app.h")
+        get_filename_component(_hw_inc_default "${_cand}" ABSOLUTE)
+        break()
+    endif()
+endforeach()
+set(HOLYWISP_INCLUDE_DIR "${_hw_inc_default}"
+    CACHE PATH "Path to holyWisp include directory (must contain holywisp/app.h)")
+if(NOT EXISTS "${HOLYWISP_INCLUDE_DIR}/holywisp/app.h")
+    message(FATAL_ERROR "HOLYWISP_INCLUDE_DIR='${HOLYWISP_INCLUDE_DIR}' does not contain holywisp/app.h; "
+                        "pass -DHOLYWISP_INCLUDE_DIR=/path/to/holyWisp/include")
+endif()
 
+# Concord (Discord WebSocket shard gateway). Auto-enabled ONLY when the static
+# library is present; otherwise the plugin builds with FB_WITH_CONCORD=0 and only
+# the WebSocket gateway is disabled (REST helpers and all HTTP routes still work).
 set(CONCORD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/concord")
 set(CONCORD_LIB "${CONCORD_DIR}/lib/libdiscord.a")
+if(EXISTS "${CONCORD_LIB}")
+    set(_fb_concord_default 1)
+else()
+    set(_fb_concord_default 0)
+endif()
+set(FB_WITH_CONCORD ${_fb_concord_default} CACHE STRING "Link Concord (1) or disable the WS gateway (0)")
+if(FB_WITH_CONCORD AND NOT EXISTS "${CONCORD_LIB}")
+    message(FATAL_ERROR "FB_WITH_CONCORD=1 but ${CONCORD_LIB} does not exist")
+endif()
+message(STATUS "fracital bot: FB_WITH_CONCORD=${FB_WITH_CONCORD}")
+
+option(FB_SANITIZE "Build bot-c with ASan+UBSan" OFF)
+if(FB_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
 
 set(FB_COMMON_CFLAGS -std=c11 -Wall -Wextra -Werror -fPIC)
 
@@ -37,21 +72,22 @@ set_target_properties(hw_fracital_bot PROPERTIES
 )
 
 target_compile_options(hw_fracital_bot PRIVATE ${FB_COMMON_CFLAGS})
-target_compile_definitions(hw_fracital_bot PRIVATE FB_WITH_CONCORD=1)
-
 target_include_directories(hw_fracital_bot
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${HOLYWISP_INCLUDE_DIR}"
-    PRIVATE
+)
+if(FB_WITH_CONCORD)
+    target_compile_definitions(hw_fracital_bot PRIVATE FB_WITH_CONCORD=1)
+    target_include_directories(hw_fracital_bot PRIVATE
         "${CONCORD_DIR}/include"
         "${CONCORD_DIR}/core"
-        "${CONCORD_DIR}/gencodecs"
-)
+        "${CONCORD_DIR}/gencodecs")
+    target_link_libraries(hw_fracital_bot PRIVATE "${CONCORD_LIB}")
+endif()
 
 target_link_libraries(hw_fracital_bot
     PRIVATE
-        "${CONCORD_LIB}"
         CURL::libcurl
         OpenSSL::Crypto
         Threads::Threads

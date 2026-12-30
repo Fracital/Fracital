@@ -1541,6 +1541,110 @@ int main(void) {
 	assert(strstr((const char *)resp.body, "\"promo\":null") != NULL);
 	free_resp(&resp);
 
+	/* 22. x-frx-crypto: v1 sealing cross-language vector & HTTP middleware test. */
+	{
+		/* Exact frame produced by src/libs/api-crypto-codec.ts for seed[i]=(i*7+3)&0xff. */
+		uint8_t ts_seed[32];
+		for (int i = 0; i < 32; i++) ts_seed[i] = (uint8_t)((i * 7 + 3) & 0xff);
+		static const char ts_frame_hex[] =
+			"b286824a95c78744f8f4451e55a577fd95a5360fe286d5213f2fb2d7251cece7"
+			"fce6d0077f4f1cbc083b18684a6406977b9d526e89c06908b8a9f7142be2a46d1fe7cd";
+		uint8_t ts_frame[sizeof(ts_frame_hex) / 2];
+		size_t ts_frame_len = strlen(ts_frame_hex) / 2;
+		for (size_t i = 0; i < ts_frame_len; i++) {
+			unsigned int b = 0;
+			assert(sscanf(ts_frame_hex + i * 2, "%2x", &b) == 1);
+			ts_frame[i] = (uint8_t)b;
+		}
+		uint8_t *opened = NULL;
+		size_t opened_len = 0;
+		assert(fb_api_crypto_open_json(ts_seed, ts_frame, ts_frame_len, &opened, &opened_len) == 0);
+		assert(opened != NULL && strcmp((const char *)opened, "{\"ok\":true,\"hello\":\"world\"}") == 0);
+		free(opened);
+
+		/* Tampered frame must fail authentication. */
+		ts_frame[ts_frame_len - 1] ^= 0x01;
+		assert(fb_api_crypto_open_json(ts_seed, ts_frame, ts_frame_len, &opened, &opened_len) != 0);
+
+		/* HTTP /api/me/options with x-frx-crypto: v1 + wcs cookie returns sealed body with hub. */
+		setenv("SIGNIN_HUB_URL", "https://hub.fracit.al", 1);
+		const hw_app_header seal_hdrs[] = {
+			{ "Host", "fracit.al" },
+			{ "x-frx-crypto", "v1" },
+			{ "Cookie", "wcs=AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw" },
+		};
+		assert(do_http(mod, st, "GET", "/api/me/options", NULL, NULL, seal_hdrs, 3, &resp) == 1);
+		assert(resp.status == 200);
+		assert(strcmp(resp.content_type, "application/frx-sealed") == 0);
+		assert(fb_api_crypto_open_json(ts_seed, resp.body, resp.body_len, &opened, &opened_len) == 0);
+		assert(strstr((const char *)opened, "\"hub\":\"https://hub.fracit.al\"") != NULL);
+		free(opened);
+		free_resp(&resp);
+		unsetenv("SIGNIN_HUB_URL");
+
+		/* CSPRNG fb_random_hex produces distinct 32-char hex tokens. */
+		char r1[33] = { 0 }, r2[33] = { 0 };
+		fb_random_hex((fb_mod_state *)st, r1, 16);
+		fb_random_hex((fb_mod_state *)st, r2, 16);
+		assert(strlen(r1) == 32 && strlen(r2) == 32 && strcmp(r1, r2) != 0);
+	}
+
+	/* 23. Stateless mode (pg == NULL): accounts endpoints return 503 accounts_unavailable;
+	 * non-DB routes (/tos, /privacy, /terms, /blog, /api/me/options, /api/announcements) succeed. */
+	{
+		hw_app_host_ctx hw_nopg;
+		memset(&hw_nopg, 0, sizeof(hw_nopg));
+		hw_nopg.abi_version = HW_APP_ABI_VERSION;
+		hw_nopg.pg = NULL;
+		hw_nopg.redis = NULL;
+		hw_nopg.now_ms = mock_now_ms;
+		hw_nopg.wall_sec = mock_wall_sec;
+		hw_nopg.clock_ud = &env;
+
+		fb_host_api host_nopg;
+		memset(&host_nopg, 0, sizeof(host_nopg));
+		host_nopg.abi_version = FRACITAL_BOT_ABI_VERSION;
+		host_nopg.hw = &hw_nopg;
+
+		char nerr[128] = { 0 };
+		void *st_nopg = mod->init(&host_nopg, NULL, nerr, sizeof(nerr));
+		assert(st_nopg != NULL);
+
+		static const struct { const char *m; const char *p; const char *b; } db_routes[] = {
+			{ "GET", "/api/auth/me", NULL },
+			{ "GET", "/api/auth/get-session", NULL },
+			{ "POST", "/api/auth/login", "{}" },
+			{ "POST", "/api/auth/register", "{}" },
+			{ "GET", "/api/me", NULL },
+			{ "GET", "/api/me/profile", NULL },
+			{ "POST", "/api/me/store", "{}" },
+		};
+		for (size_t i = 0; i < sizeof(db_routes) / sizeof(db_routes[0]); i++) {
+			assert(do_http(mod, st_nopg, db_routes[i].m, db_routes[i].p, NULL, db_routes[i].b, host_hdr, 1, &resp) == 1);
+			assert(resp.status == 503);
+			assert(strstr((const char *)resp.body, "\"code\":\"accounts_unavailable\"") != NULL);
+			free_resp(&resp);
+		}
+
+		/* Non-DB routes work cleanly without pg. */
+		assert(do_http(mod, st_nopg, "GET", "/tos", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/privacy", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/terms", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 301);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/blog", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/blog/history-backup", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/api/announcements", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		free_resp(&resp);
+
+		mod->destroy(st_nopg);
+	}
+
 	mod->destroy(st);
 	printf("test_fracital_api: ALL PASSED\n");
 	return 0;
