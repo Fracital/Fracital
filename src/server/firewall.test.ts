@@ -7,8 +7,13 @@ import { createSiteFirewall, FIREWALL_DEV_CONFIRM_PATH, FIREWALL_VERIFY_PATH, fi
 test("shouldGateRequest gates HTML page routes and skips verify, API, ad, and static routes", () => {
 	assert.equal(shouldGateRequest("GET", "/"), true);
 	assert.equal(shouldGateRequest("GET", "/index.html"), true);
-	assert.equal(shouldGateRequest("GET", "/blog/hello"), true);
-	assert.equal(shouldGateRequest("GET", "/tos"), true);
+	assert.equal(shouldGateRequest("GET", "/robots.txt"), false);
+	assert.equal(shouldGateRequest("GET", "/sitemap.xml"), false);
+	assert.equal(shouldGateRequest("GET", "/blog/hello"), false);
+	assert.equal(shouldGateRequest("GET", "/blog"), false);
+	assert.equal(shouldGateRequest("GET", "/tos"), false);
+	assert.equal(shouldGateRequest("GET", "/privacy"), false);
+	assert.equal(shouldGateRequest("GET", "/terms"), false);
 	assert.equal(shouldGateRequest("POST", "/"), false);
 	assert.equal(shouldGateRequest("GET", FIREWALL_VERIFY_PATH), false);
 	assert.equal(shouldGateRequest("GET", "/api/v/cfg"), false);
@@ -123,6 +128,22 @@ test("firewall middleware blocks curl/headerless clients, challenges browsers, r
 	});
 	assert.equal(cleared.status, 200);
 	assert.ok((await cleared.text()).includes("Real Site"));
+
+	// 7. Search/social crawler gets semantic SEO page on direct SEO host, never on decoy
+	const gbotRes = await app.request("http://fracit.al/", {
+		headers: { host: "fracit.al", "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+	});
+	assert.equal(gbotRes.status, 200);
+	const gbotHtml = await gbotRes.text();
+	assert.ok(gbotHtml.includes('rel="canonical" href="https://fracit.al/"'));
+	assert.ok(gbotHtml.includes("application/ld+json"));
+	assert.ok(!gbotHtml.includes("/pipe/"));
+
+	const gbotDecoy = await app.request("http://catamounthealth.org/", {
+		headers: { host: "catamounthealth.org", "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+	});
+	assert.equal(gbotDecoy.status, 403);
+	assert.ok(!(await gbotDecoy.text()).includes("Fracital"));
 });
 
 test("upstream devGate serves non-CAPTCHA fallback screen and clears via verifyDevGate", async () => {

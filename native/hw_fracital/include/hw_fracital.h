@@ -35,6 +35,10 @@ char *fracital_inject_ssr_boot(const char *html, size_t html_len,
                                const char *cookie_header, size_t *out_len);
 int fracital_should_gate_request(const char *method, const char *path);
 int fracital_is_bot_ua(const char *ua);
+int fracital_is_search_crawler_ua(const char *ua);
+int fracital_canonical_seo_host(const char *raw_host, char *out, size_t out_cap);
+char *fracital_inject_seo_head(const char *html, size_t html_len,
+                               const char *canonical_host, size_t *out_len);
 int fracital_sha256_pow_valid(const char *ray_id, const char *nonce,
                               uint64_t counter, unsigned int difficulty);
 int fracital_sign_clearance(const char *secret, const char *ray_id,

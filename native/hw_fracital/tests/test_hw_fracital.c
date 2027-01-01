@@ -193,6 +193,13 @@ static void test_firewall_pow_and_cookie_redteam(void) {
 	CHECK(fracital_should_gate_request("GET", "/") == 1, "gate root HTML");
 	CHECK(fracital_should_gate_request("GET", "/games") == 1, "gate SPA route");
 	CHECK(fracital_should_gate_request("GET", "/health") == 0, "skip /health");
+	CHECK(fracital_should_gate_request("GET", "/robots.txt") == 0, "skip /robots.txt");
+	CHECK(fracital_should_gate_request("GET", "/sitemap.xml") == 0, "skip /sitemap.xml");
+	CHECK(fracital_should_gate_request("GET", "/tos") == 0, "skip /tos");
+	CHECK(fracital_should_gate_request("GET", "/privacy") == 0, "skip /privacy");
+	CHECK(fracital_should_gate_request("GET", "/terms") == 0, "skip /terms");
+	CHECK(fracital_should_gate_request("GET", "/blog") == 0, "skip /blog");
+	CHECK(fracital_should_gate_request("GET", "/blog/history-backup") == 0, "skip /blog/:slug");
 	CHECK(fracital_should_gate_request("GET", "/api/ping") == 0, "skip /api/*");
 	CHECK(fracital_should_gate_request("GET", "/_/v") == 0, "skip /_/v");
 	CHECK(fracital_should_gate_request("GET", "/pipe/abc123/") == 0, "skip /pipe/*");
@@ -278,7 +285,7 @@ static void test_full_module_and_dlopen(const char *so_path) {
 	mkdir(decoy_dist, 0755);
 
 	snprintf(p, sizeof(p), "%s/index.html", dist_dir);
-	write_text_file(p, "<!doctype html><html style=\"background: #1a1a1a;\"><head><meta name=theme-color content=#1a1a1a><title>App</title></head><body><div id=root></div></body></html>");
+	write_text_file(p, "<!doctype html><html style=\"background: #1a1a1a;\"><head><meta name=\"robots\" content=\"noindex, nofollow\" /><meta name=theme-color content=#1a1a1a><title>Workspace</title></head><body><div id=root></div></body></html>");
 	snprintf(p, sizeof(p), "%s/ld.js", libs_dir);
 	write_text_file(p, "console.log('loader');");
 	snprintf(p, sizeof(p), "%s/FNXFyU_y.js", assets_dir);
@@ -613,7 +620,7 @@ static void test_full_module_and_dlopen(const char *so_path) {
 	      "/sw.js gets max-age=300, must-revalidate");
 	resp_reset(&resp);
 
-	/* 12. Fallthrough to libhw_fracital_bot.so for /api/me, /api/music/health, /tos, /blog */
+	/* 12. Fallthrough to libhw_fracital_bot.so for /api/me, /api/music/health, /tos, /blog, /sitemap.xml */
 	req.path = "/api/me";
 	CHECK(mod->on_http(st, &req, &resp) == 0, "/api/me falls through to bot module");
 	req.path = "/api/music/health";
@@ -622,6 +629,86 @@ static void test_full_module_and_dlopen(const char *so_path) {
 	CHECK(mod->on_http(st, &req, &resp) == 0, "/tos falls through to bot module");
 	req.path = "/blog";
 	CHECK(mod->on_http(st, &req, &resp) == 0, "/blog falls through to bot module");
+	req.path = "/sitemap.xml";
+	CHECK(mod->on_http(st, &req, &resp) == 0, "/sitemap.xml falls through to bot module");
+
+	/* 12b. SEO: /robots.txt, crawler SSR landing page, cleared head injection, byod noindex, decoy isolation */
+	req.host = "fracit.al";
+	req.path = "/robots.txt";
+	CHECK(mod->on_http(st, &req, &resp) == 1 && resp.status == 200 &&
+	      strstr((char *)resp.body, "Allow: /") &&
+	      strstr((char *)resp.body, "Disallow: /pipe/") &&
+	      strstr((char *)resp.body, "Sitemap: https://fracit.al/sitemap.xml"),
+	      "fracit.al /robots.txt allows crawl and advertises sitemap");
+	resp_reset(&resp);
+
+	req.host = "byod.fracit.al";
+	req.path = "/robots.txt";
+	CHECK(mod->on_http(st, &req, &resp) == 1 && resp.status == 200 &&
+	      strstr((char *)resp.body, "Disallow: /") &&
+	      resp_has_header(&resp, "X-Robots-Tag: noindex, nofollow"),
+	      "byod.fracit.al /robots.txt stays disallowed");
+	resp_reset(&resp);
+
+	req.host = "fracit.al";
+	req.path = "/index.html";
+	CHECK(mod->on_http(st, &req, &resp) == 1 && resp.status == 200 &&
+	      strstr((char *)resp.body, "content=\"index, follow") &&
+	      strstr((char *)resp.body, "rel=\"canonical\" href=\"https://fracit.al/\"") &&
+	      strstr((char *)resp.body, "og:title") &&
+	      strstr((char *)resp.body, "application/ld+json") &&
+	      !strstr((char *)resp.body, "noindex"),
+	      "cleared direct host /index.html injects index/follow, canonical, OG, and JSON-LD");
+	resp_reset(&resp);
+
+	req.host = "byod.fracit.al";
+	req.path = "/index.html";
+	CHECK(mod->on_http(st, &req, &resp) == 1 && resp.status == 200 &&
+	      strstr((char *)resp.body, "noindex") &&
+	      resp_has_header(&resp, "X-Robots-Tag: noindex, nofollow"),
+	      "byod.fracit.al /index.html keeps noindex");
+	resp_reset(&resp);
+
+	hw_app_header gbot_hdrs[] = {
+		{ "user-agent", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" }
+	};
+	hw_app_http_req gbot_req = {
+		.method = "GET",
+		.host = "fracit.al",
+		.path = "/",
+		.headers = gbot_hdrs,
+		.header_count = 1,
+	};
+	CHECK(mod->on_http(st, &gbot_req, &resp) == 1 && resp.status == 200 &&
+	      strstr((char *)resp.body, "<title>Fracital - Browser Workspace") &&
+	      strstr((char *)resp.body, "rel=\"canonical\" href=\"https://fracit.al/\"") &&
+	      strstr((char *)resp.body, "application/ld+json") &&
+	      !strstr((char *)resp.body, "/pipe/") &&
+	      !strstr((char *)resp.body, "__FRX_CFG__") &&
+	      !resp_has_header(&resp, "Set-Cookie: wcs="),
+	      "Googlebot on fracit.al gets SSR SEO page with no WISP_GATE_KEY or wcs");
+	resp_reset(&resp);
+
+	gbot_req.host = "catamounthealth.org";
+	CHECK(mod->on_http(st, &gbot_req, &resp) == 1 && resp.status == 403 &&
+	      !strstr((char *)resp.body, "Fracital"),
+	      "Googlebot on decoy host stays gated with zero Fracital leak");
+	resp_reset(&resp);
+
+	gbot_req.host = "fracit.al";
+	hw_app_header curl_hdrs[] = { { "user-agent", "curl/8.5.0" } };
+	gbot_req.headers = curl_hdrs;
+	CHECK(mod->on_http(st, &gbot_req, &resp) == 1 && resp.status == 403 &&
+	      strstr((char *)resp.body, "Access denied"),
+	      "curl/ UA on fracit.al stays 403 Access denied");
+	resp_reset(&resp);
+
+	CHECK(fracital_is_search_crawler_ua("Discordbot/2.0; +https://discordapp.com") == 1,
+	      "Discordbot recognized as crawler");
+	CHECK(fracital_is_search_crawler_ua("curl/8.5.0") == 0,
+	      "curl not recognized as crawler");
+	CHECK(fracital_is_search_crawler_ua("HeadlessChrome/120.0") == 0,
+	      "HeadlessChrome not recognized as crawler");
 
 	/* 13. Multi-threaded read + SIGHUP reload stress test */
 	stress_ctx sctx = { .mod = mod, .st = st, .cookie_hdr = cookie_hdr, .ua = browser_ua };

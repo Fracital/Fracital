@@ -590,9 +590,10 @@ static const hw_app_module g_fracital_bot_module = {
 		"/tos",
 		"/terms",
 		"/blog/",
-		"/blog"
+		"/blog",
+		"/sitemap.xml"
 	},
-	.default_mount_count = 10,
+	.default_mount_count = 11,
 	.init = plugin_init,
 	.on_http = plugin_on_http,
 	.on_ws = NULL,

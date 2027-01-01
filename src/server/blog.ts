@@ -116,25 +116,49 @@ export const getPost = async (pool: Pool | null, slug: string, opts: { fresh?: b
 const dateText = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 const badge = (kind: PostKind) => `<span class="badge ${kind}">${KIND_LABELS[kind]}</span>`;
 
-export const renderBlogIndex = (posts: BlogPost[]) =>
+export const renderBlogIndex = (posts: BlogPost[], canonicalHost?: string | null) =>
 	legalShell({
 		title: "Blog",
 		description: "Fracital's dev log, and what changed in the Terms of Service and Privacy Policy.",
 		heading: "Blog",
 		meta: "Dev logs, and what changed in the Terms and the Privacy Policy.",
 		body: posts.length ? posts.map(p => `<article class="post"><h2><a href="/blog/${p.slug}">${escapeHtml(p.title)}</a></h2><p class="meta">${badge(p.kind)} ${dateText(p.date)}</p>${p.summary ? `<p>${escapeHtml(p.summary)}</p>` : ""}</article>`).join("") : "<p>Nothing here yet.</p>",
+		canonicalHost,
+		canonicalPath: "/blog",
+		robots: canonicalHost ? "index, follow" : "noindex, nofollow",
+		schemaType: "Blog",
 	});
 
-export const renderBlogPostPage = (post: BlogPost) =>
+export const renderBlogPostPage = (post: BlogPost, canonicalHost?: string | null) =>
 	legalShell({
 		title: post.title,
 		description: post.summary || post.title,
 		heading: post.title,
 		meta: `${badge(post.kind)} ${dateText(post.date)}`,
 		body: `${post.html}<p class="back"><a href="/blog">← All posts</a></p>`,
+		canonicalHost,
+		canonicalPath: `/blog/${post.slug}`,
+		ogType: "article",
+		robots: canonicalHost ? "index, follow" : "noindex, nofollow",
+		schemaType: "BlogPosting",
+		dateIso: post.date,
 	});
 
-export const renderBlogNotFound = () => legalShell({ title: "Not found", description: "No such post.", heading: "No such post", meta: "", body: `<p>There's nothing at that address. <a href="/blog">All posts</a>.</p>` });
+export const renderBlogNotFound = () => legalShell({ title: "Not found", description: "No such post.", heading: "No such post", meta: "", body: `<p>There's nothing at that address. <a href="/blog">All posts</a>.</p>`, robots: "noindex, follow" });
+
+export function renderSitemapXml(posts: BlogPost[], canonicalHost: string): string {
+	const items = [
+		`  <url><loc>https://${escapeHtml(canonicalHost)}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+		`  <url><loc>https://${escapeHtml(canonicalHost)}/blog</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
+		...posts.map(p => {
+			const day = /^\d{4}-\d{2}-\d{2}/.exec(p.date)?.[0];
+			return `  <url><loc>https://${escapeHtml(canonicalHost)}/blog/${escapeHtml(p.slug)}</loc>${day ? `<lastmod>${day}</lastmod>` : ""}<changefreq>monthly</changefreq><priority>0.6</priority></url>`;
+		}),
+		`  <url><loc>https://${escapeHtml(canonicalHost)}/tos</loc><lastmod>2026-11-17</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
+		`  <url><loc>https://${escapeHtml(canonicalHost)}/privacy</loc><lastmod>2026-11-17</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
+	];
+	return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items.join("\n")}\n</urlset>\n`;
+}
 
 // --- JSON for the app, and the admin editor ---
 

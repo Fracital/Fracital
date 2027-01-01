@@ -183,11 +183,60 @@ pre{overflow:auto;padding:12px;border-radius:10px;background:var(--line)}code{fo
 `;
 
 /** The plain page every public document shares: the legal pages and the blog. `meta` and `body` are HTML. */
-export function legalShell({ title, description, heading, meta, body }: { title: string; description: string; heading: string; meta: string; body: string }): string {
+export function legalShell({
+	title,
+	description,
+	heading,
+	meta,
+	body,
+	canonicalHost,
+	canonicalPath,
+	ogType = "website",
+	robots = "index, follow",
+	schemaType = "WebPage",
+	dateIso,
+}: {
+	title: string;
+	description: string;
+	heading: string;
+	meta: string;
+	body: string;
+	canonicalHost?: string | null;
+	canonicalPath?: string | null;
+	ogType?: string;
+	robots?: string;
+	schemaType?: string;
+	dateIso?: string;
+}): string {
+	const seoTags =
+		canonicalHost && canonicalPath
+			? `<link rel="canonical" href="https://${escapeHtml(canonicalHost)}${escapeHtml(canonicalPath)}">
+<meta property="og:type" content="${escapeHtml(ogType)}">
+<meta property="og:site_name" content="Fracital">
+<meta property="og:title" content="${escapeHtml(title)} · Fracital">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:url" content="https://${escapeHtml(canonicalHost)}${escapeHtml(canonicalPath)}">
+<meta property="og:image" content="https://${escapeHtml(canonicalHost)}/icon.svg">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${escapeHtml(title)} · Fracital">
+<meta name="twitter:description" content="${escapeHtml(description)}">
+<script type="application/ld+json">${JSON.stringify({
+					"@context": "https://schema.org",
+					"@type": schemaType,
+					headline: title,
+					name: title,
+					description,
+					url: `https://${canonicalHost}${canonicalPath}`,
+					publisher: { "@type": "Organization", name: "Fracital", url: `https://${canonicalHost}/` },
+					...(dateIso ? { datePublished: dateIso } : {}),
+				})}</script>`
+			: "";
 	return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="${escapeHtml(robots)}">
 <title>${escapeHtml(title)} · Fracital</title>
 <meta name="description" content="${escapeHtml(description)}">
+${seoTags}
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <style>${STYLE}</style></head>
 <body><main>
@@ -199,6 +248,17 @@ ${body}
 </main></body></html>`;
 }
 
-export function renderLegalPage(page: LegalPage): string {
-	return legalShell({ title: TITLES[page], description: `Fracital's ${TITLES[page]}.`, heading: TITLES[page], meta: `Effective ${EFFECTIVE}`, body: page === "tos" ? TOS : PRIVACY });
+export function renderLegalPage(page: LegalPage, canonicalHost?: string | null): string {
+	return legalShell({
+		title: TITLES[page],
+		description: `Fracital's ${TITLES[page]}.`,
+		heading: TITLES[page],
+		meta: `Effective ${EFFECTIVE}`,
+		body: page === "tos" ? TOS : PRIVACY,
+		canonicalHost,
+		canonicalPath: page === "tos" ? "/tos" : "/privacy",
+		robots: canonicalHost ? "index, follow" : "noindex, nofollow",
+		schemaType: "WebPage",
+		dateIso: "2026-11-17T00:00:00Z",
+	});
 }

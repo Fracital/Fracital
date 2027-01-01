@@ -1651,6 +1651,248 @@ static bool has_static_ext(const char *path) {
 	return false;
 }
 
+static bool is_public_seo_content_path(const char *path) {
+	if (!path) return false;
+	if (strcmp(path, "/robots.txt") == 0 ||
+	    strcmp(path, "/sitemap.xml") == 0 ||
+	    strcmp(path, "/tos") == 0 ||
+	    strcmp(path, "/privacy") == 0 ||
+	    strcmp(path, "/terms") == 0 ||
+	    strcmp(path, "/blog") == 0) {
+		return true;
+	}
+	if (strncmp(path, "/blog/", 6) == 0 && path[6] != '\0' && !strchr(path + 6, '/')) {
+		return true;
+	}
+	return false;
+}
+
+int fracital_canonical_seo_host(const char *raw_host, char *out, size_t out_cap) {
+	if (!raw_host || !out || out_cap < 16) return -1;
+	char norm[256];
+	if (fracital_ad_hostname(raw_host, norm, sizeof(norm)) != 0) return -1;
+	if (strcmp(norm, "fracit.al") == 0 || strcmp(norm, "fracital.xyz") == 0) {
+		int n = snprintf(out, out_cap, "%s", norm);
+		return (n > 0 && (size_t)n < out_cap) ? 0 : -1;
+	}
+	return -1;
+}
+
+int fracital_is_search_crawler_ua(const char *ua) {
+	if (!ua) return 0;
+	while (*ua == ' ' || *ua == '\t') ua++;
+	if (!*ua) return 0;
+	size_t len = strlen(ua);
+	/* Never classify automation/CLI tools as search crawlers. */
+	if (fracital_is_bot_ua(ua)) return 0;
+	static const char *const crawlers[] = {
+		"googlebot", "google-inspectiontool", "googleother", "mediapartners-google",
+		"adsbot-google", "bingbot", "msnbot", "duckduckbot", "applebot",
+		"yandexbot", "slurp", "discordbot", "twitterbot", "facebookexternalhit",
+		"linkedinbot", "slackbot", "whatsapp", "telegrambot", "oai-searchbot",
+		"perplexitybot", "pinterestbot", "embedly", "qwantify", "baiduspider", "sogou"
+	};
+	for (size_t i = 0; i < sizeof(crawlers) / sizeof(crawlers[0]); i++) {
+		if (find_case_substr(ua, len, crawlers[i])) return 1;
+	}
+	return 0;
+}
+
+static const char SEO_TITLE[] = "Fracital - Browser Workspace, Web Proxy, Games &amp; Music";
+static const char SEO_DESCRIPTION[] =
+	"Fracital is a free browser workspace with a fast built-in web proxy, browser games, "
+	"music streaming with Last.fm and ListenBrainz sync, a file manager, and a code editor.";
+
+static int build_seo_meta_block(const char *canonical_host, char *out, size_t out_cap) {
+	return snprintf(out, out_cap,
+	                "<meta name=\"description\" content=\"%s\" />"
+	                "<link rel=\"canonical\" href=\"https://%s/\" />"
+	                "<meta property=\"og:type\" content=\"website\" />"
+	                "<meta property=\"og:site_name\" content=\"Fracital\" />"
+	                "<meta property=\"og:title\" content=\"%s\" />"
+	                "<meta property=\"og:description\" content=\"%s\" />"
+	                "<meta property=\"og:url\" content=\"https://%s/\" />"
+	                "<meta property=\"og:image\" content=\"https://%s/icon.svg\" />"
+	                "<meta name=\"twitter:card\" content=\"summary\" />"
+	                "<meta name=\"twitter:title\" content=\"%s\" />"
+	                "<meta name=\"twitter:description\" content=\"%s\" />"
+	                "<meta name=\"twitter:image\" content=\"https://%s/icon.svg\" />"
+	                "<script type=\"application/ld+json\">"
+	                "{\"@context\":\"https://schema.org\",\"@graph\":["
+	                "{\"@type\":\"Organization\",\"name\":\"Fracital\",\"url\":\"https://%s/\",\"logo\":\"https://%s/icon.svg\"},"
+	                "{\"@type\":\"WebSite\",\"name\":\"Fracital\",\"url\":\"https://%s/\"},"
+	                "{\"@type\":\"WebApplication\",\"name\":\"Fracital\",\"url\":\"https://%s/\","
+	                "\"applicationCategory\":\"BrowserApplication\",\"operatingSystem\":\"Any\","
+	                "\"description\":\"%s\","
+	                "\"offers\":{\"@type\":\"Offer\",\"price\":\"0\",\"priceCurrency\":\"USD\"}}"
+	                "]}</script>",
+	                SEO_DESCRIPTION, canonical_host, SEO_TITLE, SEO_DESCRIPTION,
+	                canonical_host, canonical_host, SEO_TITLE, SEO_DESCRIPTION,
+	                canonical_host, canonical_host, canonical_host, canonical_host,
+	                canonical_host, SEO_DESCRIPTION);
+}
+
+char *fracital_inject_seo_head(const char *html, size_t html_len,
+                               const char *canonical_host, size_t *out_len) {
+	if (!html || !canonical_host || !*canonical_host) return NULL;
+	char meta_block[3072];
+	int mn = build_seo_meta_block(canonical_host, meta_block, sizeof(meta_block));
+	if (mn <= 0 || (size_t)mn >= sizeof(meta_block)) return NULL;
+
+	static const char ROBOTS_INDEX[] =
+		"<meta name=\"robots\" content=\"index, follow, max-image-preview:large, max-snippet:-1\" />";
+	static const char TITLE_NEW[] =
+		"<title>Fracital - Browser Workspace, Web Proxy, Games &amp; Music</title>";
+
+	/* Pass 1: replace <meta name=robots content=...noindex...> */
+	char *step1 = (char *)malloc(html_len + sizeof(ROBOTS_INDEX) + 64);
+	if (!step1) return NULL;
+	size_t s1_len = 0;
+	const char *robots_tag = find_case_substr(html, html_len, "<meta ");
+	const char *robots_start = NULL;
+	const char *robots_end = NULL;
+	while (robots_tag) {
+		const char *gt = (const char *)memchr(robots_tag, '>', html_len - (size_t)(robots_tag - html));
+		if (!gt) break;
+		size_t tlen = (size_t)(gt - robots_tag + 1);
+		if (find_case_substr(robots_tag, tlen, "robots") && find_case_substr(robots_tag, tlen, "noindex")) {
+			robots_start = robots_tag;
+			robots_end = gt + 1;
+			break;
+		}
+		robots_tag = find_case_substr(gt + 1, html_len - (size_t)(gt + 1 - html), "<meta ");
+	}
+	if (robots_start && robots_end) {
+		size_t pre = (size_t)(robots_start - html);
+		size_t post = html_len - (size_t)(robots_end - html);
+		memcpy(step1, html, pre);
+		memcpy(step1 + pre, ROBOTS_INDEX, sizeof(ROBOTS_INDEX) - 1);
+		memcpy(step1 + pre + sizeof(ROBOTS_INDEX) - 1, robots_end, post);
+		s1_len = pre + sizeof(ROBOTS_INDEX) - 1 + post;
+	} else {
+		const char *he = find_case_substr(html, html_len, "</head>");
+		if (he) {
+			size_t pre = (size_t)(he - html);
+			size_t post = html_len - pre;
+			memcpy(step1, html, pre);
+			memcpy(step1 + pre, ROBOTS_INDEX, sizeof(ROBOTS_INDEX) - 1);
+			memcpy(step1 + pre + sizeof(ROBOTS_INDEX) - 1, he, post);
+			s1_len = pre + sizeof(ROBOTS_INDEX) - 1 + post;
+		} else {
+			memcpy(step1, html, html_len);
+			s1_len = html_len;
+		}
+	}
+	step1[s1_len] = '\0';
+
+	/* Pass 2: replace <title>Workspace</title> */
+	char *step2 = (char *)malloc(s1_len + sizeof(TITLE_NEW) + 64);
+	if (!step2) {
+		free(step1);
+		return NULL;
+	}
+	size_t s2_len = 0;
+	const char *title_old = find_case_substr(step1, s1_len, "<title>Workspace</title>");
+	if (title_old) {
+		size_t pre = (size_t)(title_old - step1);
+		size_t old_len = strlen("<title>Workspace</title>");
+		size_t post = s1_len - pre - old_len;
+		memcpy(step2, step1, pre);
+		memcpy(step2 + pre, TITLE_NEW, sizeof(TITLE_NEW) - 1);
+		memcpy(step2 + pre + sizeof(TITLE_NEW) - 1, title_old + old_len, post);
+		s2_len = pre + sizeof(TITLE_NEW) - 1 + post;
+	} else {
+		memcpy(step2, step1, s1_len);
+		s2_len = s1_len;
+	}
+	step2[s2_len] = '\0';
+	free(step1);
+
+	/* Pass 3: inject canonical, description, OG, Twitter, and JSON-LD before </head> */
+	const char *head_end = find_case_substr(step2, s2_len, "</head>");
+	char *out = (char *)malloc(s2_len + (size_t)mn + 1);
+	if (!out) {
+		free(step2);
+		return NULL;
+	}
+	size_t olen = 0;
+	if (head_end) {
+		size_t pre = (size_t)(head_end - step2);
+		size_t post = s2_len - pre;
+		memcpy(out, step2, pre);
+		memcpy(out + pre, meta_block, (size_t)mn);
+		memcpy(out + pre + (size_t)mn, head_end, post);
+		olen = pre + (size_t)mn + post;
+	} else {
+		memcpy(out, step2, s2_len);
+		olen = s2_len;
+	}
+	out[olen] = '\0';
+	free(step2);
+	if (out_len) *out_len = olen;
+	return out;
+}
+
+static char *render_crawler_seo_page(const char *canonical_host, size_t *out_len) {
+	if (!canonical_host || !*canonical_host) return NULL;
+	char meta_block[3072];
+	int mn = build_seo_meta_block(canonical_host, meta_block, sizeof(meta_block));
+	if (mn <= 0 || (size_t)mn >= sizeof(meta_block)) return NULL;
+	char *buf = (char *)malloc(8192);
+	if (!buf) return NULL;
+	int n = snprintf(
+		buf, 8192,
+		"<!doctype html>\n"
+		"<html lang=\"en\"><head><meta charset=\"utf-8\" />"
+		"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />"
+		"<meta name=\"robots\" content=\"index, follow, max-image-preview:large, max-snippet:-1\" />"
+		"<meta name=\"theme-color\" content=\"#1a1a1a\" />"
+		"<link rel=\"icon\" type=\"image/svg+xml\" href=\"/icon.svg\" />"
+		"<title>%s</title>%s"
+		"<style>"
+		":root{color-scheme:dark;--bg:#1a1a1d;--fg:#e8e8ea;--muted:#a3a3ab;--line:#ffffff1f;--link:#8ab4ff}"
+		"@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#fafafa;--fg:#1d1d20;--muted:#5d5d66;--line:#0000001a;--link:#1f5fd6}}"
+		"*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);"
+		"font:16px/1.65 system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}"
+		"main{max-width:760px;margin:0 auto;padding:40px 20px 64px}"
+		"nav{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:32px;font-size:15px}"
+		"nav .brand{font-weight:800;margin-right:auto;color:var(--fg);text-decoration:none}"
+		"h1{font-size:34px;line-height:1.2;margin:0 0 12px}h2{font-size:20px;margin:28px 0 8px}"
+		"p,li{color:var(--fg)}.lead{color:var(--muted);font-size:18px}a{color:var(--link)}"
+		"footer{margin-top:48px;color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:16px}"
+		"</style></head>"
+		"<body><main>"
+		"<nav><a class=\"brand\" href=\"/\">Fracital</a>"
+		"<a href=\"/blog\">Blog</a>"
+		"<a href=\"/tos\">Terms</a>"
+		"<a href=\"/privacy\">Privacy</a></nav>"
+		"<header><h1>Fracital</h1>"
+		"<p class=\"lead\">%s</p></header>"
+		"<section><h2>What is inside Fracital</h2><ul>"
+		"<li><strong>Web proxy:</strong> Browse websites inside tabbed and split-screen views directly in your browser.</li>"
+		"<li><strong>Music player:</strong> Search and stream tracks, albums, artists, charts, and radio with optional Last.fm and ListenBrainz scrobbling.</li>"
+		"<li><strong>Browser games:</strong> Play web and Flash games (via Ruffle) with optional cloud save backups.</li>"
+		"<li><strong>Files and editor:</strong> Organize browser files and edit code or text with a built-in Monaco editor.</li>"
+		"<li><strong>Optional accounts:</strong> Sync settings, playlists, saved music, themes, and extensions across devices.</li>"
+		"</ul></section>"
+		"<section><h2>Updates and policies</h2><ul>"
+		"<li><a href=\"/blog\">Dev blog and policy updates</a></li>"
+		"<li><a href=\"/tos\">Terms of Service</a></li>"
+		"<li><a href=\"/privacy\">Privacy Policy</a></li>"
+		"</ul></section>"
+		"<footer>&copy; Fracital 2026 &middot; <a href=\"/blog\">Blog</a> &middot; "
+		"<a href=\"/tos\">Terms</a> &middot; <a href=\"/privacy\">Privacy</a> &middot; "
+		"<a href=\"mailto:contact@fracit.al\">contact@fracit.al</a></footer>"
+		"</main></body></html>",
+		SEO_TITLE, meta_block, SEO_DESCRIPTION);
+	if (n <= 0 || n >= 8192) {
+		free(buf);
+		return NULL;
+	}
+	if (out_len) *out_len = (size_t)n;
+	return buf;
+}
+
 int fracital_should_gate_request(const char *method, const char *path) {
 	if (!method || !path) return 0;
 	if (strcmp(method, "GET") != 0 && strcmp(method, "HEAD") != 0) return 0;
@@ -1663,8 +1905,8 @@ int fracital_should_gate_request(const char *method, const char *path) {
 	    strncmp(path, "/vendor/", 8) == 0 ||
 	    strncmp(path, "/libs/", 6) == 0) return 0;
 	if (strcmp(path, "/health") == 0 || strcmp(path, "/sw.js") == 0 ||
-	    strcmp(path, "/ads.txt") == 0 || strcmp(path, "/robots.txt") == 0 ||
-	    strcmp(path, "/favicon.ico") == 0) return 0;
+	    strcmp(path, "/ads.txt") == 0 || strcmp(path, "/favicon.ico") == 0) return 0;
+	if (is_public_seo_content_path(path)) return 0;
 	/* Keyed Holt chat prefix /<12hex>/_holt/... or /room/... */
 	if (strlen(path) >= 20 && path[0] == '/' && strncmp(path + 13, "/_holt/", 7) == 0) {
 		bool hex12 = true;
@@ -3802,7 +4044,60 @@ static int fracital_on_http_locked(fracital_state *st, const hw_app_http_req *re
 		return handle_firewall_dev_confirm(st, req, resp);
 	}
 
-	/* 6. Firewall gate on HTML page routes (with localhost curl health bypass & chatPath bypass) */
+	/* 6. Firewall gate on HTML page routes (with localhost curl health, chatPath, and direct-host crawler SEO bypass) */
+	const char *host = req_effective_host(req);
+	const decoy_site *decoy = (host && *host) ? find_decoy(st, host) : NULL;
+	char seo_host[64] = "";
+	bool is_seo_host = (!decoy && host && *host &&
+	                    !(strncasecmp(host, "byod.", 5) == 0) &&
+	                    fracital_canonical_seo_host(host, seo_host, sizeof(seo_host)) == 0);
+
+	/* 6a. Dynamic per-host /robots.txt (decoys fall through to section 8; never leak Fracital). */
+	if (strcmp(path, "/robots.txt") == 0 && !decoy &&
+	    (strcmp(method, "GET") == 0 || strcmp(method, "HEAD") == 0)) {
+		if (is_seo_host) {
+			char rbuf[512];
+			int rn = snprintf(rbuf, sizeof(rbuf),
+			                  "User-agent: *\n"
+			                  "Allow: /\n"
+			                  "Disallow: /api/\n"
+			                  "Disallow: /pipe/\n"
+			                  "Disallow: /wisp/\n"
+			                  "Disallow: /_/\n"
+			                  "Disallow: /__estrogen_fw/\n"
+			                  "Disallow: /browser-auth\n\n"
+			                  "Sitemap: https://%s/sitemap.xml\n",
+			                  seo_host);
+			if (rn <= 0 || (size_t)rn >= sizeof(rbuf)) return -1;
+			resp_add_header(resp, "Cache-Control: public, max-age=3600");
+			return resp_set_bytes_head_aware(req, resp, 200, "text/plain; charset=utf-8",
+			                                 rbuf, (size_t)rn) == 0 ? 1 : -1;
+		}
+		static const char ROBOTS_DENY[] = "User-agent: *\nDisallow: /\n";
+		resp_add_header(resp, "Cache-Control: no-store");
+		resp_add_header(resp, "X-Robots-Tag: noindex, nofollow");
+		return resp_set_bytes_head_aware(req, resp, 200, "text/plain; charset=utf-8",
+		                                 ROBOTS_DENY, sizeof(ROBOTS_DENY) - 1) == 0 ? 1 : -1;
+	}
+
+	/* 6b. Verified search/social crawler SSR landing page on direct SEO hosts (never emits WISP_GATE_KEY or wcs). */
+	if (is_seo_host &&
+	    (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) &&
+	    (strcmp(method, "GET") == 0 || strcmp(method, "HEAD") == 0)) {
+		const char *ua = req_header(req, "user-agent");
+		if (fracital_is_search_crawler_ua(ua)) {
+			size_t slen = 0;
+			char *seo_html = render_crawler_seo_page(seo_host, &slen);
+			if (!seo_html) return -1;
+			resp_add_header(resp, "Cache-Control: public, max-age=300");
+			resp_add_header(resp, "Vary: User-Agent, Host");
+			int rc = resp_set_bytes_head_aware(req, resp, 200, "text/html; charset=utf-8",
+			                                   seo_html, slen);
+			free(seo_html);
+			return rc == 0 ? 1 : -1;
+		}
+	}
+
 	if (fracital_should_gate_request(method, path) &&
 	    !(st->talk_path[0] && strncmp(path, st->talk_path, strlen(st->talk_path)) == 0)) {
 		const char *xfh = req_header(req, "x-forwarded-host");
@@ -3820,7 +4115,6 @@ static int fracital_on_http_locked(fracital_state *st, const hw_app_http_req *re
 	}
 
 	/* 7. Legacy /8f3c1a.js loader on any host */
-	const char *host = req_effective_host(req);
 	if (strcmp(path, "/8f3c1a.js") == 0 && st->loader_js &&
 	    (strcmp(method, "GET") == 0 || strcmp(method, "HEAD") == 0)) {
 		char norm[256];
@@ -3846,7 +4140,6 @@ static int fracital_on_http_locked(fracital_state *st, const hw_app_http_req *re
 	}
 
 	/* 8. Per-domain decoy cloak routing (decoy hosts never reveal Fracital on plain load) */
-	const decoy_site *decoy = (host && *host) ? find_decoy(st, host) : NULL;
 	if (decoy) {
 		int handled = handle_decoy_request(st, decoy, req, resp);
 		if (handled != 0) return handled;
@@ -3895,6 +4188,17 @@ static int fracital_on_http_locked(fracital_state *st, const hw_app_http_req *re
 		char *html = fracital_inject_ad_tag(base_html, base_len, host ? host : "", &out_len);
 		free(ssr);
 		if (!html) return -1;
+		if (is_seo_host) {
+			size_t seo_len = 0;
+			char *seo_html = fracital_inject_seo_head(html, out_len, seo_host, &seo_len);
+			if (seo_html) {
+				free(html);
+				html = seo_html;
+				out_len = seo_len;
+			}
+		} else {
+			resp_add_header(resp, "X-Robots-Tag: noindex, nofollow");
+		}
 		int rc = resp_set_bytes_head_aware(req, resp, 200, "text/html; charset=utf-8", html, out_len);
 		free(html);
 		return rc == 0 ? 1 : -1;

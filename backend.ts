@@ -15,9 +15,9 @@ import { version } from "./package.json";
 import { holyWisp } from "holywisp";
 import { cloakMiddleware, isDecoyHost } from "./src/server/cloak-routing";
 import { findSponsorCardImage, parseSponsorCards, toClientSponsorCards } from "./src/server/ad-cards";
-import { createSiteFirewall, FIREWALL_DEV_CONFIRM_PATH, FIREWALL_VERIFY_PATH, firewallDevConfirmHandler, firewallMiddleware, firewallVerifyHandler } from "./src/server/firewall";
+import { canonicalSeoHost, createSiteFirewall, FIREWALL_DEV_CONFIRM_PATH, FIREWALL_VERIFY_PATH, firewallDevConfirmHandler, firewallMiddleware, firewallVerifyHandler, injectSeoHead } from "./src/server/firewall";
 import { AD_FRAME_PATH, clientRealIp, injectAdTag, renderAdFrameHtml, resolveAdFrameOrigin } from "./src/server/ad-tag";
-import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage } from "./src/server/blog";
+import { getPost, listPosts, renderBlogIndex, renderBlogNotFound, renderBlogPostPage, renderSitemapXml } from "./src/server/blog";
 import { type LegalPage, renderLegalPage } from "./src/server/legal";
 import { acceptedRelayPath, injectClientConfig, RELAY_OPTIONS, relayPath } from "./src/server/relay-gate";
 import { chatPath, chatUpgrade, proxyChat } from "./src/server/chat-relay";
@@ -570,11 +570,35 @@ export function fsrv() {
 		}),
 	);
 
+	// Dynamic per-host robots.txt and sitemap.xml (never leak Fracital on decoy hosts).
+	app.get("/robots.txt", (c, next) => {
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		if (isDecoyHost(host)) return next();
+		const seoHost = canonicalSeoHost(host);
+		if (seoHost) {
+			c.header("Cache-Control", "public, max-age=3600");
+			return c.text(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /pipe/\nDisallow: /wisp/\nDisallow: /_/\nDisallow: /__estrogen_fw/\nDisallow: /browser-auth\n\nSitemap: https://${seoHost}/sitemap.xml\n`);
+		}
+		c.header("Cache-Control", "no-store");
+		c.header("X-Robots-Tag", "noindex, nofollow");
+		return c.text("User-agent: *\nDisallow: /\n");
+	});
+	app.get("/sitemap.xml", async (c, next) => {
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		if (isDecoyHost(host)) return next();
+		const seoHost = canonicalSeoHost(host);
+		if (!seoHost) return next();
+		c.header("Cache-Control", "public, max-age=3600");
+		c.header("Content-Type", "application/xml; charset=utf-8");
+		return c.body(renderSitemapXml(await listPosts(await accountsPool()), seoHost), 200);
+	});
+
 	// Terms of Service and Privacy Policy (src/server/legal.ts). Never on a decoy host.
 	const legal = (page: LegalPage) => (c: Context, next: Next) => {
-		if (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "")) return next();
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		if (isDecoyHost(host)) return next();
 		c.header("Cache-Control", "public, max-age=300");
-		return c.html(renderLegalPage(page));
+		return c.html(renderLegalPage(page, canonicalSeoHost(host)));
 	};
 	app.get("/tos", legal("tos"));
 	app.get("/privacy", legal("privacy"));
@@ -583,15 +607,17 @@ export function fsrv() {
 	app.get("/browser-auth", (c, next) => (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "") ? next() : handleBrowserAuthPageRequest(c)));
 	// The blog (src/server/blog.ts): files in content/blog plus posts published from the admin dashboard. Never on a decoy host.
 	app.get("/blog", async (c, next) => {
-		if (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "")) return next();
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		if (isDecoyHost(host)) return next();
 		c.header("Cache-Control", "public, max-age=300");
-		return c.html(renderBlogIndex(await listPosts(await accountsPool())));
+		return c.html(renderBlogIndex(await listPosts(await accountsPool()), canonicalSeoHost(host)));
 	});
 	app.get("/blog/:slug", async (c, next) => {
-		if (isDecoyHost(c.req.header("x-forwarded-host") || c.req.header("host") || "")) return next();
+		const host = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		if (isDecoyHost(host)) return next();
 		const post = await getPost(await accountsPool(), c.req.param("slug"));
 		c.header("Cache-Control", "public, max-age=300");
-		return post ? c.html(renderBlogPostPage(post)) : c.html(renderBlogNotFound(), 404);
+		return post ? c.html(renderBlogPostPage(post, canonicalSeoHost(host))) : c.html(renderBlogNotFound(), 404);
 	});
 
 	// Direct hosts: serve the app shell with the client config (relay gate
@@ -643,7 +669,12 @@ export function fsrv() {
 		let shell = renderAppShell(boot?.layout ?? null);
 		if (boot) shell = injectSsrBootTheme(shell, boot);
 		// Direct-first: key the outer RevIQ tag by hostname; clients blocked from js.rev.iq fall back to STomp /_/v.
-		return c.html(injectAdTag(shell, c.req.header("x-forwarded-host") || c.req.header("host") || ""));
+		const hostHeader = c.req.header("x-forwarded-host") || c.req.header("host") || "";
+		let page = injectAdTag(shell, hostHeader);
+		const seoHost = canonicalSeoHost(hostHeader);
+		if (seoHost) page = injectSeoHead(page, seoHost);
+		else c.header("X-Robots-Tag", "noindex, nofollow");
+		return c.html(page);
 	});
 
 	// Static caching policy: the bundles under /assets/, whose names change

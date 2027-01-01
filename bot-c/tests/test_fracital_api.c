@@ -1628,14 +1628,36 @@ int main(void) {
 
 		/* Non-DB routes work cleanly without pg. */
 		assert(do_http(mod, st_nopg, "GET", "/tos", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		assert(strstr((const char *)resp.body, "rel=\"canonical\" href=\"https://fracit.al/tos\"") != NULL);
+		assert(strstr((const char *)resp.body, "content=\"index, follow\"") != NULL);
+		assert(strstr((const char *)resp.body, "application/ld+json") != NULL);
 		free_resp(&resp);
 		assert(do_http(mod, st_nopg, "GET", "/privacy", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		assert(strstr((const char *)resp.body, "rel=\"canonical\" href=\"https://fracit.al/privacy\"") != NULL);
 		free_resp(&resp);
 		assert(do_http(mod, st_nopg, "GET", "/terms", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 301);
 		free_resp(&resp);
 		assert(do_http(mod, st_nopg, "GET", "/blog", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		assert(strstr((const char *)resp.body, "rel=\"canonical\" href=\"https://fracit.al/blog\"") != NULL);
+		assert(strstr((const char *)resp.body, "og:title") != NULL);
 		free_resp(&resp);
 		assert(do_http(mod, st_nopg, "GET", "/blog/history-backup", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		assert(strstr((const char *)resp.body, "BlogPosting") != NULL);
+		free_resp(&resp);
+		assert(do_http(mod, st_nopg, "GET", "/sitemap.xml", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
+		assert(strstr(resp.content_type, "application/xml") != NULL);
+		assert(strstr((const char *)resp.body, "<loc>https://fracit.al/</loc>") != NULL);
+		assert(strstr((const char *)resp.body, "<loc>https://fracit.al/blog</loc>") != NULL);
+		assert(strstr((const char *)resp.body, "<loc>https://fracit.al/blog/history-backup</loc>") != NULL);
+		assert(strstr((const char *)resp.body, "<loc>https://fracit.al/tos</loc>") != NULL);
+		assert(strstr((const char *)resp.body, "<loc>https://fracit.al/privacy</loc>") != NULL);
+		free_resp(&resp);
+		/* Decoy and byod hosts must never expose sitemap.xml. */
+		hw_app_header byod_hdr[1] = { { "x-forwarded-host", "byod.fracit.al" } };
+		assert(do_http(mod, st_nopg, "GET", "/sitemap.xml", NULL, NULL, byod_hdr, 1, &resp) == 0);
+		free_resp(&resp);
+		hw_app_header decoy_hdr[1] = { { "x-forwarded-host", "catamounthealth.org" } };
+		assert(do_http(mod, st_nopg, "GET", "/sitemap.xml", NULL, NULL, decoy_hdr, 1, &resp) == 0);
 		free_resp(&resp);
 		assert(do_http(mod, st_nopg, "GET", "/api/me/options", NULL, NULL, host_hdr, 1, &resp) == 1 && resp.status == 200);
 		free_resp(&resp);
