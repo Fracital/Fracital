@@ -455,8 +455,15 @@ static void test_full_module_and_dlopen(const char *so_path) {
 	CHECK(mod->on_http(st, &req, &resp) == 1 && resp.status == 403 &&
 	      strstr((char *)resp.body, "Just a moment...") &&
 	      strstr((char *)resp.body, "href=\"/favicon.svg\"") &&
+	      strstr((char *)resp.body, "class=\"efw-page ") &&
+	      strstr((char *)resp.body, "class=\"efw-box ") &&
+	      strstr((char *)resp.body, "class=\"efw-spinner-i\"") &&
+	      strstr((char *)resp.body, "class=\"efw-checkbox\"") &&
+	      strstr((char *)resp.body, "class=\"efw-success-i\"") &&
+	      strstr((char *)resp.body, "class=\"efw-fail-i\"") &&
+	      strstr((char *)resp.body, "class=\"efw-brand-icon\"") &&
 	      strstr((char *)resp.body, "/__estrogen_fw/verify"),
-	      "decoy browser challenge includes /favicon.svg + inline PoW solver");
+	      "decoy browser challenge includes /favicon.svg + full estrogen widget + inline PoW solver");
 
 	char ray[32] = {0}, nonce[64] = {0}, sig[80] = {0};
 	unsigned int diff = 0;
